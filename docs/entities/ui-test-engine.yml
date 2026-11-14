@@ -3,15 +3,18 @@ kind: entity
 namespace: platform
 version: "1"
 title: Движок нативных UI-тестов Factorio
-summary: "UI test engine на TypeScript и Lua: нативный ввод, outer screenshots и JSON-отчёт; counter-PoC и реальная карточка Orbital Logistics."
+summary: "UI test engine на TypeScript и Lua: нативный ввод, outer screenshots и JSON-отчёт; counter, карточка и внешнее кольцо Orbital Logistics."
 
 scope: |
-  Дополнительный графический контур, не замена FactorioTest. Проверяет ввод,
+  Приоритетный графический контур по convention game-test-ownership;
+  полная замена FactorioTest пока только в planned-цели ui-test-engine. Проверяет ввод,
   зарегистрированный обработчик, состояние и видимый результат. Реализованы
   counter-PoC и сценарий рабочего shm-orbital-logistics: открыть обзор,
-  развернуть и свернуть карточку платформы. Не произвольное сохранение и
-  не проверка обычного lifecycle создания игрока. Factorio 2.1.24 mac-arm64;
-  другие ОС не проверены, кроссплатформенность сейчас не требуется.
+  развернуть и свернуть карточку платформы; отдельный профиль проверяет
+  внешний контур планеты на увеличенном GUI. Не произвольное сохранение и
+  не проверка обычного lifecycle создания игрока. Проверен Factorio 2.1.24
+  на mac-arm64 и Linux x64; остальные ОС не проверены, общая
+  кроссплатформенность сейчас не требуется.
 
 paths:
   ui-test-engine/src/cli.ts: точка входа команды
@@ -20,10 +23,12 @@ paths:
   ui-test-engine/src/profiles.ts: канон профилей, модов, viewport, маркеров, reference pane и ожидаемого протокола
   ui-test-engine/src/process.ts: потоки строк, watchdog и ограниченное ожидание завершения
   ui-test-engine/src/protocol.ts: канон native events, порядка событий и утверждений
-  ui-test-engine/src/visual.ts: counter oracle и проверка заголовка/содержимого production GUI
+  ui-test-engine/src/visual.ts: counter, заголовок/содержимое production GUI и геометрия кольца на PNG
   ui-test-engine/native/: runtime-драйвер и внешний сценарий screenshot host
   ui-test-engine/scenarios/counter.lua: setup, нативный locator и утверждения сценария
   ui-test-engine/scenarios/orbital.lua: платформа, три настоящих клика, чтение GUI-state и геометрии
+  ui-test-engine/scenarios/orbital-ring.lua: локальная визуальная проверка кольца и обновление старого GUI
+  ui-test-engine/src/ring-visual.test.ts: регрессии геометрии, масштаба, формы и калибровки PNG-oracle
   ui-test-engine/native/locator.lua: временный невидимый probe для адресации sprite-button
   mods/shm-orbital-logistics/tests/ui/adapter.lua: dev-only подготовка реальной стартовой кнопки мода
   ui-test-engine/fixtures/counter/: отдельный мод с настоящей кнопкой и on_gui_click
@@ -33,7 +38,7 @@ paths:
 
 execution: |
   Node создаёт новый каталог в .work/ui-test-engine/, копирует туда driver,
-  выбранный сценарий и его моды из реестра профилей. Для orbital — настоящую
+  выбранный сценарий и его моды из реестра профилей. Для Orbital-профилей — настоящую
   рабочую копию мода и базовые моды установленного Space Age, без FactorioTest.
   Параметры генерируются отдельным Lua-модулем внутри
   каталога прогона; исходники не переписываются. Игра запускается через
@@ -58,7 +63,7 @@ sprite_locator: |
   размерами, прозрачным цветом шрифта и ignored_by_interaction. Он даёт native
   позицию; событие получает исходная production-кнопка, что проверяется
   наблюдателем. Probe удаляется до снимков. Sprite, tooltip и размеры кнопки
-  не меняются. Отрицательный сценарий отдельно отключает финальную кнопку.
+  не меняются. Отрицательный сценарий counter/orbital отключает финальную кнопку.
 
 orbital_images: |
   Стилями тестового профиля увеличиваются entity_button_frame, wide_entity_button
@@ -77,22 +82,59 @@ orbital_images: |
   проверку фактического положения. Настройки scroll-pane проверяются отдельно
   от изображения. Плотный список и узкие колонки покрывает обычный FactorioTest,
   не одна карточка этого нативного профиля.
-  В orbital-сцене также проверяются статический цикл расписания, замыкающая
-  стрелка и неизменность элементов маршрута при трёх нативных кликах.
-  Подсветка реального полёта проверяется отдельными FactorioTest-сценариями.
+  Статический цикл расписания, замыкающая стрелка и сохранность элементов
+  при трёх кликах — проверки целостности fixture. Динамика реального полёта
+  остаётся у FactorioTest; границы — orbital-route-shows-schedule-loop.
+
+orbital_ring_images: |
+  orbital-ring переиспользует настоящие setup/open Orbital, но выполняет
+  один нативный клик. После открытия fixture создаёт прежнее маленькое
+  дочернее кольцо с реальной предыдущей версией signature; штатный refresh
+  должен заменить его без вызова renderer из теста. Новые элементы сохраняют
+  идентичность между checkpoint и результатом. --negative скрывает настоящее
+  production-кольцо, не меняя положительных ожиданий.
+
+  В профиле два локальных маркера рядом с заголовком; их геометрия — profiles.ts.
+  Они калибруют проекцию q, а не GUI scale. Допуск округления glyph на дробном
+  масштабе ограничен пикселем; поиск второго маркера не включает случайный
+  cyan-пиксель в далёкой иконке. Отдельный reference title должен совпасть с
+  настоящим production-заголовком на обоих PNG вне reference pane.
+  Blue/green-маска текстуры Наувиса независимо подтверждает отрисованный размер
+  планеты. Оранжевая маска проверяет внешний размер, общий центр и заполнение
+  секторов окружности; лишние пиксели вне контура ограничены шумом текстуры
+  Наувиса. Точные пороги и допуски определены в visual.ts и проверены unit-тестами,
+  включая правильное кольцо с добавленной заливкой центра или углами.
+  Настройки overlay и ignored_by_interaction проверяются отдельно от PNG.
+
+  CLI принимает display-scale из options.ts/profiles.ts и пишет его в metadata
+  отчёта и изолированный config с ручным пиксельным масштабом. Перед каждым
+  capture проверяется фактический scale OUTER player. Значение test player
+  вложенной simulation диагностическое: на проверенной игре оно остаётся
+  прежним при изменении реального масштаба отрисовки. Наблюдение —
+  entity engine-ui-simulations; оно не заменяет измерение текстуры на PNG.
+  При увеличенном GUI полный Factoriopedia host может выходить за drawable:
+  этот oracle принимает только локальную область планеты и настоящий заголовок,
+  а не обещает отсутствие обрезания всего окна.
+  Матрица прогонов и единственное владение оформлением —
+  behavior orbital-planet-ring-scales-with-gui.
 
 commands:
   positive: npm run test:ui:poc
   negative: npm run test:ui:poc -- --negative
   orbital: npm run test:ui:orbital
   orbital_negative: npm run test:ui:orbital -- --negative
+  orbital_ring: npm run test:ui:orbital-ring -- --display-scale 2
+  orbital_ring_negative: npm run test:ui:orbital-ring -- --display-scale 2 --negative
   orbital_workspace: npm run test:ui -w shm-orbital-logistics
   help: npm run test:ui:poc -- --help
   unit: node --test "ui-test-engine/src/**/*.test.ts"
   lua_dialect: npm run check-lua -- ./ui-test-engine
   note: |
-    Положительный прогон возвращает 0. --negative отключает целевую кнопку, но сохраняет
-    ожидания: обязан получиться FAIL и код 1, не инвертированный PASS.
+    Положительный прогон возвращает 0. --negative сохраняет положительные ожидания:
+    обязан получиться FAIL и код 1, не инвертированный PASS. Для counter/orbital
+    отключается целевая кнопка, для orbital-ring скрывается кольцо.
+    Полнооконный collapse-oracle orbital принимается на исходном масштабе;
+    матрица увеличенного GUI относится к orbital-ring, не к нему.
     Игровой прогон требует графической сессии; в npm run check не входит.
     Unit-тесты и strict typecheck движка входят в общий check.
 
@@ -114,7 +156,7 @@ isolation: |
   его подключение требует одновременно debug_build и активного UI engine.
 
 limitations:
-  - "Два профиля заданы кодом в profiles.ts, публичного API произвольных сценариев нет."
+  - "Фиксированные профили заданы кодом в profiles.ts, публичного API произвольных сценариев нет."
   - "Размеры host проверены на текущем профиле и ОС; это общие GUI-стили профиля, не универсальный API размера simulation."
   - "Capture привязан к outer ticks, ввод — к inner updates. Атомарной синхронизации миров нет: проверяются порядок событий, стабильное конечное состояние и пиксели."
   - >-
@@ -125,12 +167,13 @@ limitations:
     завершение процесса не подтверждено; точный триггер и связь с таймерами
     не установлены. Успешный повтор не переименовывает исходный прогон в PASS.
   - "Orbital oracle предполагает стандартный тёмный GUI и калибруемый шрифт; не проверяет каждый текст, tooltip или весь layout."
+  - "Ring oracle привязан к неподвижному Наувису, локальной области и поддерживаемой матрице масштаба, не произвольным планетам или теме GUI."
   - "PNG использует реальный drawable; --window-size не обещает тот же размер на Retina. Координаты берутся native locator, не вычисляются по display_resolution test player."
   - "Hover, текст, клавиатура, другие виджеты и восстановление произвольного сохранения не проверены."
-  - "Покрыта одна карточка Orbital; старый удалённый GUI, сохранение/загрузка, остальные окна и полный GUI-набор не объявляются проверенными."
+  - "Покрыты одна карточка и обновление прежнего кольца в открытом GUI; удалённый GUI, сохранение/загрузка, остальные окна и полный GUI-набор не объявляются проверенными."
 
 engine_evidence: docs/entities/engine-ui-simulations.yml
-features_enabled: [native-simulation-input, outer-game-screenshots, isolated-profile, json-report, semantic-png-checks, real-mod-gui, native-sprite-targets, title-image-oracle]
+features_enabled: [native-simulation-input, outer-game-screenshots, isolated-profile, json-report, semantic-png-checks, real-mod-gui, native-sprite-targets, title-image-oracle, ring-image-oracle]
 features_disabled: [desktop-automation, mcp, direct-handler-invocation, golden-image-regression]
-behaviors: [ui-test-engine-native-poc, orbital-card-collapses-by-native-input]
-conventions: [testing, verification, secrets, engine-facts]
+behaviors: [ui-test-engine-native-poc, orbital-card-collapses-by-native-input, orbital-planet-ring-scales-with-gui]
+conventions: [testing, game-test-ownership, verification, secrets, engine-facts]

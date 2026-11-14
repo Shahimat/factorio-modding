@@ -11,7 +11,7 @@ import { gameVersion, parseOptions, USAGE } from './options.ts';
 import { runProcess } from './process.ts';
 import { modList, profileFor, runOptions } from './profiles.ts';
 import { checkTrace, parseEvent, type Check, type NativeEvent } from './protocol.ts';
-import { checkImages, checkWindowImages, crop, type Bounds, type FrameProof, type Raster, type WindowProof } from './visual.ts';
+import { checkImages, checkRingImages, checkWindowImages, crop, type Bounds, type FrameProof, type Raster, type WindowProof } from './visual.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_ROOT = resolve(ENGINE_ROOT, '..');
@@ -50,12 +50,16 @@ export async function runPoc(args: readonly string[]): Promise<number> {
   await cp(join(ENGINE_ROOT, 'native'), driver, { recursive: true });
   for (const mod of profile.mods) await cp(join(REPO_ROOT, mod.source), join(mods, mod.name), { recursive: true });
   await cp(join(ENGINE_ROOT, 'scenarios', `${profile.name}.lua`), join(driver, 'scenario.lua'));
-  await writeFile(join(driver, 'run-options.lua'), runOptions(profile, runId, options.negative));
+  if (profile.name === 'orbital-ring') {
+    await mkdir(join(driver, 'scenarios'), { recursive: true });
+    await cp(join(ENGINE_ROOT, 'scenarios', 'orbital.lua'), join(driver, 'scenarios', 'orbital.lua'));
+  }
+  await writeFile(join(driver, 'run-options.lua'), runOptions(profile, runId, options.negative, options.displayScale));
   await writeFile(join(mods, 'mod-list.json'), JSON.stringify(modList(profile), null, 2));
   await writeFile(join(output, 'steam_appid.txt'), `${STEAM_APP_ID}\n`);
   const config = join(output, 'config.ini');
-  await writeFile(config, `[path]\nread-data=${readData}\nwrite-data=${output}\n\n[general]\nlocale=en\n\n[other]\ncheck-updates=false\nenable-blueprint-storage-cloud-sync=false\n\n[interface]\nautomatic-ui-scale=false\ncustom-ui-scale=1\n`);
-  console.log(`Factorio ${version}; ${profile.name}${options.negative ? ' (disabled-button negative case)' : ''}`);
+  await writeFile(config, `[path]\nread-data=${readData}\nwrite-data=${output}\n\n[general]\nlocale=en\n\n[other]\ncheck-updates=false\nenable-blueprint-storage-cloud-sync=false\n\n[interface]\nui-scale-mode=manual-pixels\ncustom-ui-scale=${options.displayScale}\n`);
+  console.log(`Factorio ${version}; ${profile.name}; GUI scale ${options.displayScale}${options.negative ? ' (negative case)' : ''}`);
   console.log(`Артефакты: ${relative(REPO_ROOT, output)}`);
 
   const events: NativeEvent[] = [];
@@ -96,7 +100,9 @@ export async function runPoc(args: readonly string[]): Promise<number> {
       const last = events.find((event) => event.type === 'result');
       if (first?.type !== 'checkpoint' || last?.type !== 'result' || last.frame === undefined) throw new Error('[image] missing production frame geometry');
       if (profile.reference === undefined) throw new Error('[image] missing title reference configuration');
-      const proof = checkWindowImages(before, after, first.frame, last.frame, profile.viewport, profile.reference);
+      const proof = profile.imageCheck === 'ring' && profile.markers !== undefined
+        ? checkRingImages(before, after, first.frame, last.frame, profile.reference, options.displayScale, profile.markers)
+        : checkWindowImages(before, after, first.frame, last.frame, profile.viewport, profile.reference);
       images = { before: proof.before, after: proof.after };
       checks.push(...proof.checks);
       await saveBounds(output, 'before', before, proof.before.crop);
@@ -107,7 +113,7 @@ export async function runPoc(args: readonly string[]): Promise<number> {
   }
   const passed = checks.every((check) => check.passed);
   const report = {
-    schema: 1, runId, scenario: profile.name, negative: options.negative,
+    schema: 1, runId, scenario: profile.name, negative: options.negative, displayScale: options.displayScale,
     factorio: version, platform: process.platform, arch: process.arch,
     passed, checks, events, images,
     process: { reason: processResult.reason, code: processResult.code, signal: processResult.signal },

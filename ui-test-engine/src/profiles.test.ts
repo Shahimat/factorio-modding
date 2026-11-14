@@ -23,6 +23,8 @@ test('only registered scenarios are accepted; run options are local generated Lu
   assert.equal(isScenarioName('../mod'), false);
   const options = runOptions(profileFor('orbital'), 'run-test', true);
   assert.match(options, /negative=true/);
+  assert.match(options, /display_scale=1,/);
+  assert.match(runOptions(profileFor('orbital'), 'run-scale', false, 2), /display_scale=2,/);
   assert.match(options, /"shm-orbital-logistics"/);
   assert.match(options, /viewport=\{width=1920, height=1080\}/);
   assert.match(options, /markers=\{\{x=64, y=0\}/);
@@ -36,4 +38,14 @@ test('the simulation setup adapter and debug marker stay outside the release arc
   assert.equal(isExcludedFromPack('tests/debug.lua'), true);
   assert.equal(isExcludedFromPack('runtime/overview_gui.lua'), false);
   assert.equal(isExcludedFromPack('control.lua'), false);
+});
+
+test('the ring profile uses the same production mod and checks only its visible local ROI', () => {
+  const profile = profileFor('orbital-ring');
+  assert.equal(isScenarioName('orbital-ring'), true);
+  assert.deepEqual(profile.mods, profileFor('orbital').mods);
+  assert.equal(profile.imageCheck, 'ring');
+  assert.deepEqual(profile.markers, [{ x: 64, y: 0 }, { x: 768, y: 24 }]);
+  assert.match(runOptions(profile, 'run-ring', false, 2), /\{x=768, y=24\}/);
+  assert.ok(profile.order.indexOf('result') < profile.order.indexOf('capture:before'));
 });

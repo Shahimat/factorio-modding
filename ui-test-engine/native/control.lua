@@ -3,6 +3,7 @@ local options = require("run-options")
 local scenario = require("scenario")
 local locator = require("locator")
 local player
+local simulation_scale
 local age = 0
 local finished = false
 local host_age = 0
@@ -37,6 +38,7 @@ end
 
 local function capture(role)
   -- Снимок делает OUTER game: capture из simulation не включает её GUI.
+  assert(player.display_scale == options.display_scale, "Outer GUI display scale does not match the requested scale")
   game.take_screenshot{
     player = player,
     path = "ui-test/" .. role .. ".png",
@@ -49,6 +51,13 @@ local function capture(role)
   }
   game.set_wait_for_screenshots_to_finish()
   emit{type = "capture", role = role}
+end
+
+local function with_scale_check(checks)
+  -- Test player reports its own scale (1 on the checked build), not the outer
+  -- rendered GUI scale. The PNG oracle independently measures the latter.
+  checks[#checks + 1] = {name = "simulation player scale stays stable", expected = simulation_scale, actual = player.display_scale}
+  return checks
 end
 
 remote.add_interface("shm-ui-test-engine", {
@@ -82,6 +91,7 @@ remote.add_interface("shm-ui-test-engine", {
       local simulation = game.simulation
       assert(simulation, "Input driver requires a native simulation")
       player = simulation.create_test_player{name = "UI test"}
+      simulation_scale = player.display_scale
       simulation.camera_player = player
       simulation.camera_position = {0, 0}
       simulation.camera_zoom = 1
@@ -117,9 +127,10 @@ remote.add_interface("shm-ui-test-engine", {
         elseif age == action.click_at + 5 then
           game.simulation.move_cursor{position = {1000, 1000}, speed = 10000}
           locator.clear(targets[index])
+          if action.after then action.after(player) end
         end
       end
-      if age == 180 and scenario.before then
+      if age == 120 and scenario.before then
         if scenario.reference_title then
           local title = scenario.reference_title(player)
           local reference = player.gui.screen.add{type = "frame", style = "inside_shallow_frame_with_padding"}
@@ -128,9 +139,9 @@ remote.add_interface("shm-ui-test-engine", {
           reference.style.height = options.reference.height
           reference.add{type = "label", caption = title.caption, style = title.style}
         end
-        emit{type = "checkpoint", checks = scenario.before(player), frame = scenario.frame(player)}
+        emit{type = "checkpoint", checks = with_scale_check(scenario.before(player)), frame = scenario.frame(player)}
       elseif age == (scenario.result_at or 240) then
-        emit{type = "result", checks = scenario.checks(player, observed), frame = scenario.frame and scenario.frame(player)}
+        emit{type = "result", checks = with_scale_check(scenario.checks(player, observed)), frame = scenario.frame and scenario.frame(player)}
         finished = true
       end
     end)

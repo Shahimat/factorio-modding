@@ -242,6 +242,14 @@ local function route_parts(card)
   return planets, arrows
 end
 
+local function assert_planet_highlight(planet, active)
+  assert((planet.style.name == 'shm_ol_route_planet_active') == active, 'планета выделена неверным стилем')
+  local ring = assert(planet.parent.shm_ol_route_planet_ring, 'у планеты нет кольца подсветки')
+  assert(ring.visible == active, 'кольцо видно не у текущей остановки')
+  -- Здесь только смена активной остановки. Геометрия/масштаб кольца и
+  -- обновление старого GUI принадлежат native orbital-ring, не второму движку.
+end
+
 tags('gui')
 describe('интерфейс', function()
   before_all(f.prepare_force)
@@ -527,18 +535,19 @@ describe('интерфейс', function()
       for index, expected in ipairs(stops) do
         assert(refreshed_planets[index] == planets[index] and refreshed_arrows[index] == arrows[index], 'изменение подсветки пересоздало цепочку')
         assert(planets[index].sprite == 'space-location/' .. expected, 'маршрут сменил порядок')
-        assert((planets[index].style.name == 'shm_ol_route_planet_active') == (index == current), 'выделено неверное посещение планеты')
+        assert_planet_highlight(planets[index], index == current)
         assert(not string.find(arrows[index].sprite, '-active', 1, true), 'на стоянке выделена стрелка')
       end
     end
     -- Платформа без расписания: цепочка из одной планеты — текущее место,
-    -- в рамке (решение владельца: цепочка видна всегда).
+    -- в кольце (решение владельца: цепочка видна всегда).
     platform.schedule = nil
     overview.refresh_all()
     card = card_of(platform)
     local alone, no_arrows = route_parts(card)
     assert(#alone == 1 and #no_arrows == 0, 'без расписания маршрут не сжался до места')
-    assert(alone[1].sprite == 'space-location/fulgora' and alone[1].style.name == 'shm_ol_route_planet_active', 'место без расписания не в рамке')
+    assert(alone[1].sprite == 'space-location/fulgora', 'потеряно место без расписания')
+    assert_planet_highlight(alone[1], true)
     assert(hub and hub.valid)
   end)
 
@@ -574,7 +583,7 @@ describe('интерфейс', function()
         local active = last_leg and (last_leg % #stops + 1) or 1
         assert(stops[active] == location.name, 'платформа прибыла не на ожидаемую планету')
         for index, planet in ipairs(planets) do
-          assert((planet.style.name == 'shm_ol_route_planet_active') == (index == active), 'неверно выделено повторное посещение планеты')
+          assert_planet_highlight(planet, index == active)
         end
         visits[active] = true
         key = 'stop-' .. active
@@ -586,7 +595,7 @@ describe('интерфейс', function()
         key = 'leg-' .. leg
         for index, arrow in ipairs(arrows) do
           assert((string.find(arrow.sprite, '-active', 1, true) ~= nil) == (index == leg), 'в пути выделено неверное плечо')
-          assert(planets[index].style.name == 'slot_button', 'в пути выделена планета')
+          assert_planet_highlight(planets[index], false)
         end
       end
       if not captures[key] then
@@ -649,6 +658,8 @@ describe('интерфейс', function()
         assert(route.tags.departure == 2, 'короткая стоянка оставила старый departure')
         assert(arrows[2].valid and arrows[2].sprite == 'shm-ol-route-loop-active', 'замыкающая стрелка не обновилась на событии')
         assert(planets[1].style.name == 'slot_button' and planets[2].style.name == 'slot_button', 'после отлёта осталась выделена планета')
+        assert_planet_highlight(planets[1], false)
+        assert_planet_highlight(planets[2], false)
         return true
       end
       return false
@@ -677,7 +688,7 @@ describe('интерфейс', function()
       local planets, arrows = route_parts(card_of(platform))
       for index, arrow in ipairs(arrows) do
         assert(not string.find(arrow.sprite, '-active', 1, true), 'пропущенная остановка показана источником рейса')
-        assert(planets[index].style.name == 'slot_button', 'в пути выделена планета')
+        assert_planet_highlight(planets[index], false)
       end
     end)
   end)
@@ -703,6 +714,8 @@ describe('интерфейс', function()
         if last and last.name ~= 'nauvis' then intermediate = true end
         assert(arrows[1].valid and arrows[1].sprite == 'shm-ol-route-arrow-active', 'промежуточная связь погасила штатное плечо')
         assert(planets[1].style.name == 'slot_button' and planets[2].style.name == 'slot_button', 'в пути выделена планета')
+        assert_planet_highlight(planets[1], false)
+        assert_planet_highlight(planets[2], false)
         platform.speed = 100
       end
       return location and location.name == 'aquilo'

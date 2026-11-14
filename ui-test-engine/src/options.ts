@@ -1,16 +1,18 @@
-import { isScenarioName, type ScenarioName } from './profiles.ts';
+import { isDisplayScale, isScenarioName, type DisplayScale, type ScenarioName } from './profiles.ts';
 
 export interface Options {
   readonly scenario: ScenarioName;
   readonly negative: boolean;
+  readonly displayScale: DisplayScale;
   readonly timeoutMs: number;
   readonly help: boolean;
 }
 
-export const USAGE = 'npm run test:ui:poc -- [--scenario counter|orbital] [--negative] [--timeout <seconds>]';
+export const USAGE = 'npm run test:ui:poc -- [--scenario counter|orbital|orbital-ring] [--display-scale 1|1.25|1.5|2] [--negative] [--timeout <seconds>]';
 
 export function parseOptions(args: readonly string[]): Options {
   let negative = false;
+  let displayScale: DisplayScale = 1;
   let scenario: ScenarioName = 'counter';
   let timeoutMs = 90_000;
   let help = false;
@@ -26,6 +28,11 @@ export function parseOptions(args: readonly string[]): Options {
       if (!isScenarioName(value)) throw new Error('[arguments] unknown scenario');
       scenario = value;
     }
+    else if (arg === '--display-scale') {
+      const value = Number(args[++i]);
+      if (!isDisplayScale(value)) throw new Error('[arguments] --display-scale requires 1, 1.25, 1.5 or 2');
+      displayScale = value;
+    }
     else if (arg === '--timeout') {
       const value = args[++i] ?? '';
       if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 600) {
@@ -34,7 +41,7 @@ export function parseOptions(args: readonly string[]): Options {
       timeoutMs = Number(value) * 1000;
     } else throw new Error(`[arguments] unknown ${arg}; ${USAGE}`);
   }
-  return { scenario, negative, timeoutMs, help };
+  return { scenario, negative, displayScale, timeoutMs, help };
 }
 
 export function gameVersion(text: string): string {

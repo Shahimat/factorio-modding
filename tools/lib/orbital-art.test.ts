@@ -7,7 +7,9 @@ import {
   drawArc,
   drawArrowHead,
   route,
+  routeSlotActive,
   ROUTE_HEIGHT,
+  ROUTE_SLOT_SIZE,
   ROUTE_WIDTH,
   scale,
   thumbnail,
@@ -57,6 +59,38 @@ describe('orbital-art', () => {
     const canvas = blank(40, 40);
     drawArc(canvas, 20, 20, 15, -Math.PI, Math.PI, 2, [255, 255, 255, 255]);
     assert.ok(alphaAt(canvas, 20, 5) > 0 && alphaAt(canvas, 20, 34) > 0 && alphaAt(canvas, 5, 20) > 0, 'круг не замкнут');
+  });
+
+  it('подсветка планеты остаётся 32×32 с прозрачным центром и углами', () => {
+    const ring = routeSlotActive();
+    assert.equal(ring.width, ROUTE_SLOT_SIZE);
+    assert.equal(ring.height, ROUTE_SLOT_SIZE);
+    assert.equal(ROUTE_SLOT_SIZE, 32, 'размер существующего слота не меняется');
+    assert.equal(alphaAt(ring, 16, 16), 0);
+    for (const [x, y] of [[0, 0], [31, 0], [0, 31], [31, 31]] as const) {
+      assert.equal(alphaAt(ring, x, y), 0, 'квадратная рамка не должна возвращаться');
+    }
+    for (const [x, y] of [[16, 1], [30, 16], [16, 30], [1, 16]] as const) {
+      assert.equal(alphaAt(ring, x, y), 255, 'кольцо должно быть замкнуто');
+    }
+  });
+
+  it('кольцо симметрично, сглажено и использует цвет активных стрелок', () => {
+    const ring = routeSlotActive();
+    let antialiased = false;
+    for (let y = 0; y < ring.height; y++) {
+      for (let x = 0; x < ring.width; x++) {
+        const alpha = alphaAt(ring, x, y);
+        assert.equal(alpha, alphaAt(ring, ring.width - 1 - x, y));
+        assert.equal(alpha, alphaAt(ring, y, x));
+        if (alpha > 0) {
+          const i = (y * ring.width + x) * 4;
+          assert.deepEqual([...ring.data.slice(i, i + 3)], [255, 166, 77]);
+          antialiased ||= alpha < 255;
+        }
+      }
+    }
+    assert.ok(antialiased, 'край окружности должен иметь сглаживание');
   });
 
   it('drawArc рисует на окружности внутри дуги и не рисует вне её', () => {

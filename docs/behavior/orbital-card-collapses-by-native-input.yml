@@ -34,12 +34,18 @@ check: npm run test:ui:orbital
 verified: true
 verified_at: 2026-11-14
 verified_note: >-
-  Factorio 2.1.24 mac-arm64, рабочий мод 0.1.1: положительный графический прогон
+  Factorio 2.1.24 Linux x64, рабочий мод 0.1.1: положительный графический прогон
   прошёл; три production-owned on_gui_click, expanded true→false, удаление
   контента, восстановление expand tooltip, production title на обоих PNG,
-  842065 изменённых пикселей содержимого. Оба crop просмотрены.
+  842138 изменённых пикселей содержимого. Оба crop просмотрены;
+  .work/ui-test-engine/run-aTDCay/report.json.
   Отрицательный прогон: два события, expanded=true, контент сохранён,
-  0 изменённых пикселей содержимого, код 1. Unit-регрессия и независимая
-  проверка удалённых production-заголовков отвергают image-only ложный PASS.
+  0 изменённых пикселей содержимого, код 1;
+  .work/ui-test-engine/run-3EAlXC/report.json.
+  Перепроверено после исправления внешнего кольца при display-scale=1;
+  оба crop каждого прогона просмотрены. Геометрия кольца принимается
+  отдельным behavior orbital-planet-ring-scales-with-gui.
+  Ранее на mac-arm64 unit-регрессия и независимая проверка удалённых
+  production-заголовков отвергли image-only ложный PASS.
   Это тест текущей модальной карточки, не старой панели, обычного lifecycle
   игрока или всего интерфейса мода.

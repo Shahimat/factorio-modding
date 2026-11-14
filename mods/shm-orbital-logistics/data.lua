@@ -36,6 +36,7 @@ data:extend({
   mod_sprite('shm-ol-gui-button', 'gui-button.png', 64, 64),
   mod_sprite('shm-ol-route-arrow', 'route-arrow.png', 20, 10),
   mod_sprite('shm-ol-route-arrow-active', 'route-arrow-active.png', 20, 10),
+  mod_sprite('shm-ol-route-planet-ring', 'route-slot-active.png', 32, 32),
 })
 
 -- Замыкание расписания — круговая стрелка Wube, а не ещё одна планета.
@@ -61,22 +62,12 @@ data.raw['gui-style'].default['shm_ol_mod_button'] = {
   disabled_graphical_set = { base = { position = { 386, 17 }, corner_size = 8 } },
 }
 
--- Рамка планеты, где платформа стоит сейчас: фон слота с оранжевой обводкой,
--- под иконкой места. Рисуется вместо штатного фона `slot_button`.
-local function active_slot_sprite()
-  return {
-    filename = '__shm-orbital-logistics__/graphics/route-slot-active.png',
-    priority = 'extra-high-no-scale',
-    width = 32,
-    height = 32,
-    scale = 1,
-  }
-end
-
+-- Кольцо — увеличенный overlay-sprite вокруг иконки. Размеры и центрирование
+-- задаёт renderer; у активного слота нет квадратного фона.
 data.raw['gui-style'].default['shm_ol_route_planet_active'] = {
   type = 'button_style',
   parent = 'slot_button',
-  default_graphical_set = { base = active_slot_sprite() },
-  hovered_graphical_set = { base = active_slot_sprite() },
-  clicked_graphical_set = { base = active_slot_sprite() },
+  default_graphical_set = { base = { type = 'none' } },
+  hovered_graphical_set = { base = { type = 'none' } },
+  clicked_graphical_set = { base = { type = 'none' } },
 }

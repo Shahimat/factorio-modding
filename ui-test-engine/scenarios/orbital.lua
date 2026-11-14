@@ -1,8 +1,8 @@
 -- Реальный мод загружается отдельно. Его модули и обработчики здесь не require.
 local scenario = {
   name = "orbital",
-  capture = {before = 240, after = 540},
-  result_at = 420
+  capture = {before = 240, after = 720},
+  result_at = 360
 }
 local platform_index
 local negative
@@ -37,11 +37,12 @@ local function list_scroll(player)
 end
 
 local function route_parts(player)
-  local parts = {planets = {}, arrows = {}}
+  local parts = {planets = {}, arrows = {}, rings = {}}
   local function walk(root)
     for _, child in ipairs(root.children) do
       if child.tags.route_stop then parts.planets[#parts.planets + 1] = child end
       if child.tags.route_leg then parts.arrows[#parts.arrows + 1] = child end
+      if child.name == "shm_ol_route_planet_ring" then parts.rings[#parts.rings + 1] = child end
       walk(child)
     end
   end
@@ -52,10 +53,30 @@ end
 local function route_checks(player)
   local parts = route_parts(player)
   local sprites, styles, arrows, same = {}, {}, {}, true
+  local rings, ring_sprites, sizes, centered, scaled, passive, owned = {}, true, true, true, true, true, true
+  local overlay = {}
   for index, planet in ipairs(parts.planets) do
+    local ring = assert(planet.parent.shm_ol_route_planet_ring, "Production planet ring is missing")
     sprites[#sprites + 1] = planet.sprite
     styles[#styles + 1] = planet.style.name
-    if planet ~= route_elements.planets[index] then same = false end
+    rings[#rings + 1] = tostring(ring.visible)
+    ring_sprites = ring_sprites and ring.sprite == "shm-ol-route-planet-ring"
+    sizes = sizes and planet.style.minimal_width == 32 and planet.style.minimal_height == 32
+      and ring.style.minimal_width == 40 and ring.style.minimal_height == 40
+    centered = centered and ring.style.left_margin == -36 and ring.style.right_margin == -4
+      and ring.style.top_margin == -4 and ring.style.bottom_margin == -4
+      and planet.style.left_padding == 0 and planet.style.right_padding == 0
+      and planet.style.top_padding == 0 and planet.style.bottom_padding == 0
+      and planet.parent.style.minimal_width == 32 and planet.parent.style.minimal_height == 32
+    scaled = scaled and not ring.resize_to_sprite and ring.style.stretch_image_to_widget_size
+    if index == 1 then
+      overlay = {ring.style.top_margin, ring.style.right_margin, ring.style.bottom_margin, ring.style.left_margin,
+        planet.style.top_padding, planet.style.right_padding, planet.style.bottom_padding, planet.style.left_padding,
+        planet.parent.style.minimal_width, planet.parent.style.minimal_height}
+    end
+    passive = passive and ring.ignored_by_interaction
+    owned = owned and ring.get_mod() == "shm-orbital-logistics"
+    if planet ~= route_elements.planets[index] or ring ~= route_elements.rings[index] then same = false end
   end
   for index, arrow in ipairs(parts.arrows) do
     arrows[#arrows + 1] = arrow.sprite
@@ -65,6 +86,14 @@ local function route_checks(player)
     {name = "complete schedule stays in record order", expected = "space-location/nauvis,space-location/vulcanus,space-location/fulgora", actual = table.concat(sprites, ",")},
     {name = "schedule includes its closing circular arrow", expected = "shm-ol-route-arrow,shm-ol-route-arrow,shm-ol-route-loop", actual = table.concat(arrows, ",")},
     {name = "only the occupied planet is highlighted", expected = "shm_ol_route_planet_active,slot_button,slot_button", actual = table.concat(styles, ",")},
+    {name = "only the occupied planet shows its ring", expected = "true,false,false", actual = table.concat(rings, ",")},
+    {name = "rings use the production highlight sprite", expected = true, actual = ring_sprites},
+    {name = "32x32 planets have an outer 40x40 ring", expected = true, actual = sizes},
+    {name = "outer rings keep the same center and slot size", expected = true, actual = centered},
+    {name = "ring overlay margins and planet padding", expected = "-4,-4,-4,-36,0,0,0,0,32,32", actual = table.concat(overlay, ",")},
+    {name = "ring images follow the GUI scale", expected = true, actual = scaled},
+    {name = "rings do not intercept planet tooltips", expected = true, actual = passive},
+    {name = "rings belong to the production mod", expected = true, actual = owned},
     {name = "native clicks and refresh preserve route elements", expected = true, actual = same}
   }
 end
@@ -72,6 +101,38 @@ end
 local function with_route_checks(checks, player)
   for _, check in ipairs(route_checks(player)) do checks[#checks + 1] = check end
   return checks
+end
+
+-- The dedicated ring profile shares the real setup/open action, not a GUI copy.
+function scenario.ring_before(player, hide_ring)
+  route_elements = route_parts(player)
+  if hide_ring then route_elements.rings[1].visible = false end
+  return route_checks(player)
+end
+
+function scenario.ring_checks(player)
+  return route_checks(player)
+end
+
+function scenario.seed_legacy_ring(player)
+  local route = assert(find(card(player), "shm_ol_route"))
+  local planet = assert(route_parts(player).planets[1])
+  local image, sprite, tags = planet.parent, planet.sprite, planet.tags
+  image.clear()
+  local old_button = image.add{type = "sprite-button", name = "shm_ol_route_planet",
+    sprite = sprite, tags = tags, style = "shm_ol_route_planet_active"}
+  old_button.style.size = 32
+  local ring = old_button.add{type = "sprite", name = "shm_ol_route_planet_ring",
+    sprite = "shm-ol-route-planet-ring", ignored_by_interaction = true}
+  ring.style.size = 32
+  local state = route.tags
+  -- Version 3 is the real pre-fix child-ring layout. Keep the same model and
+  -- columns so a forgotten structure-version bump cannot pass this fixture.
+  local previous = assert(helpers.json_to_table(state.signature))
+  previous[1] = 3
+  state.signature = helpers.table_to_json(previous)
+  route.tags = state
+  return ring
 end
 
 function scenario.setup(player, options)

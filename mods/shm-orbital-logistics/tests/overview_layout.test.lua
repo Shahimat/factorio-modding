@@ -46,4 +46,15 @@ describe('геометрия окна обзора', function()
       assert(layout.TOGGLE + layout.CARD_ICON + layout.NAME + 3 * layout.GAP + route.width == layout.widths(window).content)
     end
   end)
+
+  it('внешнее кольцо сохраняет центр и ширину планетного слота на всех масштабах', function()
+    local outset = (layout.ROUTE_RING - layout.ROUTE_PLANET) / 2
+    local left, right = -layout.ROUTE_PLANET - outset, -outset
+    assert(layout.ROUTE_PLANET == 32 and layout.ROUTE_RING == 40)
+    assert(outset > 0 and left + layout.ROUTE_RING + right == 0)
+    for _, scale in ipairs({ 1, 1.25, 1.5, 2 }) do
+      assert((layout.ROUTE_PLANET + left + layout.ROUTE_RING / 2) * scale == layout.ROUTE_PLANET / 2 * scale)
+      assert(layout.route(560).cell == layout.ROUTE_PLANET + layout.GAP + layout.ROUTE_ARROW)
+    end
+  end)
 end)

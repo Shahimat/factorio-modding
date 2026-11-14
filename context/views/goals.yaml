@@ -3,7 +3,7 @@ goals:
   - key: ui-test-engine
     file: goal--ui-test-engine.yaml
     status: planned
-    one_liner: Обобщить профили и заменить фиксированные таймеры явной синхронизацией input/capture.
+    one_liner: Полностью заменить FactorioTest собственным игровым движком без потери покрытия и двойных владельцев функционала.
   - key: toolchain
     file: goal--toolchain.yaml
     status: active

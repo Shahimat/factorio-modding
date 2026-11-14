@@ -15,6 +15,7 @@ local layout = {
   NAME = 220,
   CARD_ICON = 28,
   ROUTE_PLANET = 32,
+  ROUTE_RING = 40,
   ROUTE_ARROW = 20,
 }
 

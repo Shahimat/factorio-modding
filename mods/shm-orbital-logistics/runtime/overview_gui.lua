@@ -1247,7 +1247,7 @@ local function fill_route(flow, platform)
   flow.style.width = widths.width
   local old = flow.tags
   local model, records_signature, departure = route_model(platform, old)
-  local signature = helpers.table_to_json({ 2, model.stops, model.loop, widths.columns })
+  local signature = helpers.table_to_json({ 7, model.stops, model.loop, widths.columns })
   local rebuild = old.signature ~= signature
   if rebuild then
     flow.clear()
@@ -1262,7 +1262,21 @@ local function fill_route(flow, platform)
         cell.style.height = layout.ROUTE_PLANET
         cell.style.horizontal_spacing = layout.GAP
         cell.style.vertical_align = 'center'
-        cell.add({ type = 'sprite-button', name = 'shm_ol_route_planet', tags = { route_stop = index } }).style.size = layout.ROUTE_PLANET
+        local image = cell.add({ type = 'flow', direction = 'horizontal' })
+        image.style.size = layout.ROUTE_PLANET
+        image.style.horizontal_spacing = 0
+        image.style.vertical_align = 'top'
+        local planet = image.add({ type = 'sprite-button', name = 'shm_ol_route_planet', tags = { route_stop = index } })
+        planet.style.size = layout.ROUTE_PLANET
+        -- Отдельный overlay не меняет внутренний размер/масштаб самой планеты.
+        -- Его полная ширина с margins равна нулю: стрелки остаются на месте.
+        local ring = image.add({ type = 'sprite', name = 'shm_ol_route_planet_ring',
+          sprite = 'shm-ol-route-planet-ring', visible = false, ignored_by_interaction = true })
+        ring.resize_to_sprite = false
+        ring.style.size = layout.ROUTE_RING
+        local outset = (layout.ROUTE_RING - layout.ROUTE_PLANET) / 2
+        ring.style.margin = { -outset, -outset, -outset, -layout.ROUTE_PLANET - outset }
+        ring.style.stretch_image_to_widget_size = true
         if index < #model.stops or model.loop then
           local loop = index == #model.stops
           local arrow = cell.add({ type = 'sprite', name = 'shm_ol_route_arrow', tags = { route_leg = index, route_loop = loop } })
@@ -1280,10 +1294,12 @@ local function fill_route(flow, platform)
       local name = model.stops[index]
       local here = model.active_stop == index
       local prototype = prototypes.space_location[name]
-      local button = cell.children[1]
+      local button = cell.children[1].children[1]
       button.sprite = prototype and ('space-location/' .. name) or 'utility/questionmark'
       button.style = here and 'shm_ol_route_planet_active' or 'slot_button'
       button.style.size = layout.ROUTE_PLANET
+      button.style.padding = 0
+      button.parent.shm_ol_route_planet_ring.visible = here
       button.tooltip = here and { '', prototype and prototype.localised_name or name, '\n', { L .. 'route-here' } }
         or (prototype and prototype.localised_name or name)
       local arrow = cell.children[2]

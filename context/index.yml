@@ -27,6 +27,7 @@ conventions:
   consistency: "Чек-лист внутренней непротиворечивости перед сохранением сущности: машинная часть — npm run check-docs, остальное — головой."
   engine-facts: Особенности движка из живых прогонов живут в namespace engine с версией игры и переиспользуются следующими модами.
   factorio-version-track: Одна мажорная версия игры на релиз; проект поддерживает только Factorio 2.1.
+  game-test-ownership: "Один функционал — один игровой тестовый движок; приоритет у собственного ui-test-engine."
   licensing: MIT на собственный код и ассеты; производные от ассетов Wube и чужих модов — по их лицензии, с оговоркой в LICENSE пакета.
   localization: Строка для игрока выходит сразу переведённой на базовый набор из 11 языков; перевод — часть фичи, а не задача «потом».
   mod-naming: Приписка shm- в name и прототипах, title без ника; форк — суффикс -fork вместо shm-; правила проверяет npm run validate.
@@ -40,10 +41,10 @@ conventions:
 namespaces:
   platform:
     description: репозиторий, npm-workspaces, инструменты сборки на TypeScript
-    conventions: [consistency, secrets, testing, spec-intake, spec-program, verification, project-knowledge]
+    conventions: [consistency, secrets, testing, game-test-ownership, spec-intake, spec-program, verification, project-knowledge]
     entities:
       repo-toolchain: "npm-workspaces монорепозиторий: моды на Lua без транспиляции, инструменты сборки, валидации и публикации — TypeScript в strict-режиме."
-      ui-test-engine: "UI test engine на TypeScript и Lua: нативный ввод, outer screenshots и JSON-отчёт; counter-PoC и реальная карточка Orbital Logistics."
+      ui-test-engine: "UI test engine на TypeScript и Lua: нативный ввод, outer screenshots и JSON-отчёт; counter, карточка и внешнее кольцо Orbital Logistics."
     behaviors:
       no-secrets-in-versioned-files: В версионируемые файлы не попадает ничего чувствительного
       toolchain-builds-under-strict-ts: Инструменты собираются TypeScript в strict-режиме без ослаблений
@@ -67,7 +68,7 @@ namespaces:
       setup-dev-environment: Развернуть окружение разработки мода
   mods:
     description: сами моды и их внутреннее устройство
-    conventions: [localization]
+    conventions: [localization, game-test-ownership]
     entities:
       advanced-belts: Четыре тира лент после турбо с лоадерами AAI, делителем цены в expensive, стаком и ожиданием полной стопки; тиры и API ShmAdvancedBelts настраиваются настройками мода.
       k2-fuels: "Форк K2-fuels под 2.1: категория kr-vehicle-fuel слита с chemical — транспорт ездит на ванильном топливе, топливо K2 горит в любой химической топке."
@@ -107,9 +108,10 @@ namespaces:
       orbital-overview-button-matches-mod-gui: "Кнопка Orbital использует общую рамку mod-gui и собственный стиль по образцу Helmod; старая кнопка переносится без дублей и повреждения соседей."
       orbital-overview-layout-stays-stable: "Обычное раскрытие меняет высоту карточки, но не положение окна, ширину viewport и колонок; лишних рамок, padding и горизонтального scroll нет."
       orbital-panel-collapses-to-button: Панель у окна хаба и площадки сворачивается целиком и по блокам, имеет потолок высоты, состояние помнит на игрока
+      orbital-planet-ring-scales-with-gui: "Внешнее оранжевое кольцо концентрично планете на 100–200% GUI; размер планеты и геометрия маршрута сохраняются."
       orbital-providing-flag-keeps-vanilla-meaning: Флаг «снабжать другие платформы» сохраняет ванильный смысл
       orbital-reserve-never-given: Свой запас не отдаётся ни другим платформам, ни планете
-      orbital-route-shows-schedule-loop: "Все остановки в порядке расписания, включая повторы; на стоянке выделена планета, в пути — стрелка, возврат к первой остановке обозначен круговой стрелкой."
+      orbital-route-shows-schedule-loop: "Все остановки в порядке расписания, включая повторы; на стоянке планета выделена кольцом, в пути — стрелка, возврат к первой остановке обозначен круговой стрелкой."
       orbital-section-purpose-from-group-tag: Назначение секции хаба задаётся меткой в имени ванильной группы, без метки — ваниль
       orbital-supply-line-syncs-participants: Линия снабжения держит у участников свои группы, правка шапки доходит до всех
       orbital-transit-into-depot: Груз для орбиты склада сдаётся на склад, и склад раздаёт его дальше

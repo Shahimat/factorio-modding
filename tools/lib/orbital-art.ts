@@ -9,6 +9,7 @@ import { type Image, place } from './recolor.ts';
 export type Rgba = readonly [number, number, number, number];
 
 export const THUMBNAIL_SIZE = 144;
+export const ROUTE_SLOT_SIZE = 32;
 /**
  * Окно «Советов и подсказок» растягивает картинку на всю ширину своей
  * области, сколько бы в ней ни было пикселей, а высоту берёт по пропорциям.
@@ -150,6 +151,14 @@ export function drawArc(
       blendPixel(canvas, x, y, color, thickness / 2 - distance + 0.5);
     }
   }
+}
+
+/** Подсветка текущей планеты: кольцо без заливки и квадратного фона слота. */
+export function routeSlotActive(): Image {
+  const canvas = blank(ROUTE_SLOT_SIZE, ROUTE_SLOT_SIZE);
+  const center = ROUTE_SLOT_SIZE / 2;
+  drawArc(canvas, center, center, center - 1.5, -Math.PI, Math.PI, 2, ARROW);
+  return canvas;
 }
 
 /** Закрашенный треугольник наконечника: остриё в `x, y`, смотрит под углом `angle`. */
