@@ -1,0 +1,95 @@
+initializers.push(async () => {
+  const canvases = Array.from(document.querySelectorAll("canvas[data-chart-source]"));
+  if (!canvases.length) return;
+
+  const { default: Chart } = await import("https://cdn.jsdelivr.net/npm/chart.js@4.5.1/auto/+esm");
+  const records = [];
+  for (const canvas of canvases) {
+    try {
+      const type = canvas.dataset.chartType;
+      const table = document.getElementById(canvas.dataset.chartSource);
+      if (!["bar", "line"].includes(type) || table?.tagName !== "TABLE") {
+        throw new Error("Графику нужны тип bar/line и связанная таблица");
+      }
+      const headings = Array.from(table.tHead?.rows[0]?.cells ?? [], (cell) => cell.textContent.trim());
+      const rows = Array.from(table.tBodies).flatMap((body) => Array.from(body.rows));
+      if (headings.length < 2 || headings.some((heading) => !heading) || !rows.length) {
+        throw new Error("Таблице нужны заголовки и числовые строки");
+      }
+      const cells = rows.map((row) => Array.from(row.cells, (cell) => cell.textContent.trim()));
+      if (cells.some((row) => row.length !== headings.length || row.some((value) => !value))) {
+        throw new Error("В таблице пустые ячейки или разное число столбцов");
+      }
+      const datasets = headings.slice(1).map((label, index) => ({
+        label,
+        data: cells.map((row) => {
+          const value = Number(row[index + 1]);
+          if (!Number.isFinite(value)) throw new Error("В таблице нечисловое значение");
+          return value;
+        })
+      }));
+      records.push({ canvas, type, labels: cells.map((row) => row[0]), datasets, chart: null });
+    } catch (error) {
+      console.error("Не удалось прочитать данные графика", error);
+    }
+  }
+  if (!records.length) return;
+
+  await followSystemTheme(() => {
+    const styles = getComputedStyle(document.documentElement);
+    const pico = (name) => styles.getPropertyValue(name).trim();
+    const color = pico("--pico-color");
+    const border = pico("--pico-muted-border-color");
+    const axis = () => ({
+      ticks: { color },
+      grid: { color: border },
+      border: { color: border }
+    });
+    const palette = ["primary", "secondary", "contrast"];
+    for (const record of records) {
+      try {
+        const options = {
+          responsive: true,
+          animation: false,
+          color,
+          font: { family: styles.fontFamily },
+          plugins: {
+            colors: { enabled: false },
+            legend: { labels: { color } },
+            tooltip: {
+              backgroundColor: pico("--pico-contrast-background"),
+              titleColor: pico("--pico-contrast-inverse"),
+              bodyColor: pico("--pico-contrast-inverse")
+            }
+          },
+          scales: { x: axis(), y: { ...axis(), beginAtZero: true } }
+        };
+        const colors = record.datasets.map((dataset, index) => {
+          const token = palette[index % palette.length];
+          return {
+            backgroundColor: pico(`--pico-${token}-background`),
+            borderColor: pico(`--pico-${token}`),
+            borderDash: record.type === "line" && index % 2 ? [4, 4] : [],
+            pointStyle: ["circle", "triangle", "rectRot", "cross"][index % 4]
+          };
+        });
+        if (record.chart) {
+          record.chart.data.datasets.forEach((dataset, index) => Object.assign(dataset, colors[index]));
+          record.chart.options = options;
+          record.chart.update("none");
+        } else {
+          record.chart = new Chart(record.canvas, {
+            type: record.type,
+            data: {
+              labels: record.labels,
+              datasets: record.datasets.map((dataset, index) => ({ ...dataset, ...colors[index] }))
+            },
+            options
+          });
+        }
+      } catch (error) {
+        console.error("Не удалось отрисовать график", error);
+      }
+    }
+  });
+});

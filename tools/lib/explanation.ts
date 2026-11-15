@@ -11,7 +11,7 @@ export function explanationOptions(root: string): browserSync.Options {
       index: 'index.html',
       directory: false,
     },
-    files: [join(directory, '**', '*.html')],
+    files: [join(directory, '**', '*.html'), join(directory, '**', '*.css')],
     watchEvents: ['add', 'change', 'unlink'],
     watchOptions: { ignoreInitial: true },
     injectChanges: false,

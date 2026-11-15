@@ -32,12 +32,15 @@ test('команда автоматически открывает index.html в
   assert.equal(options.port, 3000);
 });
 
-test('live-reload следит за добавлением, изменением и удалением HTML, включая вложенные', () => {
+test('live-reload следит за добавлением, изменением и удалением HTML и CSS, включая вложенные', () => {
   const root = '/repo';
   const options = explanationOptions(root);
-  assert.deepEqual(options.files, [join(root, 'docs', 'explanation', '**', '*.html')]);
+  assert.deepEqual(options.files, [
+    join(root, 'docs', 'explanation', '**', '*.html'),
+    join(root, 'docs', 'explanation', '**', '*.css'),
+  ]);
   assert.deepEqual(options.watchEvents, ['add', 'change', 'unlink']);
   assert.deepEqual(options.watchOptions, { ignoreInitial: true });
-  // CSS находится внутри HTML: нужен reload страницы, а не инъекция внешнего CSS.
+  // Изменение HTML или CSS перезагружает страницу, а не инъецирует стили.
   assert.equal(options.injectChanges, false);
 });

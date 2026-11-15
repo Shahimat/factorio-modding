@@ -14,7 +14,13 @@ modules: {}
 skills:
   explanation:
     path: .agents/skills/explanation/SKILL.md
-    trigger: HTML-объяснения моддинга, механик Factorio, API и Lua в docs/explanation/; согласование содержания и разрешённых файлов.
+    trigger: HTML-объяснения в docs/explanation/; согласование файлов и объёма, выбор содержательного или технического прохода.
+  explanation-content:
+    path: .agents/skills/explanation-content/SKILL.md
+    trigger: Вызывается из explanation при работе над текстом; наполнение по требованиям пользователя и редактура материала.
+  explanation-html:
+    path: .agents/skills/explanation-html/SKILL.md
+    trigger: Вызывается из explanation при создании страницы или изменении формы; каркас, общий CSS, оглавление и компоненты.
   manuals:
     path: .agents/skills/manuals/SKILL.md
     trigger: Работа с manuals или вопрос «как сделать руками X».

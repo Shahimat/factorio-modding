@@ -1,0 +1,21 @@
+initializers.push(async () => {
+  const blocks = Array.from(document.querySelectorAll("pre > code[class*='language-']"));
+  if (!blocks.length) return;
+
+  const { default: hljs } = await import("https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/es/core.min.js");
+  if (blocks.some((block) => block.classList.contains("language-lua"))) {
+    const { default: lua } = await import("https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/es/languages/lua.min.js");
+    hljs.registerLanguage("lua", lua);
+  }
+  for (const block of blocks) {
+    try {
+      const language = Array.from(block.classList).find((name) => name.startsWith("language-")).slice(9);
+      if (!hljs.getLanguage(language)) {
+        throw new Error(`Не подключена грамматика ${language}`);
+      }
+      hljs.highlightElement(block);
+    } catch (error) {
+      console.error("Не удалось подсветить блок кода", error);
+    }
+  }
+});

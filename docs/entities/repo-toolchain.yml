@@ -15,6 +15,7 @@ structure:
   poc/: моды-прототипы для проверки допущений спеки, вне mods/, по convention spec-program
   docs/: канон manual и домена — entities и behavior
   docs/explanation/: HTML-объяснения моддинга, механик Factorio, API и Lua; правила написания — skill explanation
+  docs/explanation/explanation.css: Канон общего оформления HTML-объяснений; подключается каркасом explanation-html
   context/: открытый слой агента — реквизиты, workflow, conventions, индекс
   context/views/: YAML-очередь целей и программ, не история прогресса
   .work/: пруфы, раунды ревью и рабочий каталог стенда, вне git, по convention spec-program
@@ -176,7 +177,7 @@ tools_implemented:
   tools/explanation.ts: |
     `npm run explanation` запускает статический BrowserSync для
     `docs/explanation/`, инициирует открытие index.html в браузере по умолчанию
-    и перезагружает страницу при изменении HTML, в том числе встроенного CSS.
+    и перезагружает страницу при изменении HTML или CSS.
     Сервер создаёт только отсутствующий каталог. HTML не генерирует:
     без index.html предупреждает об отсутствии страницы и открывает 404.
     Содержание и создание каждого HTML согласуются по skill explanation.
@@ -185,9 +186,10 @@ tools_implemented:
     стартовая страница и live-reload. Маршрутов библиотек нет.
     Корень репозитория и node_modules не раздаются;
     UI, туннель и синхронизация ввода между браузерами отключены.
-    HTML остаются единственными файлами учебного каталога, их CSS встроен.
-    Библиотеки подключаются самими HTML через CDN и требуют интернета;
-    их состав и правила проверок определены в skill explanation.
+    Согласование файлов, объёма и границы проверок — в skill explanation;
+    наполнение и редактура — в вызываемом им explanation-content, техническое
+    оформление, единый каркас и вставки — в explanation-html.
+    Сервер не управляет CDN-зависимостями страниц.
     Контракт запуска — behavior explanation-server-opens-and-reloads.
   ui-test-engine/: |
     Текущий графический контур с нативным вводом через LuaSimulation,
