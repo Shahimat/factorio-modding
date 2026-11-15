@@ -31,6 +31,23 @@
   [migrate-mod-to-2-1.md](docs/manuals/migrate-mod-to-2-1.md)
 - понять, почему принято то или иное решение — [CHANGELOG.md](CHANGELOG.md)
 - начать сессию агента со сводкой по состоянию проекта — `npm run session`
+- читать HTML-объяснения Lua и Factorio с live-reload — `npm run explanation`
+
+## HTML-объяснения
+
+`npm run explanation` запускает localhost-сервер для `docs/explanation/`
+и автоматически открывает `index.html` в браузере по умолчанию. Изменение HTML,
+включая встроенный CSS, перезагружает открытую страницу. Остановка — `Ctrl+C`.
+
+Подсветка Lua (highlight.js) и Mermaid подключаются из HTML через CDN;
+для их загрузки нужен интернет. Локальные npm-зависимости для этих библиотек
+не нужны. Конфигурация localhost-сервера — `tools/lib/explanation.ts`.
+Команда не создаёт HTML: если `index.html` ещё нет, она предупредит и откроет 404.
+Порядок согласования содержания, файлов и проверки ссылок —
+[skill explanation](.agents/skills/explanation/SKILL.md).
+
+Скачанный HTML можно открыть в браузере без npm-сервера. Обычный просмотр
+файла в GitHub показывает исходник; для отображения страниц нужен GitHub Pages.
 
 ## Структура
 
@@ -38,6 +55,7 @@
 docs/manuals/    пошаговые ручные процедуры — для человека
 docs/entities/   спецификация: что за штука, из чего состоит
 docs/behavior/   ожидаемое поведение в BDD-форме с полем verified
+docs/explanation/ HTML-объяснения моддинга, механик Factorio, API и Lua
 context/         открытый слой агента: conventions, workflow, project.yml
 context/index.yml ручная карта слоёв и входящих ТЗ
 context/views/   YAML-очередь программ, целей и тикетов

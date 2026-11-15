@@ -8,9 +8,13 @@ paths:
   entities: docs/entities/
   behavior: docs/behavior/
   manuals: docs/manuals/
+  explanation: docs/explanation/
   modules: context/modules/
 modules: {}
 skills:
+  explanation:
+    path: .agents/skills/explanation/SKILL.md
+    trigger: HTML-объяснения моддинга, механик Factorio, API и Lua в docs/explanation/; согласование содержания и разрешённых файлов.
   manuals:
     path: .agents/skills/manuals/SKILL.md
     trigger: Работа с manuals или вопрос «как сделать руками X».
@@ -46,6 +50,7 @@ namespaces:
       repo-toolchain: "npm-workspaces монорепозиторий: моды на Lua без транспиляции, инструменты сборки, валидации и публикации — TypeScript в strict-режиме."
       ui-test-engine: "Собственный игровой контур TypeScript/Lua: native GUI-ввод и PNG, направленные склады Orbital на обычной карте, изолированный профиль и JSON-отчёт."
     behaviors:
+      explanation-server-opens-and-reloads: Локальный сервер открывает index.html и перезагружает HTML-объяснения без создания страниц.
       no-secrets-in-versioned-files: В версионируемые файлы не попадает ничего чувствительного
       toolchain-builds-under-strict-ts: Инструменты собираются TypeScript в strict-режиме без ослаблений
       tools-covered-by-unit-tests: Логика покрыта юнит-тестами своего скоупа, тесты входят в проверку
