@@ -2,10 +2,61 @@
 
 Прототип к ТЗ `specs/27102026_spec_orbital_logistics.md`, раздел 9. Проверяет,
 как ванильная логика 2.1 передаёт предметы между платформами на одной
-орбите и сбрасывает их на планету. Не публикуется, живёт до перехода мода к
-реализации; выводы — entity `engine-space-platforms`.
+орбите и сбрасывает их на планету. Не публикуется; срок жизни —
+convention `spec-program`. Выводы — entity `engine-space-platforms`.
 
-## Запуск
+## Направление склада и proxy — исследование 2.1.24
+
+`depot/` — новые изолированные capability-пробы. Их единственный игровой
+владелец — собственный ui-test-engine через существующие process/protocol.
+Это не общий world API движка, не production-контроллер и не приёмка GUI.
+Личный профиль и сохранения не используются; каждый запуск получает
+собственные моды, обычную карту и артефакты в `.work/ui-test-engine/`.
+Политика одна на весь блок iron+copper; разные остатки не создают per-item
+настроек. Канон результата и границы — entity `orbital-logistics`, поле
+`depot_direction_research`; особенности игры — `engine-space-platforms`.
+
+Команда: `node poc/shm-orbital-logistics-probe/depot/run.ts <сценарий>`.
+По умолчанию — `managed`; нужны графическая сессия и установленный Space Age.
+
+- `baseline` — native-приоритет при одновременном спросе и селективные
+  guards; получатель защищён от повторного сброса, маршруты трассируются.
+- `outputs` — адресные реальные pod под замком: четыре комбинации
+  direction/proxy, дефицит/достаток, разные блоки на одном хабе. Отдельный
+  safe-hold — только кандидат политики, не реализация обнаружения конфликтов.
+- `native` — кандидат A с локальным переключением целого блока. Силос
+  работает во входном отрицательном контроле; перед открытием защищённого
+  получателя он отключается, чтобы собственный запрос получателя не
+  загрязнял результат. Критерий поздней меди сохраняет **FAIL**:
+  переключение всего блока не обеспечило её независимое пополнение,
+  даже при доступном доноре в заключительном окне. Оба нулевых guard
+  (`planet` и `all`) проверяются на нежелательный ракетный вход.
+  Это не доказательство невозможности любого чистого контроллера.
+- `managed` — полный вход/выход четырёх комбинаций: настоящие автоматические
+  ракеты для up, реальные pod для down, работающие силосы в отрицательном
+  контроле backfill, приём без положительного native-запроса, приоритет
+  платформ, native incoming и сохранность физических предметов.
+
+`baseline`, `outputs`, `managed` должны завершаться PASS/кодом 0.
+`native` — диагностический кандидат с неудовлетворённым критерием, ожидается
+FAIL/код 1; это не инвертированный PASS и не приёмка полной схемы.
+Отчёт — `report.json`, наблюдения и трасса — `process.log`; PNG проверяются
+только на декодирование. Пруфы не заменяют канонические факты в entities.
+
+Статические проверки:
+
+    node --test poc/shm-orbital-logistics-probe/depot/run.test.ts
+    npm run check-lua -- poc/shm-orbital-logistics-probe/depot
+
+Launcher тонко переиспользует проверенные process/protocol; его аргументы
+покрыты отдельными Node-тестами. Для TS-проверки изолированного PoC:
+
+    npx tsc --noEmit --target ES2023 --module nodenext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --noImplicitReturns --noUnusedLocals --noUnusedParameters --verbatimModuleSyntax --erasableSyntaxOnly --allowImportingTsExtensions --skipLibCheck poc/shm-orbital-logistics-probe/depot/run.ts poc/shm-orbital-logistics-probe/depot/run.test.ts
+
+## Исторический запуск V-00…V-15
+
+Ниже — прежние наблюдения прототипа 2.1.23. Новые depot-пробы этим стендом
+не дублируются; полный перенос legacy-покрытия — отдельная цель.
 
     npm run test:ingame -- -c poc/shm-orbital-logistics-probe/factorio-test.json
     npm run check-lua -- poc/shm-orbital-logistics-probe

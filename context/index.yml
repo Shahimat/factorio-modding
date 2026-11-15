@@ -44,7 +44,7 @@ namespaces:
     conventions: [consistency, secrets, testing, game-test-ownership, spec-intake, spec-program, verification, project-knowledge]
     entities:
       repo-toolchain: "npm-workspaces монорепозиторий: моды на Lua без транспиляции, инструменты сборки, валидации и публикации — TypeScript в strict-режиме."
-      ui-test-engine: "UI test engine на TypeScript и Lua: нативный ввод, outer screenshots и JSON-отчёт; counter, карточка и внешнее кольцо Orbital Logistics."
+      ui-test-engine: "Собственный игровой контур TypeScript/Lua: native GUI-ввод и PNG, направленные склады Orbital на обычной карте, изолированный профиль и JSON-отчёт."
     behaviors:
       no-secrets-in-versioned-files: В версионируемые файлы не попадает ничего чувствительного
       toolchain-builds-under-strict-ts: Инструменты собираются TypeScript в strict-режиме без ослаблений
@@ -75,7 +75,7 @@ namespaces:
       k2-full-hand-switcher: Превосходные манипуляторы K2 по умолчанию ждут полную руку; режим переключается в окне манипулятора и клавишей SHIFT + M на каждом.
       logistic-buildings: "Логистический режим на любом здании без связки сундуков и манипуляторов: производство по спросу сети, заказ и отгрузка партиями, чтобы дроны летали полными."
       mod-package: Один мод — один каталог mods/shm-<mod-key>/, он же npm-workspace-пакет, он же содержимое zip-релиза; имя каталога совпадает с name из info.json.
-      orbital-logistics: "Склады и грузы платформ поверх ванильных передач 2.1: назначение секции — метка в имени logistic group, контроллер решает и выражает решение ванильными средствами."
+      orbital-logistics: "Склады и грузы платформ Factorio 2.1: legacy-контроллер и направленные блоки с proxy, настоящими капсулами и ванильными ракетами."
     behaviors:
       aai-loader-price-divided-in-expensive-mode: Делитель цены уменьшает рецепты лоадеров AAI только в режиме expensive
       aai-loaders-follow-belt-tiers: При AAI Loaders у каждого включённого тира есть свой лоадер
@@ -102,6 +102,7 @@ namespaces:
       orbital-controller-fits-tick-budget: Контроллер укладывается в бюджет тика на нагрузке поздней игры
       orbital-demo-network-exchanges-with-planets: "Dev-only network создаёт пять планетарных узлов, склады и челноки; реальные отправления, приём, повторный запуск и безопасная очистка проверяются в игре."
       orbital-depot-filled-from-planet: Склад наполняется с планеты ракетами по ванили, с множителем секции
+      orbital-depot-direction-controls: "Направление и proxy управляют целым блоком склада; гибридные капсулы, приоритет платформ и явные конфликты."
       orbital-depot-serves-its-orbits: Склад раздаёт на своих орбитах, держит вне их и уступает привезённому грузу
       orbital-hub-panel-sets-purpose: Панель у окна хаба ставит назначение секции и показывает состояние предметов
       orbital-mod-off-removes-own-sections: Выключение мода снимает всё, что он поставил на хабы

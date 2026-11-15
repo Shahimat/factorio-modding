@@ -41,6 +41,25 @@ local function parse_cargo(body)
 end
 
 local function parse_depot(body)
+  local base, options = string.match(body, '^(.-);(.+)$')
+  if base then
+    local tag = parse_depot(base)
+    if not tag then return nil end
+    for option in string.gmatch(options, '[^;]+') do
+      if option == 'up' or option == 'down' then
+        if tag.direction then return nil end
+        tag.direction = option
+      elseif option == 'proxy' then
+        if tag.proxy then return nil end
+        tag.proxy = true
+      else
+        return nil
+      end
+    end
+    if not tag.direction then return nil end
+    tag.proxy = tag.proxy == true
+    return tag
+  end
   if body == 'depot' then
     return { kind = 'depot', anywhere = true }
   end
@@ -132,6 +151,10 @@ function tags.format(tag)
     end
     return '[cargo→' .. table.concat(sorted(tag.dests), ',') .. ']'
   end
+  if tag.direction then
+    local places = tag.anywhere and '*' or table.concat(sorted(tag.orbits), ',')
+    return '[depot:' .. places .. ';' .. tag.direction .. (tag.proxy and ';proxy' or '') .. ']'
+  end
   if tag.anywhere then
     return '[depot]'
   end
@@ -140,17 +163,23 @@ end
 
 --- Метка из выбора в панели: назначение и список мест через запятую. Пустой
 --- список — груз «по запросу» или склад на любой орбите.
-function tags.from_choice(kind, places)
+function tags.from_choice(kind, places, direction, proxy)
   local set = name_set(string.lower(places or ''))
   if kind == 'reserve' then
     return { kind = 'reserve' }
   elseif kind == 'cargo' then
     return { kind = 'cargo', dests = set }
   elseif kind == 'depot' then
+    local tag
     if set == nil or set['*'] then
-      return { kind = 'depot', anywhere = true }
+      tag = { kind = 'depot', anywhere = true }
+    else
+      tag = { kind = 'depot', orbits = set }
     end
-    return { kind = 'depot', orbits = set }
+    if direction == 'up' or direction == 'down' then
+      tag.direction, tag.proxy = direction, proxy == true
+    end
+    return tag
   end
   return nil
 end

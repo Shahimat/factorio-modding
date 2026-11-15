@@ -104,6 +104,14 @@ facts:
       контейнера; произвольные контейнеры и реальный hover не проверялись.
     checked_on: "2.1.24 Linux x64, 2026-11-14 — orbital-ring ui-test-engine, четыре масштаба, отрицательная проба и просмотр обоих PNG каждого прогона"
 
+  - claim: |
+      Дочерняя нулевая locator-метка у text button Orbital оказалась около
+      левого края содержимого, а не в центре кнопки, хотя mouse_click попадал
+      в исходную кнопку. Предположение «найденная точка — центр» дало пустой
+      ROI на PNG. Временные calibration buttons с теми же caption и стилем
+      позволили измерить смещение до центра; их нет на принимаемых снимках.
+    checked_on: "2.1.24 Linux x64, 2026-11-14 — orbital-depot, реальные native координаты, PNG и положительная/disabled-proxy пробы"
+
 sources:
   simulation: https://lua-api.factorio.com/2.1.24/classes/LuaSimulation.html
   definition: https://lua-api.factorio.com/2.1.24/types/SimulationDefinition.html

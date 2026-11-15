@@ -3,7 +3,7 @@ kind: entity
 namespace: platform
 version: "1"
 title: Движок нативных UI-тестов Factorio
-summary: "UI test engine на TypeScript и Lua: нативный ввод, outer screenshots и JSON-отчёт; counter, карточка и внешнее кольцо Orbital Logistics."
+summary: "Собственный игровой контур TypeScript/Lua: native GUI-ввод и PNG, направленные склады Orbital на обычной карте, изолированный профиль и JSON-отчёт."
 
 scope: |
   Приоритетный графический контур по convention game-test-ownership;
@@ -11,7 +11,9 @@ scope: |
   зарегистрированный обработчик, состояние и видимый результат. Реализованы
   counter-PoC и сценарий рабочего shm-orbital-logistics: открыть обзор,
   развернуть и свернуть карточку платформы; отдельный профиль проверяет
-  внешний контур планеты на увеличенном GUI. Не произвольное сохранение и
+  внешний контур планеты на увеличенном GUI. Orbital-depot проверяет новые
+  переключатели; world-launcher того же контура принимает гибридные перевозки
+  рабочего мода на обычной карте. Не произвольное сохранение и
   не проверка обычного lifecycle создания игрока. Проверен Factorio 2.1.24
   на mac-arm64 и Linux x64; остальные ОС не проверены, общая
   кроссплатформенность сейчас не требуется.
@@ -29,6 +31,11 @@ paths:
   ui-test-engine/scenarios/orbital.lua: платформа, три настоящих клика, чтение GUI-state и геометрии
   ui-test-engine/scenarios/orbital-ring.lua: локальная визуальная проверка кольца и обновление старого GUI
   ui-test-engine/src/ring-visual.test.ts: регрессии геометрии, масштаба, формы и калибровки PNG-oracle
+  ui-test-engine/scenarios/orbital-depot.lua: настоящие клики направления/proxy и сохранность многопредметного блока
+  ui-test-engine/src/depot-visual.ts: калибровка native-целей и отдельная PNG-проверка обеих кнопок
+  ui-test-engine/src/depot-visual.test.ts: регрессии видимости, изменения caption и смещения locator-метки
+  mods/shm-orbital-logistics/tests/ui/depot-run.ts: обычная карта с production-модом через общие process/protocol
+  mods/shm-orbital-logistics/tests/ui/depot-world.lua: фикстуры, реальные pod/rocket-события, исходные фильтры и физический ledger
   ui-test-engine/native/locator.lua: временный невидимый probe для адресации sprite-button
   mods/shm-orbital-logistics/tests/ui/adapter.lua: dev-only подготовка реальной стартовой кнопки мода
   ui-test-engine/fixtures/counter/: отдельный мод с настоящей кнопкой и on_gui_click
@@ -118,6 +125,44 @@ orbital_ring_images: |
   Матрица прогонов и единственное владение оформлением —
   behavior orbital-planet-ring-scales-with-gui.
 
+orbital_depot: |
+  Профиль orbital-depot на исходном GUI scale использует настоящий мод,
+  пустые хабы и шесть native-кликов: открыть обзор, развернуть карточку,
+  изменить направление, proxy, первый proxy другого legacy-блока и детали.
+  Сверяются владельцы событий, метки общей группы, все поля фильтров и
+  множители, отсутствие миграции от открытия и честные managed-статусы.
+  Перевозки этой GUI-сценой не принимаются.
+
+  Две невидимые flows калибруют MapPosition→GUI. Дополнительные временные
+  кнопки того же caption/style измеряют смещение дочерней locator-метки:
+  она не обязательно в центре text button. Они удалены до обоих снимков;
+  одинаковость стиля с production проверяется отдельно. PNG-oracle требует
+  production-заголовок, неизменную геометрию и видимое изменение содержимого
+  каждой исходной кнопки в её собственной области. Фон, border/hover,
+  внешняя анимация и изменение только соседней кнопки не дают PASS.
+  Negative отключает настоящую proxy-кнопку, оставляя те же ожидания.
+
+orbital_depot_world: |
+  Локальный tests/ui/depot-run.ts копирует реальный мод и driver в новый
+  каталог прогона и использует общие process.ts/protocol.ts. Это обычная
+  карта, не simulation, без FactorioTest и без второго диспетчера в fixture.
+  Единственная команда перевозкам — публичный production remote.pass.
+  Setup создаёт силы, исходные запасы и настоящую планетарную робосеть/силосы;
+  доставленный товар скрипт не вставляет получателю.
+
+  Suites: matrix — четыре режима и scarce priority; input — непрерывный
+  down без ракетного backfill с работающими силосами и положительным
+  ракетным контролем; safety — частичное/позднее пополнение, качество,
+  max/trash, metadata магазина, полные получатели, защита, конфликты, mixed
+  legacy, shared active, off/on, одноимённые группы разных сил и граница
+  native up←legacy; native-minimum — отдельное измерение ванильного
+  minimum_delivery_count без заранее угаданного объёма; all — весь набор.
+  Физический ledger считает хабы, trash и pod-груз плюс реально поднятый
+  ракетами товар; incoming — резерв тех же предметов, не вторая физическая
+  сумма. Повторные pass выполняются и до посадки.
+  Negative выключает предоставление у доноров; положительные ожидания
+  не меняются. World PNG здесь только decode/artifact gate, не приёмка GUI.
+
 commands:
   positive: npm run test:ui:poc
   negative: npm run test:ui:poc -- --negative
@@ -125,6 +170,11 @@ commands:
   orbital_negative: npm run test:ui:orbital -- --negative
   orbital_ring: npm run test:ui:orbital-ring -- --display-scale 2
   orbital_ring_negative: npm run test:ui:orbital-ring -- --display-scale 2 --negative
+  orbital_depot: npm run test:ui:orbital-depot -- --display-scale 1 --timeout 120
+  orbital_depot_negative: npm run test:ui:orbital-depot -- --display-scale 1 --timeout 120 --negative
+  orbital_depot_world: node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite all
+  orbital_depot_world_negative: node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite matrix --negative
+  orbital_depot_world_self_test: node mods/shm-orbital-logistics/tests/ui/depot-run.ts --self-test
   orbital_workspace: npm run test:ui -w shm-orbital-logistics
   help: npm run test:ui:poc -- --help
   unit: node --test "ui-test-engine/src/**/*.test.ts"
@@ -132,9 +182,11 @@ commands:
   note: |
     Положительный прогон возвращает 0. --negative сохраняет положительные ожидания:
     обязан получиться FAIL и код 1, не инвертированный PASS. Для counter/orbital
-    отключается целевая кнопка, для orbital-ring скрывается кольцо.
+    отключается целевая кнопка, для orbital-ring скрывается кольцо; новые
+    depot-negative описаны в соответствующих разделах выше.
     Полнооконный collapse-oracle orbital принимается на исходном масштабе;
     матрица увеличенного GUI относится к orbital-ring, не к нему.
+    Orbital-depot сейчас принимает только display-scale=1.
     Игровой прогон требует графической сессии; в npm run check не входит.
     Unit-тесты и strict typecheck движка входят в общий check.
 
@@ -170,10 +222,11 @@ limitations:
   - "Ring oracle привязан к неподвижному Наувису, локальной области и поддерживаемой матрице масштаба, не произвольным планетам или теме GUI."
   - "PNG использует реальный drawable; --window-size не обещает тот же размер на Retina. Координаты берутся native locator, не вычисляются по display_resolution test player."
   - "Hover, текст, клавиатура, другие виджеты и восстановление произвольного сохранения не проверены."
-  - "Покрыты одна карточка и обновление прежнего кольца в открытом GUI; удалённый GUI, сохранение/загрузка, остальные окна и полный GUI-набор не объявляются проверенными."
+  - "GUI-профили покрывают одну карточку, обновление прежнего кольца и переключатели склада; удалённый GUI, сохранение/загрузка, остальные окна и полный GUI-набор не объявляются проверенными."
+  - "Depot-world не принимает произвольное сохранение, копирование управляемых секций, уничтожение pods, изменение настроек в полёте или нагрузочный бюджет production-dispatcher."
 
 engine_evidence: docs/entities/engine-ui-simulations.yml
-features_enabled: [native-simulation-input, outer-game-screenshots, isolated-profile, json-report, semantic-png-checks, real-mod-gui, native-sprite-targets, title-image-oracle, ring-image-oracle]
+features_enabled: [native-simulation-input, outer-game-screenshots, isolated-profile, json-report, semantic-png-checks, real-mod-gui, native-sprite-targets, title-image-oracle, ring-image-oracle, depot-image-oracle, ordinary-world-depot]
 features_disabled: [desktop-automation, mcp, direct-handler-invocation, golden-image-regression]
-behaviors: [ui-test-engine-native-poc, orbital-card-collapses-by-native-input, orbital-planet-ring-scales-with-gui]
+behaviors: [ui-test-engine-native-poc, orbital-card-collapses-by-native-input, orbital-planet-ring-scales-with-gui, orbital-depot-direction-controls]
 conventions: [testing, game-test-ownership, verification, secrets, engine-facts]

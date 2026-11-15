@@ -86,7 +86,8 @@ local function giving_tags(hub)
   local sections = hub.get_logistic_sections()
   for index = 1, sections.sections_count do
     local tag = tags.parse(sections.get_section(index).group)
-    if tag and (tag.kind == 'depot' or (tag.kind == 'cargo' and tag.dests)) then
+    if tag and ((tag.kind == 'depot' and (tag.direction == nil or tag.proxy == true))
+      or (tag.kind == 'cargo' and tag.dests)) then
       return true
     end
   end
@@ -159,6 +160,51 @@ local function item_filters(section)
   return list
 end
 
+--- Предметы секции из снимка: logical active учитывает выключения мода.
+local function snap_items(section)
+  local list = {}
+  for _, filter in ipairs(section.filters) do
+    local name, quality = own_section.split(filter.key)
+    list[#list + 1] = {
+      name = name,
+      quality = quality,
+      request_from = filter.request_from,
+      import_from = filter.import_from,
+    }
+  end
+  return list
+end
+
+local function managed_depot(tag)
+  return tag and tag.kind == 'depot' and tag.direction ~= nil
+end
+
+local function chosen_tag(kind, places, current)
+  local direction, proxy
+  if kind == 'depot' then
+    if current and current.kind == 'depot' then
+      direction, proxy = current.direction, current.proxy
+    else
+      direction, proxy = 'up', true
+    end
+  end
+  return tags.from_choice(kind, places, direction, proxy)
+end
+
+local function depot_output(tag, location, providing)
+  return tags.depot_active_at(tag, location)
+    and (tag.direction == 'down' or (tag.proxy == true and providing))
+end
+
+local function depot_caption(tag)
+  return { '', { L .. 'depot-' .. tag.direction }, '\n', { L .. (tag.proxy and 'depot-proxy-on' or 'depot-proxy-off') } }
+end
+
+local function conflict_caption(reason)
+  -- Причины задаёт контроллер; неизвестный код не становится Unknown key.
+  return { '?', { L .. 'depot-conflict-' .. reason }, { L .. 'depot-conflict-unknown' } }
+end
+
 --- Места метки иконками с игровыми названиями: «[Аквило], [Глеба]».
 local function places_caption(set)
   local caption = { '' }
@@ -210,7 +256,7 @@ end
 --- Состояние группы с меткой на текущей орбите: вид значка и строка. Для
 --- склада — третий итог: true, когда строка группы уже сказала «не сможет
 --- отдавать платформам» и предметам повторять это не нужно.
-local function group_state(tag, location, released, items)
+local function group_state(tag, location, released, items, providing)
   local count = #items
   if count == 0 then
     -- Группа без фильтров предметов ничего не делает: не «раздаёт».
@@ -232,6 +278,9 @@ local function group_state(tag, location, released, items)
     return 'held', { L .. 'now-cargo-held', places_caption(tag.dests), count }
   end
   if tags.depot_active_at(tag, location) then
+    if managed_depot(tag) then
+      return depot_output(tag, location, providing) and 'giving' or 'held', depot_caption(tag)
+    end
     -- У всех предметов источник «Платформы»/«Все» — склад не отдаёт никому,
     -- и «раздаёт» было бы ложью (V-01b/V-02).
     local blocked = count > 0
@@ -248,6 +297,9 @@ local function group_state(tag, location, released, items)
     return 'giving', { L .. 'now-depot-here' }
   end
   if tag.anywhere then
+    if managed_depot(tag) then
+      return 'held', { L .. 'details-depot-managed-held' }
+    end
     return 'held', { L .. 'now-depot-flight', count }
   end
   return 'held', { L .. 'now-depot-held', places_caption(tag.orbits), count }
@@ -259,8 +311,9 @@ end
 --- блока, чтобы итог не разошёлся с содержимым.
 local function now_data(hub)
   local state = own_state(hub)
-  local platform = hub.surface.platform
-  local location = platform and platform.space_location and platform.space_location.name
+  local snap = controller.snapshot(hub)
+  local platform = snap.platform
+  local location = snap.location
   local saved = storage.platforms and platform and storage.platforms[platform.index]
   local released = saved and saved.released or {}
   local rows = {}
@@ -270,23 +323,31 @@ local function now_data(hub)
   local blocked_give = {}
   local blocked_drop = {}
   local row_covered = {}
-  local sections = hub.get_logistic_sections()
-  for index = 1, sections.sections_count do
-    local section = sections.get_section(index)
-    local tag = section.is_manual and not controller.is_service(section.group) and tags.parse(section.group)
+  local managed = {}
+  local conflicts = snap.depot_conflicts or {}
+  for _, section in ipairs(snap.sections) do
+    local tag = section.tag
     if tag then
-      local items = item_filters(section)
+      local items = snap_items(section)
       -- Ванильная галочка: секция, выключенная игроком, ничего
       -- не делает — своя строка «выключена», её предметы ничего не обещают.
       -- Вернувший галочку игрок включает секцию: «выключена до отлёта»
       -- пишется только про секцию, выключенную модом и до сих пор снятую.
       local released_by_mod = released[section.group] ~= nil
-      local disabled = not section.active and not released_by_mod
+      local disabled = section.active ~= true and not released_by_mod
       local kind, caption, covered
       if disabled then
         kind, caption = 'inactive', { L .. 'now-inactive' }
       else
-        kind, caption, covered = group_state(tag, location, released_by_mod and not section.active, items)
+        kind, caption, covered = group_state(tag, location, released_by_mod and section.vanilla_active ~= true, items, hub.providing_to_other_platforms)
+        if managed_depot(tag) then
+          for _, filter in ipairs(section.filters) do
+            if conflicts[filter.key] then
+              kind, caption = 'warn', { L .. 'now-depot-conflict' }
+              break
+            end
+          end
+        end
       end
       rows[#rows + 1] = { group = section.group, kind = kind, caption = caption, anchor = items[1] }
       if not disabled then
@@ -294,13 +355,16 @@ local function now_data(hub)
         for _, item in ipairs(items) do
           local key = own_section.key(item.name, item.quality)
           first_item[key] = first_item[key] or item
+          if managed_depot(tag) then
+            managed[key] = true
+          end
           if tag.kind == 'reserve' then
             reserved[key] = true
           end
           if covered then
             row_covered[key] = true
           end
-          if on_duty then
+          if on_duty and not managed_depot(tag) then
             local give, drop = tags.source_problems(item, location)
             blocked_give[key] = blocked_give[key] or give
             blocked_drop[key] = blocked_drop[key] or drop
@@ -321,7 +385,12 @@ local function now_data(hub)
     local kind = nil
     -- Свои состояния мода важнее: транзит и замки объясняют, что мод делает
     -- с предметом; ловушка источника склада — про ванильную отдачу и сброс.
-    if state.transit[key] then
+    if conflicts[key] then
+      kind, text = 'warn', conflict_caption(conflicts[key])
+    elseif managed[key] then
+      -- Private guards закрывают ваниль, не явные выдачи управляемого склада.
+      -- Их нельзя подписывать «уступает грузу» или ловушкой источника.
+    elseif state.transit[key] then
       kind, text = 'transit', { L .. 'now-ex-transit' }
     elseif state.locks[key] and expected[key] == 'open' then
       kind = 'held'
@@ -339,10 +408,10 @@ local function now_data(hub)
       end
     end
     if text then
-      local type_key = tostring(text[1])
+      local type_key = conflicts[key] and ('conflict:' .. conflicts[key]) or tostring(text[1])
       local bucket = by_type[type_key]
       if not bucket then
-        bucket = { kind = kind, text = text, items = {} }
+        bucket = { kind = kind, text = text, items = {}, sort = type_key }
         by_type[type_key] = bucket
         exceptions[#exceptions + 1] = bucket
       end
@@ -352,7 +421,7 @@ local function now_data(hub)
   for _, bucket in ipairs(exceptions) do
     table.sort(bucket.items, function(a, b) return a.key < b.key end)
   end
-  table.sort(exceptions, function(a, b) return tostring(a.text[1]) < tostring(b.text[1]) end)
+  table.sort(exceptions, function(a, b) return a.sort < b.sort end)
   return rows, exceptions
 end
 
@@ -495,7 +564,7 @@ local function depot_source_problems(hub, location)
     local section = sections.get_section(index)
     if section.is_manual and not controller.is_service(section.group) then
       local tag = tags.parse(section.group)
-      if tag and tag.kind == 'depot' then
+      if tag and tag.kind == 'depot' and not managed_depot(tag) then
         for _, item in ipairs(item_filters(section)) do
           local item_give, item_drop = tags.source_problems(item, location)
           give = give or item_give
@@ -529,6 +598,16 @@ local function fill_warnings(flow, hub)
   end
   if drop then
     warn(flow, 'shm_ol_warning_depot_drop', { L .. 'warning-depot-drop' })
+  end
+  local conflicts = controller.snapshot(hub).depot_conflicts or {}
+  local keys = {}
+  for key in pairs(conflicts) do keys[#keys + 1] = key end
+  table.sort(keys)
+  for _, key in ipairs(keys) do
+    local name, quality = own_section.split(key)
+    local item = '[item=' .. name .. (quality and (',quality=' .. quality) or '') .. ']'
+    warn(flow, 'shm_ol_warning_depot_conflict_' .. key,
+      { L .. 'warning-depot-conflict', item, conflict_caption(conflicts[key]) })
   end
 end
 
@@ -588,7 +667,7 @@ end
 
 --- Отпечаток контента карточки: группы секций плюс линии снабжения.
 local function content_sig(platform)
-  return signature(platform.hub) .. '|' .. lines_sig(platform.force, platform.hub)
+  return 'depot-ui:1|' .. signature(platform.hub) .. '|' .. lines_sig(platform.force, platform.hub)
 end
 
 --- Кнопка свернуть/развернуть: значок есть в игре — значком, нет — текстом,
@@ -741,21 +820,6 @@ local function depot_orbit(platform)
   return false
 end
 
---- Предметы секции из снимка: то же представление, что у «Отдачи».
-local function snap_items(section)
-  local list = {}
-  for _, filter in ipairs(section.filters) do
-    local name, quality = own_section.split(filter.key)
-    list[#list + 1] = {
-      name = name,
-      quality = quality,
-      request_from = filter.request_from,
-      import_from = filter.import_from,
-    }
-  end
-  return list
-end
-
 --- Метки сравниваются каноническим текстом: множества мест без порядка.
 local function same_tag(a, b)
   if (a == nil) ~= (b == nil) then
@@ -792,6 +856,9 @@ local function item_phrase(tag, location, filter, multiplier)
     return { L .. 'details-cargo-held', from }
   end
   if tag.kind == 'depot' then
+    if managed_depot(tag) then
+      return { '', { L .. 'details-depot-managed', n }, ' · ', depot_caption(tag) }
+    end
     if location ~= nil and tags.depot_active_at(tag, location) then
       return { L .. 'details-depot-here', n }
     end
@@ -956,17 +1023,39 @@ local function fill_details(container, snap, result, cargo_here)
       -- «Выключена до отлёта» — про секцию, которую держит мод и игрок не
       -- вернул; включённая обратно секция живёт по своей метке дальше.
       local held = released[section.group] ~= nil and section.vanilla_active ~= true
-      local kind, caption = group_state(section.tag, location, held, snap_items(section))
+      local kind, caption = group_state(section.tag, location, held, snap_items(section), snap.hub.providing_to_other_platforms)
       -- Секция выключена игроком (не модом): что бы ни обещала метка,
       -- секция ничего не делает — «выключена».
-      if section.vanilla_active ~= true and not held then
+      if section.active ~= true and not held then
         kind, caption = 'inactive', { L .. 'now-inactive' }
+      elseif managed_depot(section.tag) then
+        for _, filter in ipairs(section.filters) do
+          if snap.depot_conflicts and snap.depot_conflicts[filter.key] then
+            kind, caption = 'warn', { L .. 'now-depot-conflict' }
+            break
+          end
+        end
       end
       detail_label(container, { '', icon(kind), caption })
     else
       for _, filter in ipairs(section.filters) do
         local name, quality = own_section.split(filter.key)
         local kind, status = item_status(snap, result, filter.key, giving, cargo_here)
+        local can_give = not (result.locks[filter.key] or result.transit[filter.key])
+        if managed_depot(section.tag) then
+          local conflict = snap.depot_conflicts and snap.depot_conflicts[filter.key]
+          can_give = section.active == true and conflict == nil
+            and depot_output(section.tag, location, snap.hub.providing_to_other_platforms)
+          if section.active ~= true then
+            kind, status = 'inactive', { L .. 'now-inactive' }
+          elseif conflict then
+            kind, status = 'warn', conflict_caption(conflict)
+          elseif not tags.depot_active_at(section.tag, location) then
+            kind, status = 'held', { L .. 'details-depot-managed-held' }
+          else
+            kind, status = can_give and 'giving' or 'held', { L .. 'details-depot-controlled' }
+          end
+        end
         local t = totals[filter.key]
         detail_row(container, {
           name = name,
@@ -981,7 +1070,7 @@ local function fill_details(container, snap, result, cargo_here)
             t and t.cargo or 0,
             t and t.depot or 0,
             snap.incoming[filter.key] or 0,
-            (result.locks[filter.key] or result.transit[filter.key]) and { L .. 'details-no' } or { L .. 'details-yes' },
+            { L .. (can_give and 'details-yes' or 'details-no') },
           },
         })
       end
@@ -1061,13 +1150,56 @@ local function fill_details(container, snap, result, cargo_here)
   local places = find_named(row, 'shm_ol_places_' .. plat .. '_' .. index)
   if dropdown and places then
     local kind = PURPOSES[dropdown.selected_index] or 'none'
-    local chosen = tags.from_choice(kind, picker.text(picker.read(places)))
+    local chosen = chosen_tag(kind, picker.text(picker.read(places)), section.tag)
     if not same_tag(chosen, section.tag) then
       for _, filter in ipairs(section.filters) do
         detail_label(container, { L .. 'details-preview', item_phrase(chosen, location, filter, section.multiplier) })
       end
     end
   end
+end
+
+--- Одна настройка на весь блок и все хабы группы; legacy остаётся legacy
+--- до явного клика по одной из этих кнопок.
+local function add_depot_controls(row, tag, plat, index, width, locked)
+  local controls = row.add({ type = 'table', column_count = width >= 2 * layout.PURPOSE + layout.GAP and 2 or 1 })
+  controls.style.cell_padding = 0
+  controls.style.horizontal_spacing = layout.GAP
+  local up = tag.direction ~= 'down'
+  local proxy = tag.direction == nil or tag.proxy == true
+  -- Имена utility подтверждены установленным core/prototypes/utility-sprites.lua.
+  -- Планета — generic sprite, не space-location конкретной планеты.
+  local platform = 'utility/side_menu_space_platforms_icon'
+  local arrow = up and 'utility/left_arrow' or 'utility/right_arrow'
+  local planet = 'shm-ol-depot-planet'
+  local caption
+  if helpers.is_valid_sprite_path(platform) and helpers.is_valid_sprite_path(arrow) and helpers.is_valid_sprite_path(planet) then
+    caption = '[img=' .. platform .. '][img=' .. arrow .. '][img=' .. planet .. ']'
+  else
+    caption = { L .. 'depot-' .. (up and 'up' or 'down') }
+  end
+  local legacy = tag.direction == nil and { L .. 'depot-legacy-tooltip' } or nil
+  local direction = controls.add({
+    type = 'button',
+    name = 'shm_ol_depot_direction_' .. plat .. '_' .. index,
+    caption = caption,
+    tooltip = locked or legacy or { L .. 'depot-direction-tooltip', { L .. 'depot-' .. tag.direction } },
+    enabled = locked == nil,
+    tags = { card = plat, section = index },
+  })
+  direction.style.width = layout.PURPOSE
+  direction.style.height = layout.ITEM
+  direction.style.padding = 0
+  local toggle = controls.add({
+    type = 'button',
+    name = 'shm_ol_depot_proxy_' .. plat .. '_' .. index,
+    caption = { '', proxy and '✓ ' or '✗ ', { L .. (proxy and 'depot-proxy-on' or 'depot-proxy-off') } },
+    tooltip = locked or { '', { L .. 'depot-proxy-tooltip' }, legacy and '\n\n' or '', legacy or '' },
+    enabled = locked == nil,
+    tags = { card = plat, section = index },
+  })
+  toggle.style.width = layout.PURPOSE
+  toggle.style.height = layout.ITEM
 end
 
 --- «Группы»: по строке на группу — треугольник деталей, имя, назначение,
@@ -1093,9 +1225,10 @@ local function add_sections(parent, hub, plat)
       order[#order + 1] = key
     end
     bucket.sections[#bucket.sections + 1] = section
-    -- Представитель — секция с живой галочкой: у группы, чью секцию игрок
-    -- включил обратно, статусы и детали считаются по ней.
-    if bucket.representative.vanilla_active ~= true and section.vanilla_active then
+    -- Предпочитаем живую ванильную галочку, затем логически активную секцию:
+    -- у управляемого склада исходная галочка снята модом на всех участниках.
+    if (bucket.representative.vanilla_active ~= true and section.vanilla_active)
+      or (bucket.representative.active ~= true and section.active) then
       bucket.representative = section
     end
   end
@@ -1152,6 +1285,9 @@ local function add_sections(parent, hub, plat)
         columns = row_layout.places,
       })
       places.style.width = row_layout.picker
+    end
+    if tag and tag.kind == 'depot' then
+      add_depot_controls(row, tag, plat, index, width, locked)
     end
     local container = row.add({
       type = 'flow',
@@ -1725,8 +1861,26 @@ function overview.on_closed(event)
   end
 end
 
---- Применить выбор назначения строки секции: метка уходит в имя группы,
---- контент карточки пересобирается по новой сигнатуре.
+--- Общий путь применения метки: переименовать всю группу и сразу пересчитать.
+local function apply_tag(player, platform, index, section, tag, card, defer_rebuild)
+  local fallback = platform.name .. ' #' .. index
+  local name = groups.name_for(section, tag, fallback)
+  if section.group == '' and tag == nil then
+    return
+  end
+  local ok, reason = groups.rename(player.force, section, name)
+  if not ok then
+    player.print({ L .. 'error-' .. reason })
+  end
+  controller.pass()
+  -- Наблюдатели других модов должны получить ещё живую цель on_gui_click.
+  -- Смена имени уже меняет content_sig: штатный refresh перестроит карточку
+  -- не позднее следующей секунды, не уничтожая кнопку посреди её события.
+  if not defer_rebuild then rebuild_content(card, player, platform) end
+end
+
+--- Применить выбор назначения строки секции, не мигрируя legacy-склады
+--- и не перенося direction/proxy на груз или собственный запас.
 local function apply_purpose(player, platform, index)
   local hub = platform.hub
   local plat = platform.index
@@ -1735,7 +1889,7 @@ local function apply_purpose(player, platform, index)
     return
   end
   local section = hub.get_logistic_sections().get_section(index)
-  if not (section and section.is_manual) then
+  if not (section and section.is_manual) or line_of(hub.force, section.group) then
     return
   end
   local purpose_element = find_named(card, 'shm_ol_purpose_' .. plat .. '_' .. index)
@@ -1746,23 +1900,40 @@ local function apply_purpose(player, platform, index)
   local kind = PURPOSES[purpose_element.selected_index] or 'none'
   -- У строки с меткой запаса пикера мест нет: пустой список мест.
   local places_text = places_element and picker.text(picker.read(places_element)) or ''
-  local tag = tags.from_choice(kind, places_text)
+  local tag = chosen_tag(kind, places_text, tags.parse(section.group))
   -- «Груз» без мест — поведение ванили, метка ничего не меняет: имя группы
   -- не трогаем вовсе, даже если [cargo] там уже стоит.
   if tag ~= nil and tag.kind == 'cargo' and tag.dests == nil then
     return
   end
-  local fallback = (hub.surface.platform and hub.surface.platform.name or 'Hub') .. ' #' .. index
-  local name = groups.name_for(section, tag, fallback)
-  if section.group == '' and tag == nil then
+  apply_tag(player, platform, index, section, tag, card)
+end
+
+--- Клик — осознанный переход legacy к управлению: направление выбирает
+--- down/proxy=true, proxy выбирает up/proxy=false. Места берутся из метки.
+local function apply_depot_setting(player, platform, index, setting)
+  local section = platform.hub.get_logistic_sections().get_section(index)
+  if not (section and section.is_manual) or line_of(platform.force, section.group) then
     return
   end
-  local ok, reason = groups.rename(player.force, section, name)
-  if not ok then
-    player.print({ L .. 'error-' .. reason })
+  local tag = tags.parse(section.group)
+  if not (tag and tag.kind == 'depot') then
+    return
   end
-  controller.pass()
-  rebuild_content(card, player, platform)
+  local frame = player.gui.screen[overview.NAME]
+  local card = frame and find_named(frame, CARD_PREFIX .. platform.index)
+  if not card then
+    return
+  end
+  if setting == 'direction' then
+    tag.direction = tag.direction == 'down' and 'up' or 'down'
+    if tag.proxy == nil then tag.proxy = true end
+  else
+    local proxy = tag.direction == nil or tag.proxy == true
+    tag.direction = tag.direction or 'up'
+    tag.proxy = not proxy
+  end
+  apply_tag(player, platform, index, section, tag, card, true)
 end
 
 --- Места строки секции: событие внутри потока «shm_ol_places_<плат>_<N>».
@@ -1880,6 +2051,14 @@ function overview.on_click(event)
   end
   if not player then
     return false
+  end
+  local setting, plat, index = string.match(name, '^shm_ol_depot_(%a+)_(%d+)_(%d+)$')
+  if setting == 'direction' or setting == 'proxy' then
+    local platform = platform_of(player, tonumber(plat))
+    if platform then
+      apply_depot_setting(player, platform, tonumber(index), setting)
+    end
+    return true
   end
   -- Кнопка окна: значок и имя карточки открывают окно хаба платформы.
   if name == 'shm_ol_card_open' or name == 'shm_ol_card_icon' then

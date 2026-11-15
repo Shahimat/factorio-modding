@@ -5,6 +5,7 @@
 local tags = require('logic.tags')
 local resolver = require('logic.resolver')
 local own_section = require('logic.own_section')
+local depot = require('runtime.depot')
 
 local controller = {}
 
@@ -56,12 +57,16 @@ end
 --- по каждому слоту.
 local function read_filters(section)
   local filters = {}
-  for _, slot in pairs(section.filters) do
+  for slot_index, slot in pairs(section.filters) do
     local value = slot.value
     if value and value.name and (value.type == nil or value.type == 'item') then
       filters[#filters + 1] = {
         key = own_section.key(value.name, name_of(value.quality)),
+        slot_index = slot_index,
+        comparator = value.comparator,
         min = slot.min,
+        max = slot.max,
+        minimum_delivery_count = slot.minimum_delivery_count,
         request_from = slot.request_from,
         import_from = name_of(slot.import_from),
       }
@@ -76,15 +81,26 @@ local CACHE_PASSES = 10
 
 --- Кеш фильтров в `storage`, чтобы в мультиплеере он был у всех одинаковым.
 --- Чтение фильтров — самая дорогая часть прохода (замер V-10): секции с
---- группой делят фильтры, поэтому кешируются по имени группы, без группы — по
+--- группой делят фильтры внутри силы, поэтому кешируются по силе и имени, без группы — по
 --- хабу и индексу. Сбрасывается событием правки слота и по сроку.
 local function cache()
   storage.cache = storage.cache or { pass = 0, groups = {}, hubs = {} }
-  return storage.cache
+  local c = storage.cache
+  -- Old saved caches used bare group names, which can collide even with a
+  -- new composite key. Discard only derived data when introducing the scope.
+  if not c.force_scoped then
+    c.groups = {}
+    c.force_scoped = true
+  end
+  return c
 end
 
 local function spread(seed)
   return seed % CACHE_PASSES
+end
+
+local function group_key(hub, name)
+  return hub.force.index .. ':' .. name
 end
 
 --- Последнее известное по хабу, нужное соседям по орбите:
@@ -98,7 +114,7 @@ local function cached_filters(section, hub, index, group)
   local c = cache()
   local entry
   if group ~= '' then
-    entry = c.groups[group]
+    entry = c.groups[group_key(hub, group)]
   else
     local per_hub = c.hubs[hub.unit_number]
     entry = per_hub and per_hub[index]
@@ -116,7 +132,7 @@ local function cached_filters(section, hub, index, group)
     expires = c.pass + CACHE_PASSES + spread(group ~= '' and #group or hub.unit_number + index),
   }
   if group ~= '' then
-    c.groups[group] = entry
+    c.groups[group_key(hub, group)] = entry
   else
     c.hubs[hub.unit_number] = c.hubs[hub.unit_number] or {}
     c.hubs[hub.unit_number][index] = entry
@@ -137,7 +153,7 @@ function controller.on_slot_changed(event)
     per_hub[section.index] = nil
   end
   if section.group ~= '' then
-    c.groups[section.group] = nil
+    c.groups[group_key(section.owner, section.group)] = nil
   end
 end
 
@@ -164,7 +180,7 @@ end
 
 function controller.is_service(group)
   local prefix = controller.SERVICE_PREFIX
-  return group ~= nil and string.sub(group, 1, #prefix) == prefix
+  return group ~= nil and (string.sub(group, 1, #prefix) == prefix or depot.is_service(group))
 end
 
 --- Своя секция — по имени служебной группы этой платформы.
@@ -186,7 +202,7 @@ local function drop_foreign(sections, platform)
   local seen = false
   for index = sections.sections_count, 1, -1 do
     local section = sections.get_section(index)
-    if section.is_manual and controller.is_service(section.group) then
+    if section.is_manual and string.sub(section.group, 1, #controller.SERVICE_PREFIX) == controller.SERVICE_PREFIX then
       if section.group ~= mine or seen then
         sections.remove_section(index)
       else
@@ -217,16 +233,17 @@ local function tag_of(group)
 end
 
 --- Имена групп, замеченные с последней зачистки. Кеши по имени группы —
---- `parsed` выше и `storage.cache.groups` — держат записи только этих групп:
+--- `parsed` выше — по имени, `storage.cache.groups` — по силе и имени:
 --- записи групп, которых не видно целый круг, принадлежат исчезнувшим
 --- группам. Игрок удаляет секции и группы без события, которое мод слышит.
 local seen_groups = {}
+local seen_cache_groups = {}
 
 --- Раз в круг убирает записи исчезнувших групп из обоих кешей.
 local function prune_groups()
   local c = cache()
   for group in pairs(c.groups) do
-    if not seen_groups[group] then
+    if not seen_cache_groups[group] then
       c.groups[group] = nil
     end
   end
@@ -236,6 +253,7 @@ local function prune_groups()
     end
   end
   seen_groups = {}
+  seen_cache_groups = {}
 end
 
 --- Первая фаза снимка: только то, что дёшево, — орбита и группы секций.
@@ -251,6 +269,7 @@ local function survey(platform)
     if section.is_manual and not controller.is_service(section.group) then
       local group = section.group
       seen_groups[group] = true
+      seen_cache_groups[group_key(hub, group)] = true
       local tag = tag_of(group)
       meta[#meta + 1] = { index = index, group = group, tag = tag, section = section }
       if tag then
@@ -291,7 +310,7 @@ local function fill(snap, with_untagged)
         group = entry.group,
         tag = entry.tag,
         -- Выключенная модом секция груза для решателя по-прежнему действует.
-        active = section.active or (entry.group ~= '' and state.released[entry.group] == true),
+        active = section.active or depot.owned(section) or (entry.group ~= '' and state.released[entry.group] == true),
         multiplier = section.multiplier,
         filters = (entry.tag or with_untagged) and cached_filters(section, snap.hub, entry.index, entry.group) or {},
       }
@@ -312,7 +331,7 @@ end
 --- общий с контроллером; своя секция мода и служебные группы не входят.
 --- Фильтры секций без метки нужны панели всегда: по ним описывается
 --- ванильный груз на орбитах со складом, решатель их и так игнорирует.
-function controller.snapshot(hub)
+function controller.snapshot(hub, include_circuit)
   local platform = hub.surface.platform
   local sections = hub.get_logistic_sections()
   local saved = storage.platforms and platform and storage.platforms[platform.index]
@@ -321,14 +340,16 @@ function controller.snapshot(hub)
   local list = {}
   for index = 1, sections.sections_count do
     local section = sections.get_section(index)
-    if section.is_manual and not controller.is_service(section.group) and not (own and own.index == index) then
-      local group = section.group
+    if (section.is_manual or include_circuit) and not controller.is_service(section.group) and not (own and own.index == index) then
+      local group = section.group or ''
       list[#list + 1] = {
         index = index,
+        section = section,
         group = group,
         tag = tag_of(group),
         -- Выключенная модом секция груза для решателя по-прежнему действует.
-        active = section.active or (group ~= '' and released[group] == true),
+        active = section.active or depot.owned(section) or (group ~= '' and released[group] == true),
+        managed = depot.owned(section),
         -- Ванильная галочка как есть: панели надо различать выключенную
         -- модом (held до отлёта) и выключенную игроком (inactive).
         vanilla_active = section.active,
@@ -344,12 +365,17 @@ function controller.snapshot(hub)
     sections = list,
     contents = count_into({}, hub.get_inventory(defines.inventory.hub_main).get_contents()),
     incoming = {},
+    depot_conflicts = depot.conflicts(hub),
   }
   local point = hub.get_logistic_point(defines.logistic_member_index.space_platform_hub_requester)
   if point then
     count_into(snap.incoming, point.targeted_items_deliver)
   end
   return snap
+end
+
+local function depot_snapshot(hub)
+  return controller.snapshot(hub, true)
 end
 
 --- Своя секция переписана — её запись в кеше устарела. Без этого мод на
@@ -403,7 +429,7 @@ local function write_own(snap, desired)
     })
   end
   state.written = read_filters(own)
-  cache().groups[name] = nil
+  cache().groups[group_key(hub, name)] = nil
 end
 
 --- Выключенные модом секции груза помнятся по имени группы, а не по номеру:
@@ -655,7 +681,9 @@ end
 --- настройки.
 function controller.pass()
   local list = sweep()
+  local prepared = enabled() and depot.prepare(list, depot_snapshot)
   process(list)
+  if prepared then depot.dispatch(prepared) end
   prune_groups()
 end
 
@@ -669,7 +697,9 @@ function controller.slice(event)
     prune_groups()
   end
   local list = {}
-  for _, platform in ipairs(platforms()) do
+  local all = platforms()
+  local prepared = slice == 0 and enabled() and depot.prepare(all, depot_snapshot)
+  for _, platform in ipairs(all) do
     if platform.index % controller.SLICES == slice then
       list[#list + 1] = platform
     end
@@ -677,19 +707,23 @@ function controller.slice(event)
   if #list > 0 then
     process(list)
   end
+  if prepared then depot.dispatch(prepared) end
 end
 
 --- Смена состояния одной платформы — прилёт, отлёт: обработать только её.
 function controller.on_platform_changed(event)
   local platform = event.platform
   if platform and platform.valid and platform.hub and platform.hub.valid and platform.scheduled_for_deletion == 0 then
+    local prepared = enabled() and depot.prepare(platforms(), depot_snapshot)
     process({ platform })
+    if prepared then depot.dispatch(prepared) end
   end
 end
 
 --- Снимает всё, что мод поставил на хабы: свои секции и выключения секций
 --- груза. Вызывается выключением настройки — путь перед удалением мода.
 function controller.release_all()
+  depot.release_all()
   for _, platform in ipairs(platforms()) do
     local state = state_of(platform)
     local sections = platform.hub.get_logistic_sections()

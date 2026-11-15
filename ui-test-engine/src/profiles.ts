@@ -1,4 +1,4 @@
-export type ScenarioName = 'counter' | 'orbital' | 'orbital-ring';
+export type ScenarioName = 'counter' | 'orbital' | 'orbital-ring' | 'orbital-depot';
 export const DISPLAY_SCALES = [1, 1.25, 1.5, 2] as const;
 export type DisplayScale = typeof DISPLAY_SCALES[number];
 export function isDisplayScale(value: number): value is DisplayScale {
@@ -15,7 +15,7 @@ export interface Profile {
   readonly viewport?: Viewport;
   readonly reference?: Viewport & Point;
   readonly markers?: readonly [Point, Point];
-  readonly imageCheck?: 'ring';
+  readonly imageCheck?: 'ring' | 'depot';
   readonly order: readonly string[];
 }
 
@@ -47,10 +47,19 @@ const PROFILES: Record<ScenarioName, Profile> = {
     order: ['started', 'located:open', 'input:open', 'checkpoint', 'result',
       'capture:before', 'capture:after', 'complete'],
   },
+  'orbital-depot': {
+    ...orbital, name: 'orbital-depot', imageCheck: 'depot',
+    order: ['started', 'located:depot-calibration-a', 'located:depot-calibration-b',
+      'located:depot-direction-anchor', 'located:depot-proxy-anchor',
+      'located:open', 'input:open', 'located:expand', 'input:expand', 'checkpoint',
+      'capture:before', 'located:direction', 'input:direction', 'located:proxy', 'input:proxy',
+      'located:legacy-proxy', 'input:legacy-proxy', 'located:details', 'input:details',
+      'result', 'capture:after', 'complete'],
+  },
 };
 
 export function isScenarioName(value: string): value is ScenarioName {
-  return value === 'counter' || value === 'orbital' || value === 'orbital-ring';
+  return value === 'counter' || value === 'orbital' || value === 'orbital-ring' || value === 'orbital-depot';
 }
 
 export function profileFor(name: ScenarioName): Profile { return PROFILES[name]; }

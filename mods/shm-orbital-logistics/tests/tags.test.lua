@@ -84,6 +84,20 @@ describe('метки в имени группы', function()
     assert_nil(tags.format(nil))
   end)
 
+  it('направление и proxy принадлежат всему блоку, legacy не мигрирует', function()
+    assert_eq(tags.parse('[depot:*;down;proxy]'),
+      { kind = 'depot', anywhere = true, direction = 'down', proxy = true })
+    assert_eq(tags.parse('[depot:nauvis;up]'),
+      { kind = 'depot', orbits = { nauvis = true }, direction = 'up', proxy = false })
+    assert_eq(tags.format(tags.from_choice('depot', 'vulcanus,nauvis', 'down', false)),
+      '[depot:nauvis,vulcanus;down]')
+    assert_eq(tags.format(tags.parse('[depot:*]')), '[depot]')
+    assert_eq(tags.strip('Plates [depot:*;down;proxy]'), 'Plates')
+    assert_nil(tags.parse('[depot:*;up;down]'))
+    assert_nil(tags.parse('[depot:*;proxy]'))
+    assert_nil(tags.parse('[depot:*;down;unknown]'))
+  end)
+
   it('метка из выбора в панели', function()
     assert_eq(tags.from_choice('cargo', 'Aquilo, vulcanus'), { kind = 'cargo', dests = { aquilo = true, vulcanus = true } })
     assert_eq(tags.from_choice('cargo', ''), { kind = 'cargo' })

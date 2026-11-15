@@ -8,7 +8,7 @@ export interface Options {
   readonly help: boolean;
 }
 
-export const USAGE = 'npm run test:ui:poc -- [--scenario counter|orbital|orbital-ring] [--display-scale 1|1.25|1.5|2] [--negative] [--timeout <seconds>]';
+export const USAGE = 'npm run test:ui:poc -- [--scenario counter|orbital|orbital-ring|orbital-depot] [--display-scale 1|1.25|1.5|2] [--negative] [--timeout <seconds>]';
 
 export function parseOptions(args: readonly string[]): Options {
   let negative = false;

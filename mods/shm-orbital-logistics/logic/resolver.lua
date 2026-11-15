@@ -93,7 +93,7 @@ function resolver.resolve(hub, cargo_here)
             add(protected, filter.key, resolver.amount(filter, section.multiplier))
           end
         end
-      elseif tag.kind == 'depot' then
+      elseif tag.kind == 'depot' and not tag.direction then
         local active = tags.depot_active_at(tag, location)
         for _, filter in ipairs(section.filters) do
           local count = resolver.amount(filter, section.multiplier)

@@ -10,6 +10,7 @@ import { STEAM_APP_ID } from '../../tools/lib/ingame-config.ts';
 import { gameVersion, parseOptions, USAGE } from './options.ts';
 import { runProcess } from './process.ts';
 import { modList, profileFor, runOptions } from './profiles.ts';
+import { checkDepotImages, depotTargets } from './depot-visual.ts';
 import { checkTrace, parseEvent, type Check, type NativeEvent } from './protocol.ts';
 import { checkImages, checkRingImages, checkWindowImages, crop, type Bounds, type FrameProof, type Raster, type WindowProof } from './visual.ts';
 
@@ -100,9 +101,11 @@ export async function runPoc(args: readonly string[]): Promise<number> {
       const last = events.find((event) => event.type === 'result');
       if (first?.type !== 'checkpoint' || last?.type !== 'result' || last.frame === undefined) throw new Error('[image] missing production frame geometry');
       if (profile.reference === undefined) throw new Error('[image] missing title reference configuration');
-      const proof = profile.imageCheck === 'ring' && profile.markers !== undefined
-        ? checkRingImages(before, after, first.frame, last.frame, profile.reference, options.displayScale, profile.markers)
-        : checkWindowImages(before, after, first.frame, last.frame, profile.viewport, profile.reference);
+      const proof = profile.imageCheck === 'depot'
+        ? checkDepotImages(before, after, first.frame, last.frame, profile.viewport, profile.reference, depotTargets(events, profile.viewport))
+        : profile.imageCheck === 'ring' && profile.markers !== undefined
+          ? checkRingImages(before, after, first.frame, last.frame, profile.reference, options.displayScale, profile.markers)
+          : checkWindowImages(before, after, first.frame, last.frame, profile.viewport, profile.reference);
       images = { before: proof.before, after: proof.after };
       checks.push(...proof.checks);
       await saveBounds(output, 'before', before, proof.before.crop);

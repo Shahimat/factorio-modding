@@ -39,6 +39,20 @@ data:extend({
   mod_sprite('shm-ol-route-planet-ring', 'route-slot-active.png', 32, 32),
 })
 
+-- Общая планета, не Наувис: штатная иконка core с тремя mip-уровнями.
+-- Utility-вариант effect-constant-planet занимает лишь угол своего спрайта.
+data:extend({
+  {
+    type = 'sprite',
+    name = 'shm-ol-depot-planet',
+    filename = '__core__/graphics/icons/technology/constants/constant-planet.png',
+    size = 128,
+    mipmap_count = 3,
+    scale = 0.25,
+    flags = { 'gui-icon' },
+  },
+})
+
 -- Замыкание расписания — круговая стрелка Wube, а не ещё одна планета.
 -- Обычная и активная используют одну маску, поэтому меняется только цвет.
 for _, active in ipairs({ false, true }) do

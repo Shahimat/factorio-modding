@@ -774,19 +774,20 @@ describe('зачистка storage', function()
     local index = platform.index
     local unit = hub.unit_number
     local service = controller.service_name(platform)
+    local group_prefix = force.index .. ':'
     controller.pass()
     assert(storage.platforms[index], 'нет записи платформы до удаления')
     assert(storage.orbit[index], 'нет орбитальной записи до удаления')
     assert(storage.cache.hubs[unit] and next(storage.cache.hubs[unit]), 'нет кеша фильтров хаба до удаления')
-    assert(storage.cache.groups['Test fuel [reserve]'], 'нет кеша фильтров группы до удаления')
+    assert(storage.cache.groups[group_prefix .. 'Test fuel [reserve]'], 'нет кеша фильтров группы до удаления')
 
     platform.destroy()
     controller.pass()
     assert(storage.platforms[index] == nil, 'запись платформы пережила удаление')
     assert(storage.orbit[index] == nil, 'орбитальная запись пережила удаление')
     assert(storage.cache.hubs[unit] == nil, 'кеш фильтров хаба пережил удаление')
-    assert(storage.cache.groups['Test fuel [reserve]'] == nil, 'кеш исчезнувшей группы пережил удаление')
-    assert(storage.cache.groups['Test depot [depot]'], 'зачистка задела живую группу')
+    assert(storage.cache.groups[group_prefix .. 'Test fuel [reserve]'] == nil, 'кеш исчезнувшей группы пережил удаление')
+    assert(storage.cache.groups[group_prefix .. 'Test depot [depot]'], 'зачистка задела живую группу')
     if force.get_logistic_group(service) then
       force.delete_logistic_group(service)
     end
