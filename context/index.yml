@@ -36,6 +36,9 @@ skills:
   skill-builder:
     path: .agents/skills/skill-builder/SKILL.md
     trigger: Создание или авторское изменение одного skill по явному согласованию.
+  lua-editing:
+    path: .agents/skills/lua-editing/SKILL.md
+    trigger: Создание или редактирование Lua-файлов модов Factorio.
 conventions:
   consistency: "Чек-лист внутренней непротиворечивости перед сохранением сущности: машинная часть — npm run check-docs, остальное — головой."
   engine-facts: Особенности движка из живых прогонов живут в namespace engine с версией игры и переиспользуются следующими модами.

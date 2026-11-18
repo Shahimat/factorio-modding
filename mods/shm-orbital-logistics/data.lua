@@ -1,3 +1,8 @@
+local GRAPHICS = '__shm-orbital-logistics__/graphics/'
+local TIPS_ROUTE = 'nauvis-vulcanus'
+local TIPS_ROUTE_TAG = '[img=space-connection/' .. TIPS_ROUTE .. ']'
+local SPACE_CONNECTIONS = data.raw['space-connection']
+
 -- «Советы и подсказки»: свой раздел с одной страницей — описание мода целиком
 -- и картинка пути платформы от Наувиса до Вулкана. Открыта сразу.
 
@@ -14,47 +19,57 @@ data:extend({
     order = 'a',
     is_title = true,
     starting_status = 'unlocked',
-    image = '__shm-orbital-logistics__/graphics/tips-route.png',
+    image = GRAPHICS .. 'tips-route.png',
+    -- Маршрут объявляет Space Age, который загружается раньше по зависимости.
+    -- Без маршрута страница остаётся без значка.
+    tag = SPACE_CONNECTIONS and SPACE_CONNECTIONS[TIPS_ROUTE] and TIPS_ROUTE_TAG or nil,
   },
 })
 
 -- Спрайты окна обзора платформ: значок кнопки окна — картинка мода
 -- (thumbnail), стрелки перегонов маршрута — обычная и активная, для
 -- перегона, которым платформа летит сейчас.
-local function mod_sprite(name, filename, width, height)
-  return {
-    type = 'sprite',
-    name = name,
-    filename = '__shm-orbital-logistics__/graphics/' .. filename,
-    priority = 'extra-high-no-scale',
-    width = width,
-    height = height,
-  }
+local function mod_sprite(name, filename, properties)
+  properties.type = 'sprite'
+  properties.name = name
+  properties.filename = filename
+  return properties
 end
 
 data:extend({
-  mod_sprite('shm-ol-gui-button', 'gui-button.png', 64, 64),
-  mod_sprite('shm-ol-route-arrow', 'route-arrow.png', 20, 10),
-  mod_sprite('shm-ol-route-arrow-active', 'route-arrow-active.png', 20, 10),
-  mod_sprite('shm-ol-route-planet-ring', 'route-slot-active.png', 32, 32),
-})
-
--- Общая планета, не Наувис: штатная иконка core с тремя mip-уровнями.
--- Utility-вариант effect-constant-planet занимает лишь угол своего спрайта.
-data:extend({
-  {
-    type = 'sprite',
-    name = 'shm-ol-depot-planet',
-    filename = '__core__/graphics/icons/technology/constants/constant-planet.png',
+  mod_sprite('shm-ol-gui-button', GRAPHICS .. 'gui-button.png', {
+    priority = 'extra-high-no-scale',
+    width = 64,
+    height = 64,
+  }),
+  mod_sprite('shm-ol-route-arrow', GRAPHICS .. 'route-arrow.png', {
+    priority = 'extra-high-no-scale',
+    width = 20,
+    height = 10,
+  }),
+  mod_sprite('shm-ol-route-arrow-active', GRAPHICS .. 'route-arrow-active.png', {
+    priority = 'extra-high-no-scale',
+    width = 20,
+    height = 10,
+  }),
+  mod_sprite('shm-ol-route-planet-ring', GRAPHICS .. 'route-slot-active.png', {
+    priority = 'extra-high-no-scale',
+    width = 32,
+    height = 32,
+  }),
+  -- Общая планета, не Наувис: штатная иконка core с тремя mip-уровнями.
+  -- Utility-вариант effect-constant-planet занимает лишь угол своего спрайта.
+  mod_sprite('shm-ol-depot-planet', '__core__/graphics/icons/technology/constants/constant-planet.png', {
     size = 128,
     mipmap_count = 3,
     scale = 0.25,
     flags = { 'gui-icon' },
-  },
+  }),
 })
 
--- Замыкание расписания — круговая стрелка Wube, а не ещё одна планета.
--- Обычная и активная используют одну маску, поэтому меняется только цвет.
+-- Два спрайта круговой стрелки замыкания маршрута: последняя остановка → первая.
+-- Пассивная серая; активная оранжевая, когда платформа летит по этому плечу.
+-- Оба — копии ванильного reset_white, различаются только цветом.
 for _, active in ipairs({ false, true }) do
   local sprite = table.deepcopy(data.raw['utility-sprites'].default.reset_white)
   sprite.type = 'sprite'

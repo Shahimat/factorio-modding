@@ -43,6 +43,17 @@ facts:
       отладочную настройку в рабочей копии, которой нет в zip релиза.
     checked_on: 2.1.23, 2026-10-30 — мод orbital-logistics, временная проверка в `settings.lua` на стенде тестов
   - claim: |
+      `space_travel_required = true` не создаёт космические прототипы.
+      С набором только `base` и `shm-orbital-logistics`, без Space Age
+      или другого поставщика этих прототипов, загрузка останавливается:
+      `tile prototype "empty-space" (tile) is missing`.
+      Пометка DLC и feature-флаг не означают, что включён мод Space Age
+      или уже доступны объявляемые им прототипы.
+    checked_on: >-
+      2.1.24 Linux x64, 2026-11-18 — изолированный --dump-data с base и
+      Orbital; одинаковая ошибка до и после переноса значка из
+      data-final-fixes.lua в data.lua. Со Space Age загрузка проходит.
+  - claim: |
       Строка локали понимает `\n` как перенос строки, а
       `[font=default-bold]` и `[font=default-large-bold]` — как жирный шрифт
       и крупный жирный; `[img=space-location/<имя>]` рисует иконку места.
