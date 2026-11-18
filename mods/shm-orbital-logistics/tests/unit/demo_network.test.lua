@@ -1,7 +1,7 @@
 local spec = require('tests.demo.network_spec')
 
-describe('расширенная демо-сеть', function()
-  it('пять разных планет экспортируют разные нескоропортящиеся предметы', function()
+describe('extended demo network', function()
+  it('five distinct planets export distinct non-perishable items', function()
     local names, items = {}, {}
     assert(#spec.planets == 5)
     for _, planet in ipairs(spec.planets) do
@@ -13,7 +13,7 @@ describe('расширенная демо-сеть', function()
     assert(spec.planet('missing') == nil)
   end)
 
-  it('каждому грузовому плечу соответствуют встречные планетарные запросы', function()
+  it('every cargo leg has matching planetary requests in both directions', function()
     local seen = {}
     for _, route in ipairs(spec.routes) do
       assert(route[1] ~= route[2] and spec.planet(route[1]) and spec.planet(route[2]))
@@ -23,7 +23,7 @@ describe('расширенная демо-сеть', function()
         for _, imported in ipairs(spec.imports(to)) do
           if imported.name == from then found = true end
         end
-        assert(found, 'нет обратного запроса ' .. from .. ' → ' .. to)
+        assert(found, 'no return request ' .. from .. ' → ' .. to)
         seen[from .. '/' .. to] = true
       end
     end
@@ -34,7 +34,7 @@ describe('расширенная демо-сеть', function()
     assert(#spec.imports('missing') == 0)
   end)
 
-  it('окна стоянки длиннее передач, а запросы оставляют видимый запас', function()
+  it('parking windows are longer than transfers and requests keep a visible stock', function()
     assert(spec.STOP_TICKS > 60 * 60)
     assert(spec.STOP_TICKS % spec.PERIOD == 0)
     assert(spec.DEPOT_STOCK > spec.SHUTTLE_STOCK)

@@ -5,6 +5,12 @@ import { copyLuaLibraries } from '../../../tools/lib/lua-library.ts';
 import { modList, type Profile } from './profiles.ts';
 import type { CaptureRole } from './capture-state.ts';
 
+/** Lua require cannot address dots inside a basename: `a.spec.lua` stages as `a_spec.lua`. */
+function requireableDependencyName(file: string): string {
+  const name = basename(file);
+  return name.slice(0, -'.lua'.length).replace(/\./g, '_') + '.lua';
+}
+
 /** One staging path for legacy scenarios and readable specs; never edits source mods. */
 export async function prepareProfileFiles(repository: string, profile: Profile, output: string, sourceOptions: string, role?: CaptureRole): Promise<string> {
   if (role === 'before' && profile.specSource !== undefined && profile.baselineSource === undefined) throw new Error('[profile] baseline spec is required');
@@ -26,7 +32,7 @@ export async function prepareProfileFiles(repository: string, profile: Profile, 
   );
   for (const dependency of profile.scenarioDependencies ?? []) {
     await mkdir(join(driver, 'scenarios'), { recursive: true });
-    await cp(join(repository, dependency), join(driver, 'scenarios', basename(dependency)));
+    await cp(join(repository, dependency), join(driver, 'scenarios', requireableDependencyName(dependency)));
   }
   await writeFile(join(driver, 'run-options.lua'), sourceOptions);
   await writeFile(join(mods, 'mod-list.json'), JSON.stringify(modList(profile), null, 2));

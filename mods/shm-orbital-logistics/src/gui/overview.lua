@@ -1,12 +1,12 @@
--- Окно обзора платформ: кнопка в левом верхнем углу экрана открывает
--- большое плавающее окно. Платформа — карточка: в заголовке имя (клик
--- открывает окно хаба) и маршрут иконками мест по ванильному расписанию —
--- планета, где платформа стоит, в рамке, перегоном полёта — активная
--- стрелка. Разворот карточки показывает настройки мода целиком: секции,
--- «Отдача на этой орбите» и линии снабжения. Панели у окна хаба больше
--- нет: это окно — единственное место настроек платформ. Решение владельца
--- 2026-11-05: контент карточки — на всю ширину окна, карточки по умолчанию
--- свёрнуты, окно скроллится целиком.
+-- Platform overview window: a button in the top-left corner opens a large
+-- floating window. Each platform is a card: the header shows the name
+-- (click opens the hub window) and the route as place icons per the vanilla
+-- schedule — the planet the platform is parked at gets a frame, a flight leg
+-- gets the active arrow. Expanding a card shows the full mod settings:
+-- sections, "Giving on this orbit" and supply lines. There is no panel at
+-- the hub window anymore: this window is the only place with platform
+-- settings. Owner decision 2026-11-05: card content spans the full window
+-- width, cards start collapsed, the window scrolls as a whole.
 
 local tags = require('logic.tags')
 local groups = require('runtime.groups')
@@ -14,9 +14,9 @@ local lines = require('runtime.lines')
 local own_section = require('logic.own_section')
 local resolver = require('logic.resolver')
 local controller = require('runtime.controller')
-local lines_gui = require('runtime.lines_gui')
+local lines_gui = require('src.gui.lines')
 local lines_logic = require('logic.lines')
-local picker = require('runtime.places_picker')
+local picker = require('src.gui.places_picker')
 local mod_gui = require('mod-gui')
 local layout = require('logic.overview_layout')
 local route_logic = require('logic.overview_route')
@@ -29,11 +29,11 @@ local L = 'shm-orbital-logistics.'
 
 local PURPOSES = { 'none', 'reserve', 'cargo', 'depot' }
 local CARD_PREFIX = 'shm_ol_card_'
-local WINDOW_SHARE = 0.6 --- ширина окна, доля экрана
+local WINDOW_SHARE = 0.6 --- window width as a share of the screen
 local WINDOW_MIN = 760
 local WINDOW_MAX = 1200
 local WINDOW_HEIGHT_SHARE = 0.82
-local SHIFT_WIDTH = 560  --- ширина окна, сдвинутого при открытом окне хаба
+local SHIFT_WIDTH = 560  --- window width while a hub window is open
 
 local function sized(element, width)
   element.style.width = width
@@ -45,7 +45,8 @@ local function block_width(element)
 end
 
 local function configure_scroll(scroll)
-  -- Окно уже имеет рамку: у viewport не появляется ещё одна при overflow.
+  -- The window already has a frame: the viewport must not gain another one
+  -- on overflow.
   scroll.style = 'naked_scroll_pane'
   scroll.horizontal_scroll_policy = 'never'
   scroll.vertical_scroll_policy = 'auto-and-reserve-space'
@@ -56,7 +57,7 @@ local function configure_scroll(scroll)
   scroll.style.horizontally_squashable = true
 end
 
--- ---------------------------------------------------------------- детали ---
+-- ----------------------------------------------------------------- details ---
 
 local function purpose_index(tag)
   local kind = tag and tag.kind or 'none'
@@ -68,7 +69,7 @@ local function purpose_index(tag)
   return 1
 end
 
---- Своя секция мода: какие предметы под замком, какие в транзите.
+--- The mod's own section: which items are locked and which are in transit.
 local function own_state(hub)
   local state = { locks = {}, transit = {} }
   local saved = storage.platforms and hub.surface.platform and storage.platforms[hub.surface.platform.index]
@@ -94,7 +95,7 @@ local function giving_tags(hub)
   return false
 end
 
---- Линия, которой принадлежит группа, — её секцию правит окно линий.
+--- The line a group belongs to: its section is managed by the lines window.
 local function line_of(force, group)
   for _, line in ipairs(lines.list(force)) do
     if lines_logic.owns(line.name, group) then
@@ -104,20 +105,22 @@ local function line_of(force, group)
   return nil
 end
 
---- Предметы помеченных секций со состоянием по своей секции мода. Обновляется
---- раз в секунду, поэтому живёт в своём контейнере.
+--- Items of tagged sections with state from the mod's own section. Refreshed
+--- once per second, so it lives in its own container.
 local STATUS_ICONS = {
   giving = 'utility/status_working',
   held = 'utility/status_yellow',
-  -- Цветные точки статуса, как у машин игры: значки «пауза» и «импорт»
-  -- тёмные и на тёмном фоне не видны.
+  -- Colored status dots like the game's machines: the "pause" and "import"
+  -- icons are dark and invisible on the dark background.
   released = 'utility/status_blue',
   transit = 'utility/status_inactive',
-  -- Ловушка источника запроса склада: платформам не отдаст или на планету
-  -- под хабом не сбросит. Красных точек статуса в игре нет — треугольник «!».
+  -- Depot request source trap: it will not give to platforms or drop onto
+  -- the planet under the hub. The game has no red status dot — the "!"
+  -- triangle is used.
   warn = 'utility/warning_icon',
-  -- Выключенная игроком секция — тот же серый значок «не работает», что у
-  -- транзита: различает подпись. Пустая группа ничего не обещает — вопрос.
+  -- A player-disabled section uses the same gray "not working" icon as
+  -- transit; the caption tells them apart. An empty group promises nothing
+  -- — a question mark.
   inactive = 'utility/status_inactive',
   empty = 'utility/questionmark',
 }
@@ -160,7 +163,8 @@ local function item_filters(section)
   return list
 end
 
---- Предметы секции из снимка: logical active учитывает выключения мода.
+--- Items of a section from the snapshot: logical active accounts for mod
+--- disables.
 local function snap_items(section)
   local list = {}
   for _, filter in ipairs(section.filters) do
@@ -201,11 +205,12 @@ local function depot_caption(tag)
 end
 
 local function conflict_caption(reason)
-  -- Причины задаёт контроллер; неизвестный код не становится Unknown key.
+  -- Reasons come from the controller; an unknown code must not become an
+  -- Unknown key.
   return { '?', { L .. 'depot-conflict-' .. reason }, { L .. 'depot-conflict-unknown' } }
 end
 
---- Места метки иконками с игровыми названиями: «[Аквило], [Глеба]».
+--- Tag places as icons with game names: "[Aquilo], [Gleba]".
 local function places_caption(set)
   local caption = { '' }
   local first = true
@@ -225,10 +230,9 @@ local function places_caption(set)
   return caption
 end
 
---- Ссылка на место rich text'ом [planet=…]: игра рисует значок с названием
---- и по клику открывает Факториопедию, convention `localization`. Категории
---- `planet` в LuaPrototypes нет, поэтому планета здесь — любое место из
---- space-location.
+--- Place link as [planet=…] rich text: the game draws an icon with the name
+--- and opens Factoriopedia on click, convention `localization`. LuaPrototypes
+--- has no `planet` category, so a planet here is any space-location place.
 local function place_link(name)
   if prototypes.space_location[name] then
     return { '', '[planet=' .. name .. ']' }
@@ -236,7 +240,7 @@ local function place_link(name)
   return { '', name }
 end
 
---- Множество мест ссылками — для фраз в деталях предметов.
+--- A set of places as links — for phrases in item details.
 local function places_rich(set)
   local caption = { '' }
   local names = {}
@@ -253,13 +257,13 @@ local function places_rich(set)
   return caption
 end
 
---- Состояние группы с меткой на текущей орбите: вид значка и строка. Для
---- склада — третий итог: true, когда строка группы уже сказала «не сможет
---- отдавать платформам» и предметам повторять это не нужно.
+--- State of a tagged group at the current orbit: icon kind and caption. For
+--- depots there is a third result: true when the group caption already said
+--- "cannot give to platforms" and items do not need to repeat it.
 local function group_state(tag, location, released, items, providing)
   local count = #items
   if count == 0 then
-    -- Группа без фильтров предметов ничего не делает: не «раздаёт».
+    -- A group without item filters does nothing: it is not "distributing".
     return 'empty', { L .. 'now-empty-group' }
   end
   if tag.kind == 'reserve' then
@@ -281,8 +285,8 @@ local function group_state(tag, location, released, items, providing)
     if managed_depot(tag) then
       return depot_output(tag, location, providing) and 'giving' or 'held', depot_caption(tag)
     end
-    -- У всех предметов источник «Платформы»/«Все» — склад не отдаёт никому,
-    -- и «раздаёт» было бы ложью (V-01b/V-02).
+    -- Every item has a "Platforms"/"All" source: the depot gives to nobody,
+    -- and "distributing" would be a lie (V-01b/V-02).
     local blocked = count > 0
     for _, item in ipairs(items) do
       local give = tags.source_problems(item, location)
@@ -305,10 +309,10 @@ local function group_state(tag, location, released, items, providing)
   return 'held', { L .. 'now-depot-held', places_caption(tag.orbits), count }
 end
 
---- «Отдача на этой орбите» без GUI: строка на каждую группу с меткой — что
---- мод с ней делает на этой орбите, — и исключения: предметы, которые
---- ведут себя не как их группа. Данные общие для блока и итога свёрнутого
---- блока, чтобы итог не разошёлся с содержимым.
+--- "Giving on this orbit" without GUI: one row per tagged group — what the
+--- mod does with it at this orbit — plus exceptions: items that behave
+--- unlike their group. The data is shared by the block and the collapsed
+--- summary so the summary cannot drift from the content.
 local function now_data(hub)
   local state = own_state(hub)
   local snap = controller.snapshot(hub)
@@ -329,10 +333,10 @@ local function now_data(hub)
     local tag = section.tag
     if tag then
       local items = snap_items(section)
-      -- Ванильная галочка: секция, выключенная игроком, ничего
-      -- не делает — своя строка «выключена», её предметы ничего не обещают.
-      -- Вернувший галочку игрок включает секцию: «выключена до отлёта»
-      -- пишется только про секцию, выключенную модом и до сих пор снятую.
+      -- Vanilla checkbox: a player-disabled section does nothing — it gets
+      -- its own "disabled" row and its items promise nothing. A player who
+      -- re-checks the box re-enables the section: "disabled until departure"
+      -- is written only about a section disabled by the mod and still off.
       local released_by_mod = released[section.group] ~= nil
       local disabled = section.active ~= true and not released_by_mod
       local kind, caption, covered
@@ -376,20 +380,21 @@ local function now_data(hub)
       end
     end
   end
-  -- Исключения сводятся по типу состояния: одна строка на тип с сеткой
-  -- иконок предметов — стена одинаковых объяснений сжимается до нескольких.
+  -- Exceptions are aggregated by state kind: one row per kind with an item
+  -- icon grid — a wall of identical explanations shrinks to a few rows.
   local exceptions = {}
   local by_type = {}
   for key, item in pairs(first_item) do
     local text = nil
     local kind = nil
-    -- Свои состояния мода важнее: транзит и замки объясняют, что мод делает
-    -- с предметом; ловушка источника склада — про ванильную отдачу и сброс.
+    -- The mod's own states come first: transit and locks explain what the
+    -- mod does with the item; the depot source trap is about vanilla giving
+    -- and dropping.
     if conflicts[key] then
       kind, text = 'warn', conflict_caption(conflicts[key])
     elseif managed[key] then
-      -- Private guards закрывают ваниль, не явные выдачи управляемого склада.
-      -- Их нельзя подписывать «уступает грузу» или ловушкой источника.
+      -- Private guards shadow vanilla, not explicit managed-depot deliveries.
+      -- They must not be captioned as "yields to cargo" or a source trap.
     elseif state.transit[key] then
       kind, text = 'transit', { L .. 'now-ex-transit' }
     elseif state.locks[key] and expected[key] == 'open' then
@@ -425,9 +430,9 @@ local function now_data(hub)
   return rows, exceptions
 end
 
---- Полный список предметов исключения rich text'ом — тултип строки типа.
---- У локализованной строки лимит в 20 параметров: список режется на куски
---- по 10 предметов, куски вкладываются друг в друга группами по 10.
+--- Full exception item list as rich text — the tooltip of a kind row.
+--- A localised string is limited to 20 parameters: the list is split into
+--- chunks of 10 items, chunks nest into each other in groups of 10.
 local function items_tooltip(entries)
   local leaves = {}
   local leaf = { '' }
@@ -472,8 +477,8 @@ local function items_tooltip(entries)
   return { '', join(leaves) }
 end
 
---- Отрисовка «Отдачи» из данных `now_data`. Обновляется раз в секунду,
---- поэтому живёт в своём контейнере.
+--- Renders "Giving" from `now_data` data. Refreshed once per second,
+--- so it lives in its own container.
 local function fill_now(flow, hub)
   flow.clear()
   local width = flow.style.minimal_width
@@ -518,11 +523,11 @@ local function fill_now(flow, hub)
     local inventory = hub.get_inventory(defines.inventory.hub_main)
     local max_items = 0
     for _, entry in ipairs(exceptions) do max_items = math.max(max_items, #entry.items) end
-    -- Таблица делит ширины колонок между всеми строками: бюджет общий,
-    -- иначе максимумы от двух разных строк складываются в overflow.
+    -- A table shares column widths across all rows: the budget is common,
+    -- otherwise maxima of two different rows add up into an overflow.
     local widths = layout.exceptions(width, max_items)
-    -- Одна строка на тип состояния: сетка иконок до 10 и «+N ещё», полный
-    -- список предметов — в тултипе строки.
+    -- One row per state kind: an icon grid up to 10 and "+N more"; the full
+    -- item list lives in the row tooltip.
     for _, entry in ipairs(exceptions) do
       local cell = sized(list.add({ type = 'flow', direction = 'vertical' }), widths.icons)
       local grid = cell.add({ type = 'table', name = 'shm_ol_exception_grid', column_count = widths.columns })
@@ -556,7 +561,7 @@ local function fill_now(flow, hub)
   end
 end
 
---- Ловушки источников у секций склада хаба — для красных предупреждений.
+--- Source traps in the hub's depot sections — for red warnings.
 local function depot_source_problems(hub, location)
   local give, drop = false, false
   local sections = hub.get_logistic_sections()
@@ -583,8 +588,8 @@ local function warn(flow, name, caption)
   label.style.maximal_width = flow.style.minimal_width
 end
 
---- Красные предупреждения: выключенная раздача и ловушки источников склада.
---- Перечитывается раз в секунду, поэтому живёт в своём контейнере.
+--- Red warnings: disabled providing and depot source traps. Refreshed once
+--- per second, so it lives in its own container.
 local function fill_warnings(flow, hub)
   flow.clear()
   if not hub.providing_to_other_platforms and giving_tags(hub) then
@@ -611,9 +616,9 @@ local function fill_warnings(flow, hub)
   end
 end
 
---- Подключение к линиям снабжения: участники, выбор линии и кнопка окна.
---- Вызывается, только когда линии есть: пустой блок линий — одна кнопка.
---- Столбец узкий: выпадающий список и кнопки в ряд, с ограниченной шириной.
+--- Supply line membership: participants, line choice and the window button.
+--- Called only when lines exist: an empty lines block is a single button.
+--- The column is narrow: drop-down and buttons in a row, width-limited.
 local function add_lines(frame, player, entity, plat)
   local width = block_width(frame)
   local member = lines.of_entity(player.force, entity)
@@ -637,15 +642,15 @@ local function add_lines(frame, player, entity, plat)
   open.tooltip = { L .. 'lines-open' }
 end
 
---- Отпечаток групп хаба: если игрок добавил, убрал, переименовал группу или
---- мод выключил её, контент карточки перестраивается целиком.
+--- Hub group fingerprint: if a player added, removed or renamed a group, or
+--- the mod disabled one, the card content rebuilds entirely.
 local function signature(entity)
   local parts = {}
   local sections = entity.get_logistic_sections()
   for index = 1, sections.sections_count do
     local section = sections.get_section(index)
-    -- Служебная группа меняется с каждым замком — из-за неё не
-    -- перестраиваем.
+    -- The service group changes with every lock — content is not rebuilt
+    -- because of it.
     if not controller.is_service(section.group) then
       parts[#parts + 1] = index .. ':' .. section.group .. ':' .. tostring(section.active) .. ':' .. section.filters_count
     end
@@ -653,9 +658,9 @@ local function signature(entity)
   return table.concat(parts, '|')
 end
 
---- Отпечаток линий снабжения хаба: линии силы с числом участников и
---- участие хаба. Создание линии в окне линий перестраивает блок «Линии»
---- развёрнутых карточек.
+--- Hub supply line fingerprint: force lines with participant counts and the
+--- hub's own membership. Creating a line in the lines window rebuilds the
+--- "Lines" block of expanded cards.
 local function lines_sig(force, hub)
   local parts = {}
   for _, line in ipairs(lines.list(force)) do
@@ -665,14 +670,14 @@ local function lines_sig(force, hub)
   return table.concat(parts, '|')
 end
 
---- Отпечаток контента карточки: группы секций плюс линии снабжения.
+--- Card content fingerprint: section groups plus supply lines.
 local function content_sig(platform)
   return 'depot-ui:1|' .. signature(platform.hub) .. '|' .. lines_sig(platform.force, platform.hub)
 end
 
---- Кнопка свернуть/развернуть: значок есть в игре — значком, нет — текстом,
---- как у значков статуса. `to_collapsed` — что сделает клик: сворачивает
---- (значок-треугольник вниз) или разворачивает (треугольник вбок).
+--- Collapse/expand button: sprite when the game has one, text otherwise,
+--- like status icons. `to_collapsed` is what a click does: collapse
+--- (triangle-down icon) or expand (sideways triangle).
 local function toggle_button(parent, name, to_collapsed, tags)
   local path = to_collapsed and 'utility/collapse' or 'utility/expand'
   local key = to_collapsed and 'collapse' or 'expand'
@@ -696,14 +701,15 @@ local function toggle_button(parent, name, to_collapsed, tags)
   })
 end
 
---- Свёрнутость блока внутри карточки — на игрока, переживает сохранение
---- и загрузку само: storage сохраняется. Ключ — платформа и блок.
+--- Block collapse inside a card is per player and survives save/load by
+--- itself: storage is saved. The key is platform plus block.
 local function block_collapsed(player_index, key)
   local state = storage.panel_block_collapsed
   return (state and state[player_index] and state[player_index][key]) == true
 end
 
---- Сколько строк в «Группах» — итог свёрнутого блока по реальному содержимому.
+--- How many rows the "Sections" block has — the collapsed summary from real
+--- content.
 local function section_rows(hub)
   local rows = 0
   local sections = hub.get_logistic_sections()
@@ -716,7 +722,7 @@ local function section_rows(hub)
   return rows
 end
 
---- Ширина и высота экрана в GUI-единицах; nil, если данных дисплея нет.
+--- Screen width and height in GUI units; nil when display data is missing.
 local function gui_width_of(player)
   local resolution = player.display_resolution
   local scale = player.display_scale
@@ -735,7 +741,7 @@ local function gui_height_of(player)
   return resolution.height / scale
 end
 
---- Заголовок блока: треугольник сворачивания и название.
+--- Block header: collapse triangle and title.
 local function block_header(parent, plat, key, title_key)
   local header = parent.add({ type = 'flow', direction = 'horizontal', name = 'shm_ol_header_' .. key })
   toggle_button(header, 'shm_ol_block_toggle', true, { card = plat, block = key })
@@ -744,9 +750,9 @@ local function block_header(parent, plat, key, title_key)
   label.style.maximal_width = block_width(parent) - layout.TOGGLE - layout.GAP
 end
 
---- Свёрнутый блок: строка-итог; клик по ней разворачивает. Треугольника
---- рядом нет — один итог (решение владельца 2026-11-05: пустой экспанд
---- лишний).
+--- Collapsed block: a summary row; clicking it expands. No triangle next to
+--- it — the summary alone (owner decision 2026-11-05: an empty expander is
+--- redundant).
 local function collapsed_block(parent, plat, key, summary)
   local button = parent.add({
     type = 'button',
@@ -758,8 +764,8 @@ local function collapsed_block(parent, plat, key, summary)
   button.tooltip = summary
 end
 
---- Поиск по имени на любой глубине: контейнеры «Отдачи», предупреждений и
---- деталей живут в потоках своих блоков.
+--- Find by name at any depth: the "Giving", warnings and details containers
+--- live inside their block flows.
 local function find_named(root, name)
   if root.name == name then
     return root
@@ -773,7 +779,7 @@ local function find_named(root, name)
   return nil
 end
 
---- Все элементы с именами по префиксу: контейнеры деталей по каждой группе.
+--- All elements named by prefix: per-group detail containers.
 local function collect_named(root, prefix, acc)
   acc = acc or {}
   if root.name and string.sub(root.name, 1, #prefix) == prefix then
@@ -785,8 +791,8 @@ local function collect_named(root, prefix, acc)
   return acc
 end
 
---- Груз на этой орбите на других хабах — как его видит контроллер: последние
---- известные предложения соседей по орбите из storage.orbit.
+--- Cargo on this orbit at other hubs — as the controller sees it: the latest
+--- known offers of orbit neighbors from storage.orbit.
 local function orbit_cargo(platform)
   local location = platform.space_location and platform.space_location.name
   if not location then
@@ -804,8 +810,8 @@ local function orbit_cargo(platform)
   return set
 end
 
---- Есть ли на этой орбите склад: из последних известных состояний
---- контроллера, как их видит решатель при транзите.
+--- Whether this orbit has a depot: from the controller's latest known
+--- states, the way the resolver sees them for transit.
 local function depot_orbit(platform)
   local location = platform.space_location and platform.space_location.name
   if not location then
@@ -820,7 +826,7 @@ local function depot_orbit(platform)
   return false
 end
 
---- Метки сравниваются каноническим текстом: множества мест без порядка.
+--- Tags compare by canonical text: place sets are orderless.
 local function same_tag(a, b)
   if (a == nil) ~= (b == nil) then
     return false
@@ -828,8 +834,8 @@ local function same_tag(a, b)
   return a == nil or tags.format(a) == tags.format(b)
 end
 
---- Фраза поведения предмета в секции: короткая механическая формулировка из
---- его фильтра, метки секции и текущей орбиты. Названия мест — ссылками.
+--- Item behavior phrase in a section: a short mechanical wording from its
+--- filter, the section tag and the current orbit. Place names are links.
 local function item_phrase(tag, location, filter, multiplier)
   local n = resolver.amount(filter, multiplier)
   if tag == nil then
@@ -870,8 +876,8 @@ local function item_phrase(tag, location, filter, multiplier)
   return { L .. 'details-none' }
 end
 
---- Числа строки предмета: цели секций по предмету. Только для показа —
---- замки и транзит по-прежнему решает resolver.resolve на снимке.
+--- Item row numbers: section targets per item. Display only — locks and
+--- transit are still decided by resolver.resolve on the snapshot.
 local function item_totals(snap)
   local totals = {}
   for _, sec in ipairs(snap.sections) do
@@ -897,8 +903,8 @@ local function item_totals(snap)
   return totals
 end
 
---- Кому решатель разрешил отдачу: секции груза, открытые на этой орбите, —
---- как в resolver.resolve, причина удержания склада считается по нему же.
+--- Items the resolver allows giving: cargo sections open at this orbit —
+--- same as resolver.resolve; the depot hold reason is derived from it too.
 local function giving_keys(snap)
   local giving = {}
   for _, sec in ipairs(snap.sections) do
@@ -912,9 +918,9 @@ local function giving_keys(snap)
   return giving
 end
 
---- Почему предмет стоит: первая по порядку секций решателя, которая его
---- защищает, — запас, груз вне назначения, склад вне орбит или уступка
---- привезённому грузу.
+--- Why an item is held: the first resolver section, in order, that protects
+--- it — reserve, cargo outside destination, depot outside its orbits, or
+--- yielding to brought cargo.
 local function held_reason(snap, key, giving, cargo_here)
   for _, sec in ipairs(snap.sections) do
     local tag = sec.tag
@@ -944,7 +950,8 @@ local function held_reason(snap, key, giving, cargo_here)
   return 'details-st-held-reserve'
 end
 
---- Значок и строка «почему предмет едет или стоит» — по решению на снимке.
+--- Icon and caption for "why the item moves or stays" — from the snapshot
+--- decision.
 local function item_status(snap, result, key, giving, cargo_here)
   if result.transit[key] then
     return 'transit', { L .. 'details-st-transit' }
@@ -955,9 +962,9 @@ local function item_status(snap, result, key, giving, cargo_here)
   return 'giving', { L .. 'details-st-giving' }
 end
 
---- Строка одного предмета в деталях: значок статуса, фраза поведения и числа
---- «есть / свой запас / груз / склад / в пути / можно отдать». Ширина текста
---- под столбец «Групп» (~40% окна).
+--- One item row in details: status icon, behavior phrase and the numbers
+--- "present / reserve / cargo / depot / incoming / can give". Text width
+--- fits the "Sections" column (~40% of the window).
 local function detail_row(container, line)
   local item_flow = container.add({ type = 'flow', direction = 'horizontal' })
   item_flow.add({
@@ -991,11 +998,11 @@ local function detail_label(container, caption)
   return label
 end
 
---- Детали группы в «Группах»: свёрнуто — короткая строка статуса, как в
---- «Отдаче», развёрнуто — по строке на предмет с полным описанием поведения.
---- Контейнер перечитывается раз в секунду и раскрытость не сбрасывает:
---- раскрытость живёт в кнопке-треугольнике, а перестройка контента карточки
---- по сигнатуре её сбрасывает — это осознанно.
+--- Group details in "Sections": collapsed — a short status line like in
+--- "Giving"; expanded — one row per item with the full behavior description.
+--- The container is refreshed every second without resetting expansion:
+--- expansion lives in the triangle button, while a signature-based card
+--- content rebuild does reset it — intentionally.
 local function fill_details(container, snap, result, cargo_here)
   container.clear()
   local index = container.tags.details
@@ -1020,12 +1027,12 @@ local function fill_details(container, snap, result, cargo_here)
 
   if section.tag then
     if not expanded then
-      -- «Выключена до отлёта» — про секцию, которую держит мод и игрок не
-      -- вернул; включённая обратно секция живёт по своей метке дальше.
+      -- "Disabled until departure" — about a section the mod holds and the
+      -- player has not re-enabled; a re-enabled section lives by its tag.
       local held = released[section.group] ~= nil and section.vanilla_active ~= true
       local kind, caption = group_state(section.tag, location, held, snap_items(section), snap.hub.providing_to_other_platforms)
-      -- Секция выключена игроком (не модом): что бы ни обещала метка,
-      -- секция ничего не делает — «выключена».
+      -- The section is disabled by the player (not the mod): whatever the
+      -- tag promises, the section does nothing — "disabled".
       if section.active ~= true and not held then
         kind, caption = 'inactive', { L .. 'now-inactive' }
       elseif managed_depot(section.tag) then
@@ -1076,8 +1083,8 @@ local function fill_details(container, snap, result, cargo_here)
       end
     end
   else
-    -- Секция без метки: ванильный груз описывается по своим фильтрам на
-    -- орбитах со складом — там решатель ищет его для транзита (fact V-01a,
+    -- Untagged section: vanilla cargo is described by its filters at depot
+    -- orbits — the resolver looks for it there for transit (fact V-01a,
     -- entity `engine-space-platforms`).
     local on_depot_orbit = depot_orbit(snap.platform)
     local sources = {}
@@ -1095,9 +1102,9 @@ local function fill_details(container, snap, result, cargo_here)
         end
         detail_label(container, { '', icon(offered and 'giving' or 'held'), { L .. 'details-cargo-vanilla', places_rich(sources) } })
       else
-        -- Стабильная строка вместо пустоты: высота строк групп не пляшет,
-        -- когда склад прилетает и улетает с орбиты (замечание владельца
-        -- 2026-11-05 про «пляшущий» контент).
+        -- A stable row instead of emptiness: group row heights do not jump
+        -- when a depot arrives at or leaves the orbit (owner feedback
+        -- 2026-11-05 about "jumping" content).
         detail_label(container, { L .. 'details-none' })
       end
     else
@@ -1110,11 +1117,12 @@ local function fill_details(container, snap, result, cargo_here)
         elseif filter.import_from and source == 'planet' and filter.import_from ~= location then
           kind, status = 'giving', { L .. 'details-st-giving' }
         elseif (filter.import_from and source == 'planet') or source ~= 'planet' then
-          -- Импорт с текущей планеты — ещё наполняется; источник с
-          -- платформами ваниль не отдаёт (V-01b).
+          -- Import from the current planet is still filling up; vanilla
+          -- never gives with a platforms source (V-01b).
           kind = 'held'
         else
-          -- Запрос «Планета» без импорта отдаётся, как и без запроса (V-01a).
+          -- A "Planet" request without import gives, same as no request
+          -- (V-01a).
           kind, status = 'giving', { L .. 'details-st-giving' }
         end
         local phrase
@@ -1144,7 +1152,7 @@ local function fill_details(container, snap, result, cargo_here)
     end
   end
 
-  -- Выбранное, но не применённое назначение: строки «будет: …» до «Применить».
+  -- Chosen but unapplied purpose: "will be: …" rows until "Apply".
   local plat = container.tags.card
   local dropdown = find_named(row, 'shm_ol_purpose_' .. plat .. '_' .. index)
   local places = find_named(row, 'shm_ol_places_' .. plat .. '_' .. index)
@@ -1159,16 +1167,17 @@ local function fill_details(container, snap, result, cargo_here)
   end
 end
 
---- Одна настройка на весь блок и все хабы группы; legacy остаётся legacy
---- до явного клика по одной из этих кнопок.
+--- One setting for the whole block and every hub of the group; legacy stays
+--- legacy until an explicit click on one of these buttons.
 local function add_depot_controls(row, tag, plat, index, width, locked)
   local controls = row.add({ type = 'table', column_count = width >= 2 * layout.PURPOSE + layout.GAP and 2 or 1 })
   controls.style.cell_padding = 0
   controls.style.horizontal_spacing = layout.GAP
   local up = tag.direction ~= 'down'
   local proxy = tag.direction == nil or tag.proxy == true
-  -- Имена utility подтверждены установленным core/prototypes/utility-sprites.lua.
-  -- Планета — generic sprite, не space-location конкретной планеты.
+  -- Utility names verified against the installed
+  -- core/prototypes/utility-sprites.lua. The planet is a generic sprite,
+  -- not a space-location of a specific planet.
   local platform = 'utility/side_menu_space_platforms_icon'
   local arrow = up and 'utility/left_arrow' or 'utility/right_arrow'
   local planet = 'shm-ol-depot-planet'
@@ -1202,10 +1211,10 @@ local function add_depot_controls(row, tag, plat, index, width, locked)
   toggle.style.height = layout.ITEM
 end
 
---- «Группы»: по строке на группу — треугольник деталей, имя, назначение,
---- места; под строкой — контейнер деталей, перечитываемый раз в секунду.
---- Секции с одинаковым именем группы — одна строка со счётчиком ×N:
---- представитель — активная секция, статусы и детали считаются по ней.
+--- "Sections": one row per group — details triangle, name, purpose, places;
+--- below the row a details container refreshed every second. Sections with
+--- the same group name merge into one row with an ×N counter: the
+--- representative is the active section; statuses and details use it.
 local function add_sections(parent, hub, plat)
   local width = block_width(parent)
   local row_layout = layout.section_row(width)
@@ -1216,7 +1225,7 @@ local function add_sections(parent, hub, plat)
   local buckets = {}
   local order = {}
   for _, section in ipairs(snap.sections) do
-    -- Безымянные секции не сливаются: у каждой свой номер в имени строки.
+    -- Unnamed sections do not merge: each keeps its index in the row name.
     local key = section.group ~= '' and section.group or '#' .. section.index
     local bucket = buckets[key]
     if not bucket then
@@ -1225,8 +1234,8 @@ local function add_sections(parent, hub, plat)
       order[#order + 1] = key
     end
     bucket.sections[#bucket.sections + 1] = section
-    -- Предпочитаем живую ванильную галочку, затем логически активную секцию:
-    -- у управляемого склада исходная галочка снята модом на всех участниках.
+    -- Prefer a live vanilla checkbox, then a logically active section: for a
+    -- managed depot the mod unchecks the original box on every member.
     if (bucket.representative.vanilla_active ~= true and section.vanilla_active)
       or (bucket.representative.active ~= true and section.active) then
       bucket.representative = section
@@ -1248,15 +1257,15 @@ local function add_sections(parent, hub, plat)
     grid.style.cell_padding = 0
     grid.style.horizontal_spacing = layout.GAP
     for column = 1, grid.column_count do grid.style.column_alignments[column] = 'top-left' end
-    -- Треугольник у каждой строки: колонки строк выровнены, у группы с
-    -- меткой развёрнутость показывает детали предметов.
+    -- Every row gets a triangle: row columns stay aligned, and for a tagged
+    -- group expansion reveals the item details.
     toggle_button(grid, 'shm_ol_expand', false, { card = plat, details = index })
     local label = grid.add({ type = 'label', caption = caption, style = 'label' })
     label.style.width = row_layout.name
     label.tooltip = caption
-    -- Снятая галочка у группы груза — дело мода, а не поломка: подсказать.
-    -- Вернувший галочку игрок включает секцию — метки «до отлёта» на ней быть
-    -- не должно.
+    -- An unchecked cargo group is the mod's doing, not a breakage: hint it.
+    -- A player who re-checks the box re-enables the section — it must not
+    -- carry an "until departure" mark.
     if saved and saved.released and saved.released[section.group] and section.vanilla_active ~= true then
       label.caption = { '', caption, ' ', { L .. 'section-released-mark' } }
       label.tooltip = { L .. 'section-released' }
@@ -1277,7 +1286,7 @@ local function add_sections(parent, hub, plat)
       tooltip = locked,
     })
     dropdown.style.width = layout.PURPOSE
-    -- У запаса нет мест: пикер не показывается строкам с меткой запаса.
+    -- Reserve has no places: the picker is hidden for reserve-tagged rows.
     if tag == nil or tag.kind ~= 'reserve' then
       local places = picker.add(controls, 'shm_ol_places_' .. plat .. '_' .. index, hub.force, tag and (tag.dests or tag.orbits) or {}, {
         tooltip = locked or { L .. 'places-tooltip' },
@@ -1300,9 +1309,9 @@ local function add_sections(parent, hub, plat)
   end
 end
 
--- ------------------------------------------------------ платформы и окно ---
+-- ----------------------------------------------------- platforms and window ---
 
---- Живые платформы силы: с хабом и без пометки на удаление.
+--- Live force platforms: with a hub and not scheduled for deletion.
 local function platforms_of(force)
   local list = {}
   for _, platform in pairs(force.platforms) do
@@ -1325,7 +1334,7 @@ local function platform_of(player, index)
   return nil
 end
 
---- Карточка платформы: подъём от любого элемента внутри неё.
+--- Platform card: found by climbing from any element inside it.
 local function card_of(element)
   local current = element
   while current and current.valid do
@@ -1338,10 +1347,10 @@ local function card_of(element)
   return nil
 end
 
---- Окно хаба открывается только из удалённого вида: у персонажа на планете
---- чужая поверхность молча не открывается (vanilla открывает платформы из
---- вида карты). Из персонажа — войти в удалённый вид поверхности платформы,
---- как по клику на платформу в карте.
+--- A hub window opens only from remote view: for a character on a planet a
+--- foreign surface silently refuses to open (vanilla opens platforms from
+--- the map view). From a character, enter the platform surface's remote
+--- view, as if the platform was clicked on the map.
 local function open_platform_gui(player, hub)
   if player.controller_type == defines.controllers.character then
     player.set_controller({ type = defines.controllers.remote, surface = hub.surface, position = hub.position })
@@ -1349,7 +1358,7 @@ local function open_platform_gui(player, hub)
   player.opened = hub
 end
 
---- PlatformSchedule — снимок {current, records}, не массив записей.
+--- PlatformSchedule — a {current, records} snapshot, not a record array.
 local function route_model(platform, old)
   local stops = {}
   local schedule = platform.schedule
@@ -1361,7 +1370,7 @@ local function route_model(platform, old)
   local last = platform.last_visited_space_location
   local from, to
   if connection and last then
-    -- Концы прототипа связи фиксированы и при обратном рейсе не меняются.
+    -- Connection prototype ends are fixed and do not swap on the return leg.
     if last.name == connection.from.name then
       from, to = last.name, connection.to.name
     elseif last.name == connection.to.name then
@@ -1375,8 +1384,8 @@ local function route_model(platform, old)
   return model, records_signature, departure
 end
 
---- Полная петля расписания. Состав перестраивается только при изменении
---- остановок/числа колонок; стоянка и полёт меняют оформление существующих узлов.
+--- The full schedule loop. Composition rebuilds only when stops or the
+--- column count change; parking and flight restyle the existing nodes.
 local function fill_route(flow, platform)
   local card = card_of(flow)
   local widths = layout.route(card.style.minimal_width)
@@ -1404,8 +1413,8 @@ local function fill_route(flow, platform)
         image.style.vertical_align = 'top'
         local planet = image.add({ type = 'sprite-button', name = 'shm_ol_route_planet', tags = { route_stop = index } })
         planet.style.size = layout.ROUTE_PLANET
-        -- Отдельный overlay не меняет внутренний размер/масштаб самой планеты.
-        -- Его полная ширина с margins равна нулю: стрелки остаются на месте.
+        -- A separate overlay does not change the planet's own size/scale.
+        -- Its total width with margins is zero: arrows stay in place.
         local ring = image.add({ type = 'sprite', name = 'shm_ol_route_planet_ring',
           sprite = 'shm-ol-route-planet-ring', visible = false, ignored_by_interaction = true })
         ring.resize_to_sprite = false
@@ -1453,7 +1462,7 @@ local function fill_route(flow, platform)
     active_stop = model.active_stop, active_leg = model.active_leg }
 end
 
---- Обновить один блок, не уничтожая соседние поля и раскрытые детали.
+--- Refresh one block without destroying sibling fields and expanded details.
 local function fill_block(container, player, platform, key)
   container.clear()
   local hub, plat = platform.hub, platform.index
@@ -1490,10 +1499,10 @@ local function fill_block(container, player, platform, key)
   end
 end
 
---- Контент карточки: три столбца — «Группы», «Отдача на этой орбите»,
---- «Линии» (решение владельца 2026-11-05). Высота по содержимому: целиком
---- скроллит окно, у блоков своих прокруток нет. Ширина окна делится между
---- столбцами в фиксированных долях.
+--- Card content: three columns — "Sections", "Giving on this orbit",
+--- "Lines" (owner decision 2026-11-05). Height follows content: the window
+--- scrolls as a whole, blocks have no scroll of their own. The window
+--- width is split between the columns in fixed shares.
 local function fill_content(card, player, platform)
   local frame = card.parent
   while frame and frame.valid and frame.name ~= overview.NAME do
@@ -1516,15 +1525,15 @@ local function fill_content(card, player, platform)
     container.style.right_padding = layout.BLOCK_PADDING
     return container
   end
-  -- «Группы»: предупреждения и секции.
+  -- "Sections": warnings and section rows.
   fill_block(block('shm_ol_block_sections', widths.sections), player, platform, 'sections')
-  -- «Отдача на этой орбите».
+  -- "Giving on this orbit".
   fill_block(block('shm_ol_block_now', widths.now), player, platform, 'now')
-  -- «Линии»: пустой блок — одна кнопка, без заголовка и подписи «пока нет».
+  -- "Lines": an empty block is one button, no header and no "none yet" label.
   fill_block(block('shm_ol_block_lines', widths.lines), player, platform, 'lines')
 end
 
---- Пересобрать контент карточки: разворот, смена групп, применение метки.
+--- Rebuild card content: expansion, group changes, tag application.
 local function rebuild_content(card, player, platform)
   local old = find_named(card, 'shm_ol_content')
   if old then
@@ -1536,8 +1545,8 @@ local function rebuild_content(card, player, platform)
   card.tags = t
 end
 
---- Карточка платформы: рамка с заголовком — треугольник разворота, значок и
---- имя (клик открывает окно хаба) и маршрут.
+--- Platform card: a framed header — expansion triangle, icon and name
+--- (click opens the hub window) and the route.
 local function add_card(cards, player, platform)
   local plat = platform.index
   local card = cards.add({
@@ -1580,8 +1589,8 @@ local function add_card(cards, player, platform)
 end
 
 function overview.ensure_button(player)
-  -- Сохранения до mod-gui содержат отдельную кнопку прямо в gui.top.
-  -- Общую рамку и кнопки других модов не трогаем.
+  -- Saves older than mod-gui keep a standalone button directly in gui.top.
+  -- The shared frame and other mods' buttons are left alone.
   local legacy = player.gui.top[overview.BUTTON]
   if legacy and legacy.get_mod() == script.mod_name then
     legacy.destroy()
@@ -1595,7 +1604,7 @@ function overview.ensure_button(player)
       sprite = 'shm-ol-gui-button',
     })
   end
-  -- Присваивание стиля сбрасывает и старые runtime overrides размеров.
+  -- Assigning a style also resets old runtime size overrides.
   button.style = 'shm_ol_mod_button'
   button.style.size = 37
   button.style.padding = -2
@@ -1604,8 +1613,8 @@ function overview.ensure_button(player)
   return button
 end
 
---- Список карточек по живым платформам силы; окно с размером «как helmod» —
---- большая доля экрана, целиком скроллится.
+--- Card list over live force platforms; the window is sized "like helmod" —
+--- a large screen share, scrolled as a whole.
 function overview.open(player)
   overview.close(player)
   local frame = player.gui.screen.add({
@@ -1652,7 +1661,7 @@ function overview.open(player)
   return frame
 end
 
---- Список карточек заново: по живым платформам. Пусто — одна подпись.
+--- Rebuild the card list over live platforms. Empty — a single label.
 function overview.fill_cards(player, frame)
   local scroll = find_named(frame, 'shm_ol_overview_scroll')
   if not scroll then
@@ -1670,13 +1679,13 @@ function overview.fill_cards(player, frame)
   if #list == 0 then
     cards.add({ type = 'label', caption = { L .. 'overview-empty' } })
   end
-  -- Сдвиг окна при открытом хабе и его прежнее место не теряются.
+  -- The hub-open shift and the previous position are not lost.
   local t = frame.tags or {}
   t.setsig = table.concat(indices, ',')
   frame.tags = t
 end
 
---- Ширина меняется только при намеренном открытии/закрытии окна хаба.
+--- Width changes only on an intentional hub window open/close.
 local function resize_cards(player, frame)
   local cards = find_named(frame, 'shm_ol_cards')
   if not cards then return end
@@ -1709,19 +1718,20 @@ function overview.toggle(player)
   end
 end
 
---- Раз в секунду: состав платформ изменился — пересобрать список карточек;
---- структура маршрута по отпечатку, его подсветка без пересоздания элементов;
---- контент развёрнутой карточки по сигнатуре групп,
---- иначе перечитать «Отдачу», предупреждения и детали групп.
+--- Once per second: platform set changed — rebuild the card list; route
+--- structure by fingerprint with highlight updates that keep the elements;
+--- expanded card content by the group signature, otherwise re-read
+--- "Giving", warnings and group details.
 function overview.refresh_all()
   for _, player in pairs(game.connected_players) do
-    -- Рабочая копия сохраняет номер до релиза: обычная загрузка не обязана
-    -- вызвать on_configuration_changed. Ремонтируем кнопку и без открытого окна.
+    -- The working copy keeps the version until release: a normal load is not
+    -- guaranteed to run on_configuration_changed. Repair the button even
+    -- without an open window.
     overview.ensure_button(player)
     local frame = player.gui.screen[overview.NAME]
     if frame then
-      -- Номер пакета до релиза не меняется: открытый GUI из сохранения
-      -- ремонтируется один раз без пересоздания окна и заголовков карточек.
+      -- The package version stays until release: a saved open GUI is repaired
+      -- once, without recreating the window or card headers.
       if frame.tags.layout_version ~= layout.VERSION then
         frame.style.left_padding = layout.FRAME_PADDING
         frame.style.right_padding = layout.FRAME_PADDING
@@ -1781,10 +1791,11 @@ function overview.refresh_all()
   end
 end
 
--- --------------------------------------------------------------- события ---
+-- ------------------------------------------------------------------- events ---
 
---- Стоянка может быть короче секундного refresh. Запомнить её и обновить
---- только маршрут этой платформы на самом событии, не теряя источник рейса.
+--- A parking stay can be shorter than the one-second refresh. Remember it
+--- and refresh only this platform's route on the event itself, keeping the
+--- flight origin.
 function overview.on_platform_changed(event)
   local platform = event.platform
   if not (platform and platform.valid and platform.hub and platform.hub.valid and platform.scheduled_for_deletion == 0) then return end
@@ -1798,9 +1809,9 @@ function overview.on_platform_changed(event)
   end
 end
 
---- Окно хаба или площадки открылось: окно обзора — налево и поуже, чтобы не
---- накрывать ванильное окно: экранные окна модов рисуются поверх игровых.
---- Позиция запоминается — по закрытию окна хаба вернётся.
+--- A hub or landing pad window opened: move the overview left and narrower
+--- so it does not cover the vanilla window — mod screen windows draw above
+--- game windows. The position is remembered and restored on hub close.
 function overview.on_opened(event)
   local player = game.get_player(event.player_index)
   local frame = player and player.gui.screen[overview.NAME]
@@ -1835,7 +1846,7 @@ function overview.on_opened(event)
   end
 end
 
---- Окно хаба закрылось — окну обзора его прежний размер и место.
+--- The hub window closed — the overview regains its size and position.
 function overview.on_closed(event)
   if event.gui_type ~= defines.gui_type.entity then
     return
@@ -1861,7 +1872,7 @@ function overview.on_closed(event)
   end
 end
 
---- Общий путь применения метки: переименовать всю группу и сразу пересчитать.
+--- Shared tag application path: rename the whole group and resolve at once.
 local function apply_tag(player, platform, index, section, tag, card, defer_rebuild)
   local fallback = platform.name .. ' #' .. index
   local name = groups.name_for(section, tag, fallback)
@@ -1873,14 +1884,15 @@ local function apply_tag(player, platform, index, section, tag, card, defer_rebu
     player.print({ L .. 'error-' .. reason })
   end
   controller.pass()
-  -- Наблюдатели других модов должны получить ещё живую цель on_gui_click.
-  -- Смена имени уже меняет content_sig: штатный refresh перестроит карточку
-  -- не позднее следующей секунды, не уничтожая кнопку посреди её события.
+  -- Other mods' observers must still get a live on_gui_click target. The
+  -- name change already alters content_sig: the regular refresh rebuilds
+  -- the card within the next second instead of destroying the button in
+  -- the middle of its own event.
   if not defer_rebuild then rebuild_content(card, player, platform) end
 end
 
---- Применить выбор назначения строки секции, не мигрируя legacy-склады
---- и не перенося direction/proxy на груз или собственный запас.
+--- Apply a section row's purpose choice without migrating legacy depots
+--- and without moving direction/proxy onto cargo or own reserve.
 local function apply_purpose(player, platform, index)
   local hub = platform.hub
   local plat = platform.index
@@ -1898,19 +1910,19 @@ local function apply_purpose(player, platform, index)
     return
   end
   local kind = PURPOSES[purpose_element.selected_index] or 'none'
-  -- У строки с меткой запаса пикера мест нет: пустой список мест.
+  -- A reserve-tagged row has no place picker: an empty place list.
   local places_text = places_element and picker.text(picker.read(places_element)) or ''
   local tag = chosen_tag(kind, places_text, tags.parse(section.group))
-  -- «Груз» без мест — поведение ванили, метка ничего не меняет: имя группы
-  -- не трогаем вовсе, даже если [cargo] там уже стоит.
+  -- "Cargo" without places is vanilla behavior; the tag changes nothing:
+  -- leave the group name alone even if [cargo] is already there.
   if tag ~= nil and tag.kind == 'cargo' and tag.dests == nil then
     return
   end
   apply_tag(player, platform, index, section, tag, card)
 end
 
---- Клик — осознанный переход legacy к управлению: направление выбирает
---- down/proxy=true, proxy выбирает up/proxy=false. Места берутся из метки.
+--- A click is a deliberate legacy-to-managed transition: direction picks
+--- down/proxy=true, proxy picks up/proxy=false. Places come from the tag.
 local function apply_depot_setting(player, platform, index, setting)
   local section = platform.hub.get_logistic_sections().get_section(index)
   if not (section and section.is_manual) or line_of(platform.force, section.group) then
@@ -1936,7 +1948,7 @@ local function apply_depot_setting(player, platform, index, setting)
   apply_tag(player, platform, index, section, tag, card, true)
 end
 
---- Места строки секции: событие внутри потока «shm_ol_places_<плат>_<N>».
+--- Section row places: an event inside the "shm_ol_places_<plat>_<N>" flow.
 local function places_row(event)
   local element = event.element
   if not (element and element.valid) then
@@ -1950,8 +1962,7 @@ local function places_row(event)
   return tonumber(plat), tonumber(index), parent
 end
 
---- Селектор назначения строки: применяется сразу. Возвращает true, если
---- событие её.
+--- Row purpose selector: applied immediately. Returns true when handled.
 function overview.on_selection(event)
   local element = event.element
   if not (element and element.valid) or not (element.tags and element.tags.card) then
@@ -1968,8 +1979,8 @@ function overview.on_selection(event)
   return true
 end
 
---- Место добавлено из окна выбора: дополнить выбор и применить. Внимание:
---- elem_value у space-location — строка, не таблица.
+--- A place was added from the game chooser: extend the selection and apply.
+--- Note: elem_value for space-location is a string, not a table.
 function overview.on_elem_changed(event)
   local element = event.element
   if not (element and element.valid) or not (element.tags and element.tags.picker_add) then
@@ -2003,7 +2014,7 @@ function overview.on_elem_changed(event)
   return true
 end
 
---- Нажатия в окне обзора. Возвращает true, если событие его.
+--- Clicks in the overview window. Returns true when handled.
 function overview.on_click(event)
   local element = event.element
   if not (element and element.valid) then
@@ -2025,7 +2036,8 @@ function overview.on_click(event)
     return true
   end
   local player = game.get_player(event.player_index)
-  -- Убрать место из выбора строки секции: иконки мест, применить сразу.
+  -- Remove a place from a section row's selection: place icons, apply at
+  -- once.
   if element.tags and element.tags.picker_remove then
     local parent = element.parent
     local plat, index
@@ -2060,7 +2072,7 @@ function overview.on_click(event)
     end
     return true
   end
-  -- Кнопка окна: значок и имя карточки открывают окно хаба платформы.
+  -- Window buttons: the card icon and name open the platform's hub window.
   if name == 'shm_ol_card_open' or name == 'shm_ol_card_icon' then
     local platform = platform_of(player, element.tags and element.tags.card)
     if platform then
@@ -2068,7 +2080,7 @@ function overview.on_click(event)
     end
     return true
   end
-  -- Разворот карточки: контент настроек появляется и убирается целиком.
+  -- Card expansion: the settings content appears and is removed as a whole.
   if name == 'shm_ol_card_toggle' then
     local card = element.parent and element.parent.parent
     local platform = platform_of(player, element.tags and element.tags.card)
@@ -2101,7 +2113,7 @@ function overview.on_click(event)
     end
     return true
   end
-  -- Сворачивание блока внутри карточки: треугольник или строка-итог.
+  -- Block collapse inside a card: the triangle or the summary row.
   if name == 'shm_ol_block_toggle' or name == 'shm_ol_block_summary' then
     local t = element.tags
     if t and t.block and t.card then
@@ -2123,8 +2135,8 @@ function overview.on_click(event)
       return true
     end
   end
-  -- Разворачиватель деталей группы: состояние в самой кнопке, поэтому
-  -- обновление раз в секунду его не сбрасывает, а перестройка контента — да.
+  -- Group details expander: the state lives in the button itself, so the
+  -- one-second refresh keeps it while a content rebuild resets it.
   if name == 'shm_ol_expand' then
     local t = element.tags
     t.expanded = not t.expanded and true or nil

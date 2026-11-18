@@ -32,6 +32,12 @@ test('legacy scenarios and specs share isolated staging without copying test com
       assert.equal(await readFile(join(mods, 'shm-ui-test-engine', 'run-options.lua'), 'utf8'), 'return {local_options=true}');
       await assert.rejects(prepareProfileFiles(repository, profile, output, 'return {}'));
     }
+    const dotted: Profile = {...profile, scenarioDependencies: ['fixture/deps/shared.spec.lua']};
+    const dottedRun = join(repository, 'dotted-run');
+    await mkdir(dottedRun);
+    await writeFile(join(repository, 'fixture', 'deps', 'shared.spec.lua'), 'return "shared"');
+    const dottedMods = await prepareProfileFiles(repository, dotted, dottedRun, 'return {}');
+    assert.equal(await readFile(join(dottedMods, 'shm-ui-test-engine', 'scenarios', 'shared_spec.lua'), 'utf8'), 'return "shared"');
     const {scenarioSource, specSource, ...noSource} = profile;
     await assert.rejects(
       prepareProfileFiles(repository, noSource, join(repository, 'empty-run'), 'return {}'),

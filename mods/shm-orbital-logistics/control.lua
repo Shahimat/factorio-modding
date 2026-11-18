@@ -3,9 +3,9 @@
 -- отлёт, ожидание на орбите.
 
 local controller = require('runtime.controller')
-local overview = require('runtime.overview_gui')
-local lines_gui = require('runtime.lines_gui')
-local picker = require('runtime.places_picker')
+local overview = require('src.gui.overview')
+local lines_gui = require('src.gui.lines')
+local picker = require('src.gui.places_picker')
 
 script.on_init(function()
   storage.platforms = {}

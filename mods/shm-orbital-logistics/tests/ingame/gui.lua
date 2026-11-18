@@ -4,10 +4,10 @@
 -- обработчиками напрямую: поднять встроенное событие GUI скрипт не может.
 
 local f = require('tests.ingame.fixture')
-local overview = require('runtime.overview_gui')
-local lines_gui = require('runtime.lines_gui')
+local overview = require('src.gui.overview')
+local lines_gui = require('src.gui.lines')
 local lines = require('runtime.lines')
-local picker = require('runtime.places_picker')
+local picker = require('src.gui.places_picker')
 local controller = require('runtime.controller')
 local mod_gui = require('mod-gui')
 local demo_commands = require('tests.demo.commands')

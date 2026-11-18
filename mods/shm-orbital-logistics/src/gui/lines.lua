@@ -1,11 +1,12 @@
--- Окно «Линии снабжения»: выбор, создание, переименование и удаление линии,
--- шапка из предметов и таблица участников. Правки собираются из полей по
--- «Применить» и уходят в `runtime.lines.sync`. ТЗ, раздел 7.
+-- The "Supply lines" window: line selection, creation, renaming and
+-- deletion, an item header and a participant table. Edits are collected
+-- from the fields on "Apply" and go to `runtime.lines.sync`. Spec,
+-- section 7.
 
 local logic = require('logic.lines')
 local lines = require('runtime.lines')
 local controller = require('runtime.controller')
-local picker = require('runtime.places_picker')
+local picker = require('src.gui.places_picker')
 local tags = require('logic.tags')
 
 local window = {}
@@ -143,9 +144,9 @@ local function add_participants(frame, line, force)
   end
 end
 
---- Кого можно подключить к линии: хабы платформ и площадки на планетах
---- силы, ещё не участвующие в линии. Площадки в окне обзора платформ не
---- живут — подключение к линиям у них здесь.
+--- Who can join a line: platform hubs and landing pads on force planets
+--- not in the line yet. Pads have no place in the platform overview —
+--- their line membership lives here.
 local function attach_targets(player, line)
   local taken = {}
   for _, participant in ipairs(line.participants) do
@@ -166,7 +167,7 @@ local function attach_targets(player, line)
     targets[#targets + 1] = { entity = platform.hub, caption = platform.name }
   end
   for _, surface in pairs(game.surfaces) do
-    -- Поверхности платформ не обходить: площадки живут на планетах.
+    -- Do not walk platform surfaces: pads live on planets.
     if surface.platform == nil then
       local pads = surface.find_entities_filtered({ type = 'cargo-landing-pad', force = player.force })
       table.sort(pads, function(a, b) return a.unit_number < b.unit_number end)
@@ -180,8 +181,8 @@ local function attach_targets(player, line)
   return targets
 end
 
---- Строка подключения участника: список кандидатов и кнопка. Кандидаты
---- держатся рядом с выбором линии — их читает обработчик кнопки.
+--- Participant attach row: a candidate list and a button. Candidates stay
+--- next to the line choice — the button handler reads them.
 local function add_attach(frame, player, line)
   local targets = attach_targets(player, line)
   selected(player).attach_targets = targets
@@ -209,7 +210,7 @@ local function depot_warning(frame, name, caption)
   label.style.single_line = false
 end
 
---- Ловушки источников роли «Склад» — красными строками под таблицей.
+--- Depot-role source traps — red rows under the table.
 local function add_depot_warnings(frame, line)
   for _, participant in ipairs(line.participants) do
     if participant.kind == 'hub' and participant.role == 'depot' and participant.entity.valid then
@@ -276,7 +277,8 @@ local function find(root, name)
   return nil
 end
 
---- Собирает поля окна в линию. Пустой выбор предмета убирает строку.
+--- Collects the window fields into the line. An empty item choice drops the
+--- row.
 local function read_fields(frame, line)
   if not frame then
     return
@@ -325,7 +327,7 @@ local function apply(player, line)
   controller.pass()
 end
 
---- Нажатие в окне. Возвращает true, если событие его.
+--- A click in the window. Returns true when handled.
 function window.on_click(event)
   local element = event.element
   if not (element and element.valid) or string.sub(element.name, 1, 7) ~= 'shm_ol_' then
@@ -410,7 +412,7 @@ function window.on_selection(event)
   return false
 end
 
---- Выбор предмета в пустой строке шапки — новая строка с нулевым количеством.
+--- Picking an item in an empty header row adds a row with zero count.
 function window.on_elem_changed(event)
   local element = event.element
   if not (element and element.valid and element.name == 'shm_ol_item_add') then

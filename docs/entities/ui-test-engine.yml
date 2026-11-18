@@ -36,10 +36,10 @@ paths:
   packages/ui-test-engine/runtime/: runtime-драйвер и внешний сценарий screenshot host
   packages/ui-test-engine/tests/e2e/counter.spec.lua: самотест движка на describe/it/test/expect с настоящей кнопкой fixture
   packages/ui-test-engine/tests/e2e/counter-baseline.spec.lua: начальное состояние счётчика отдельным baseline-процессом
-  mods/shm-orbital-logistics/tests/ui/scenarios/orbital.lua: платформа, три настоящих клика, чтение GUI-state и геометрии
-  mods/shm-orbital-logistics/tests/ui/scenarios/orbital-ring.lua: локальная визуальная проверка кольца и обновление старого GUI
+  mods/shm-orbital-logistics/tests/e2e/orbital.spec.lua: платформа, три настоящих клика, чтение GUI-state и геометрии
+  mods/shm-orbital-logistics/tests/e2e/orbital-ring.spec.lua: локальная визуальная проверка кольца и обновление старого GUI
   packages/ui-test-engine/tests/unit/ring-visual.test.ts: регрессии геометрии, масштаба, формы и калибровки PNG-oracle
-  mods/shm-orbital-logistics/tests/ui/scenarios/orbital-depot.lua: настоящие клики направления/proxy и сохранность многопредметного блока
+  mods/shm-orbital-logistics/tests/e2e/orbital-depot.spec.lua: настоящие клики направления/proxy и сохранность многопредметного блока
   packages/ui-test-engine/src/depot-visual.ts: калибровка native-целей и отдельная PNG-проверка обеих кнопок
   packages/ui-test-engine/tests/unit/depot-visual.test.ts: регрессии видимости, изменения caption и смещения locator-метки
   mods/shm-orbital-logistics/tests/ui/depot-run.ts: обычная карта с production-модом через общие process/protocol

@@ -32,7 +32,7 @@ export const BUILTINS = ['elevated-rails', 'recycler', 'quality', 'space-age'] a
 const orbital: Profile = {
   name: 'orbital',
   mods: [{ name: 'shm-orbital-logistics', source: 'mods/shm-orbital-logistics' }],
-  scenarioSource: 'mods/shm-orbital-logistics/tests/ui/scenarios/orbital.lua',
+  scenarioSource: 'mods/shm-orbital-logistics/tests/e2e/orbital.spec.lua',
   builtins: BUILTINS, simulationMods: ['space-age', 'shm-orbital-logistics', 'shm-ui-test-engine'],
   window: '1600x1000', viewport: { width: 1920, height: 1080 },
   reference: { x: 64, y: 48, width: 256, height: 64 },
@@ -61,8 +61,8 @@ const PROFILES: Record<ScenarioName, Profile> = {
   orbital,
   'orbital-ring': {
     ...orbital, name: 'orbital-ring', imageCheck: 'ring',
-    scenarioSource: 'mods/shm-orbital-logistics/tests/ui/scenarios/orbital-ring.lua',
-    scenarioDependencies: ['mods/shm-orbital-logistics/tests/ui/scenarios/orbital.lua'],
+    scenarioSource: 'mods/shm-orbital-logistics/tests/e2e/orbital-ring.spec.lua',
+    scenarioDependencies: ['mods/shm-orbital-logistics/tests/e2e/orbital.spec.lua'],
     // Local calibration stays visible even when the rest of the 200% GUI
     // exceeds the desktop. This profile accepts only the planet/title ROI.
     markers: [{ x: 64, y: 0 }, { x: 768, y: 24 }],
@@ -71,7 +71,7 @@ const PROFILES: Record<ScenarioName, Profile> = {
   },
   'orbital-depot': {
     ...orbital, name: 'orbital-depot', imageCheck: 'depot',
-    scenarioSource: 'mods/shm-orbital-logistics/tests/ui/scenarios/orbital-depot.lua',
+    scenarioSource: 'mods/shm-orbital-logistics/tests/e2e/orbital-depot.spec.lua',
     order: ['started', 'located:depot-calibration-a', 'located:depot-calibration-b',
       'located:depot-direction-anchor', 'located:depot-proxy-anchor',
       'located:open', 'input:open', 'located:expand', 'input:expand', 'checkpoint',

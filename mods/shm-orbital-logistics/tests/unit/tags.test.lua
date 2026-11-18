@@ -1,45 +1,45 @@
 local tags = require('logic.tags')
 
-describe('метки в имени группы', function()
-  it('без метки и без группы — nil', function()
+describe('tags in the group name', function()
+  it('no tag and no group — nil', function()
     assert_nil(tags.parse(nil))
     assert_nil(tags.parse(''))
     assert_nil(tags.parse('Iron plates'))
   end)
 
-  it('[reserve] — свой запас, регистр и пробелы не важны', function()
+  it('[reserve] — own reserve, case and spaces do not matter', function()
     assert_eq(tags.parse('Fuel [reserve]'), { kind = 'reserve' })
     assert_eq(tags.parse('Fuel [ ReSeRvE ]'), { kind = 'reserve' })
   end)
 
-  it('[cargo] без «куда» — ванильный груз', function()
+  it('[cargo] without destinations — vanilla cargo', function()
     assert_eq(tags.parse('[cargo]'), { kind = 'cargo' })
   end)
 
-  it('[cargo→…] и [cargo->…] — одна планета и список', function()
+  it('[cargo→…] and [cargo->…] — one planet and a list', function()
     assert_eq(tags.parse('Plates [cargo→aquilo]'), { kind = 'cargo', dests = { aquilo = true } })
     assert_eq(tags.parse('Ores [cargo -> vulcanus, aquilo]'),
       { kind = 'cargo', dests = { vulcanus = true, aquilo = true } })
   end)
 
-  it('[cargo→] без планет — не метка', function()
+  it('[cargo→] without planets — not a tag', function()
     assert_nil(tags.parse('[cargo→]'))
   end)
 
-  it('[depot], [depot:*] — любая орбита; [depot:…] — список', function()
+  it('[depot], [depot:*] — any orbit; [depot:…] — a list', function()
     assert_eq(tags.parse('[depot]'), { kind = 'depot', anywhere = true })
     assert_eq(tags.parse('[depot:*]'), { kind = 'depot', anywhere = true })
     assert_eq(tags.parse('Plates [depot:nauvis,vulcanus]'),
       { kind = 'depot', orbits = { nauvis = true, vulcanus = true } })
   end)
 
-  it('чужие скобки пропускаются, побеждает первая узнанная метка', function()
+  it('foreign brackets are skipped, the first recognized tag wins', function()
     assert_eq(tags.parse('[item=iron-plate] Plates [depot:nauvis] [reserve]'),
       { kind = 'depot', orbits = { nauvis = true } })
     assert_nil(tags.parse('[item=iron-plate] [virtual-signal=signal-A]'))
   end)
 
-  it('груз открыт на точке назначения и всегда без «куда»', function()
+  it('cargo is open at its destination and always without destinations', function()
     local tag = tags.parse('[cargo→aquilo]')
     assert_true(tags.cargo_open_at(tag, 'aquilo'))
     assert_false(tags.cargo_open_at(tag, 'nauvis'))
@@ -47,14 +47,14 @@ describe('метки в имени группы', function()
     assert_true(tags.cargo_open_at(tags.parse('[cargo]'), 'nauvis'))
   end)
 
-  it('склад работает на своих орбитах, в пути — нигде', function()
+  it('a depot works on its own orbits, nowhere in flight', function()
     assert_true(tags.depot_active_at(tags.parse('[depot:nauvis]'), 'nauvis'))
     assert_false(tags.depot_active_at(tags.parse('[depot:nauvis]'), 'vulcanus'))
     assert_true(tags.depot_active_at(tags.parse('[depot]'), 'gleba'))
     assert_false(tags.depot_active_at(tags.parse('[depot]'), nil))
   end)
 
-  it('источники склада: «Платформы»/«Все» не отдают платформам, импорт с текущей планеты не сбрасывает', function()
+  it('depot sources: "Platforms"/"All" never give to platforms, import from the current planet never drops', function()
     local give, drop = tags.source_problems({ request_from = 'platforms', import_from = 'nauvis' }, 'nauvis')
     assert_true(give)
     assert_false(drop)
@@ -75,7 +75,7 @@ describe('метки в имени группы', function()
     assert_false(drop)
   end)
 
-  it('метка обратно в текст', function()
+  it('a tag back to text', function()
     assert_eq(tags.format(tags.parse('[reserve]')), '[reserve]')
     assert_eq(tags.format(tags.parse('[cargo]')), '[cargo]')
     assert_eq(tags.format(tags.parse('[cargo -> aquilo, vulcanus]')), '[cargo→aquilo,vulcanus]')
@@ -84,7 +84,7 @@ describe('метки в имени группы', function()
     assert_nil(tags.format(nil))
   end)
 
-  it('направление и proxy принадлежат всему блоку, legacy не мигрирует', function()
+  it('direction and proxy belong to the whole block, legacy does not migrate', function()
     assert_eq(tags.parse('[depot:*;down;proxy]'),
       { kind = 'depot', anywhere = true, direction = 'down', proxy = true })
     assert_eq(tags.parse('[depot:nauvis;up]'),
@@ -98,7 +98,7 @@ describe('метки в имени группы', function()
     assert_nil(tags.parse('[depot:*;down;unknown]'))
   end)
 
-  it('метка из выбора в панели', function()
+  it('a tag from a panel choice', function()
     assert_eq(tags.from_choice('cargo', 'Aquilo, vulcanus'), { kind = 'cargo', dests = { aquilo = true, vulcanus = true } })
     assert_eq(tags.from_choice('cargo', ''), { kind = 'cargo' })
     assert_eq(tags.from_choice('depot', ''), { kind = 'depot', anywhere = true })
@@ -108,13 +108,13 @@ describe('метки в имени группы', function()
     assert_nil(tags.from_choice('none', 'nauvis'))
   end)
 
-  it('замена метки в имени группы, чужие скобки остаются', function()
+  it('replacing the tag in a group name keeps foreign brackets', function()
     assert_eq(tags.retag('Plates [depot:nauvis]', tags.parse('[cargo→aquilo]')), 'Plates [cargo→aquilo]')
     assert_eq(tags.retag('[item=iron-plate] Plates [reserve]', nil), '[item=iron-plate] Plates')
     assert_eq(tags.retag('', tags.parse('[reserve]')), '[reserve]')
     assert_eq(tags.retag('Fuel', tags.parse('[reserve]')), 'Fuel [reserve]')
-    -- Имя из одной метки при снятии становится пустым: вызывающий
-    -- подставляет fallback-имя.
+    -- A name that was only a tag becomes empty when stripped: the caller
+    -- substitutes a fallback name.
     assert_eq(tags.retag('[reserve]', nil), '')
   end)
 end)

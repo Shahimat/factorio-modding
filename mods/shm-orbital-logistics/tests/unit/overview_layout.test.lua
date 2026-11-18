@@ -1,7 +1,7 @@
 local layout = require('logic.overview_layout')
 
-describe('геометрия окна обзора', function()
-  it('ширина карточек учитывает рамку и постоянный gutter, колонки — разделители и интервалы', function()
+describe('overview window geometry', function()
+  it('card width accounts for the frame and the reserved gutter, columns for dividers and spacing', function()
     for window = 560, 1200 do
       local w = layout.widths(window)
       assert(w.cards + 2 * layout.FRAME_PADDING + layout.SCROLLBAR == window)
@@ -11,7 +11,7 @@ describe('геометрия окна обзора', function()
     end
   end)
 
-  it('название, назначение и выбор мест помещаются даже на минимальной и сдвинутой ширине', function()
+  it('name, purpose and place picker fit even at minimal and shifted width', function()
     for window = 560, 1200 do
       local width = layout.widths(window).sections - 2 * layout.BLOCK_PADDING
       local row = layout.section_row(width)
@@ -25,7 +25,7 @@ describe('геометрия окна обзора', function()
     end
   end)
 
-  it('строки исключений с разным числом иконок делят один бюджет колонок', function()
+  it('exception rows with different icon counts share one column budget', function()
     for window = 560, 1200 do
       local width = layout.widths(window).now - 2 * layout.BLOCK_PADDING
       local columns = layout.exceptions(width, 10)
@@ -38,7 +38,7 @@ describe('геометрия окна обзора', function()
     end
   end)
 
-  it('полные циклы переносятся внутри остатка заголовка и не расширяют карточку', function()
+  it('full loops wrap within the header remainder and never widen the card', function()
     for window = 560, 1200 do
       local route = layout.route(layout.widths(window).cards)
       assert(route.columns >= 1)
@@ -47,7 +47,7 @@ describe('геометрия окна обзора', function()
     end
   end)
 
-  it('внешнее кольцо сохраняет центр и ширину планетного слота на всех масштабах', function()
+  it('the outer ring keeps the planet slot center and width at every scale', function()
     local outset = (layout.ROUTE_RING - layout.ROUTE_PLANET) / 2
     local left, right = -layout.ROUTE_PLANET - outset, -outset
     assert(layout.ROUTE_PLANET == 32 and layout.ROUTE_RING == 40)

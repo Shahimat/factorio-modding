@@ -1,6 +1,6 @@
 -- One native open click, then a stationary production header on both PNGs.
 -- No FactorioTest, handler calls or synthetic replacement of the planet.
-local shared = require("scenarios.orbital")
+local shared = require("scenarios.orbital_spec")
 local open = {}
 for key, value in pairs(shared.actions[1]) do open[key] = value end
 local negative

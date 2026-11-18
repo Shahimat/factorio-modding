@@ -257,6 +257,9 @@ directed_depots:
     и нагрузочный бюджет нового пути отдельными живыми сценариями не приняты.
 
 paths:
+  mods/shm-orbital-logistics/src/gui/overview.lua: "окно обзора — кнопка, карточки платформ, маршрут, обработчики GUI-событий"
+  mods/shm-orbital-logistics/src/gui/lines.lua: окно линий снабжения
+  mods/shm-orbital-logistics/src/gui/places_picker.lua: выбор мест иконками и кнопкой выбора игры
   mods/shm-orbital-logistics/logic/depot.lua: чистая политика направления, качества, конфликтов и защиты доноров
   mods/shm-orbital-logistics/runtime/depot.lua: владение исходниками, private mirrors, настоящие капсулы и очистка
   mods/shm-orbital-logistics/runtime/controller.lua: снимки, кеш силы/группы и порядок legacy/managed фаз
@@ -277,14 +280,14 @@ groups: |
   даже если `[cargo]` уже есть. У строки «Свой запас» нет пикера мест;
   при смене её назначения на «Склад» пустой список мест даёт направленный
   склад на любой орбите, up/proxy=true. Источник — статическое чтение `runtime/groups.lua`
-  (`name_for`, `rename`) и `runtime/overview_gui.lua` (`apply_purpose`),
+  (`name_for`, `rename`) и `src/gui/overview.lua` (`apply_purpose`),
   2026-11-14; это не приёмка всех полей назначения в игре.
 
 overview_button: |
   Штатная кнопка обзора живёт в общей рамке mod-gui, как кнопка Helmod.
   Сохраняется собственный значок; зависимость от Helmod не нужна.
   Канон размеров/отступов и идемпотентный перенос старой кнопки из gui.top —
-  overview.ensure_button в runtime/overview_gui.lua, оформление ванильными
+  overview.ensure_button в src/gui/overview.lua, оформление ванильными
   графическими наборами — shm_ol_mod_button в data.lua.
   ensure_button вызывается и при секундном refresh_all для подключённых
   игроков: рабочая копия до релиза сохраняет номер, поэтому одной миграции
@@ -323,7 +326,7 @@ overview_route: |
   определения неактивных interrupts не разворачиваются в маршрут.
 
   Канон модели — logic/overview_route.lua; геометрии — logic/overview_layout.lua.
-  runtime/overview_gui.lua отделяет состав от подсветки: при прежних остановках
+  src/gui/overview.lua отделяет состав от подсветки: при прежних остановках
   и числе колонок сохраняются те же элементы. На стоянке одна планета имеет
   видимое оранжевое кольцо, в полёте одна стрелка активна, планеты не выделены.
   Круговая стрелка — utility/reset_white с явным масштабом и растяжением
@@ -339,7 +342,7 @@ overview_route: |
   Стиль активной кнопки убирает квадратный фон через *_graphical_set.
   Размер планеты и геометрия цепочки сохраняются; внешнее кольцо масштабируется
   вместе с GUI. Канон размеров — logic/overview_layout.lua, размещения —
-  fill_route в runtime/overview_gui.lua. Версия структуры в signature
+  fill_route в src/gui/overview.lua. Версия структуры в signature
   обновляет открытый GUI с прежним маленьким дочерним кольцом при refresh,
   даже когда номер пакета остался прежним. Визуальный контракт и его
   единственный игровой владелец — orbital-planet-ring-scales-with-gui.
@@ -365,7 +368,7 @@ overview_route: |
 
 panel: |
   В `1ed26a3` относительную панель заменило модальное окно
-  `runtime/overview_gui.lua`. Следующее описание прежней раскладки —
+  `src/gui/overview.lua`. Следующее описание прежней раскладки —
   историческое, не гарантия нынешнего GUI; сохраняющиеся свойства текущего
   окна перечислены в конце поля.
   Панель у окна хаба (`runtime/panel.lua`). Положение — настройка игрока
@@ -443,16 +446,16 @@ panel: |
   это не снимает отдельного
   ограничения на сброс при импорте с планеты под ним. Источник — статическое
   чтение `fill_warnings`, `depot_source_problems`, `refresh_all` в
-  `runtime/overview_gui.lua`, `source_problems` в `logic/tags.lua` и
+  `src/gui/overview.lua`, `source_problems` в `logic/tags.lua` и
   обработчика `on_nth_tick(60)` в `control.lua`, 2026-11-12.
   Длинные тултипы исключений собираются вложенными `LocalisedString`,
   чтобы каждый узел укладывался в лимит 20 параметров: `items_tooltip`
   группирует листья и рекурсивно объединяет их. Это статически сверено
-  по `runtime/overview_gui.lua` 2026-11-12, не новый тест лимита в игре.
+  по `src/gui/overview.lua` 2026-11-12, не новый тест лимита в игре.
   В старом отчёте `1ed26a3:.ops/ol-panel-item-details/reports/1.md`
   для Factorio 2.1.17 отмечены отсутствие категории `planet` в LuaPrototypes
   и риск буквального показа `[planet=…]` для непланеты вроде
-  `solar-system-edge`. В нынешнем `runtime/overview_gui.lua:place_link`
+  `solar-system-edge`. В нынешнем `src/gui/overview.lua:place_link`
   тег по-прежнему строится для любого известного `space_location`;
   визуальный fallback непланет после смены интерфейса не перепроверен.
 
@@ -527,7 +530,7 @@ ui_test_adapter: |
   вызывает production-handler. Это нужно обычной world-приёмке очистки.
 
 places_picker: |
-  Выбор мест (`runtime/places_picker.lua`) — без ввода имён и без ряда всех
+  Выбор мест (`src/gui/places_picker.lua`) — без ввода имён и без ряда всех
   планет, которых у модов планет бывает очень много: выбранные места
   иконками (нажатие убирает) и кнопка «+» — стандартное окно выбора места
   игры с поиском (`choose-elem-button`, `elem_type = 'space-location'`).
@@ -537,7 +540,7 @@ places_picker: |
 
 lines: |
   Линии снабжения (`logic/lines.lua`, `runtime/lines.lua`, окно
-  `runtime/lines_gui.lua`, команда `/shm-orbital-lines`). Линия — шапка из
+  `src/gui/lines.lua`, команда `/shm-orbital-lines`). Линия — шапка из
   предметов с качеством и количеством и участники: хабы и грузовые
   площадки. У хаба — роль (получатель, склад, груз, свой запас), места,
   «откуда», источник и множитель; у площадки — только множитель.

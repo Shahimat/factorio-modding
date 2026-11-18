@@ -1,4 +1,5 @@
--- Реальный мод загружается отдельно. Его модули и обработчики здесь не require.
+-- The real mod is loaded separately. Its modules and handlers are not
+-- required here.
 local scenario = {
   name = "orbital",
   capture = {before = 240, after = 720},

@@ -1,6 +1,7 @@
--- Test player в simulation не получает стартовую кнопку обычным lifecycle.
--- Подготовка вызывает настоящий renderer в sandbox мода, не обработчики ввода.
-local overview = require('runtime.overview_gui')
+-- A test player in simulation never gets the startup button through the
+-- normal lifecycle. Preparation calls the real renderer in the mod's
+-- sandbox, not input handlers.
+local overview = require('src.gui.overview')
 local controller = require('runtime.controller')
 local adapter = {}
 

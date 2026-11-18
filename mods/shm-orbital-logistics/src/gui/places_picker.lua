@@ -1,8 +1,8 @@
--- Выбор мест без ввода имён и без ряда всех планет: мест у модов планет может
--- быть очень много. Множественный выбор — выбранные иконки (нажатие убирает)
--- и кнопка «+» со стандартным окном выбора игры с поиском. Одиночный — одна
--- такая кнопка, пустая значит «любое место». Выбор хранится в `tags`
--- контейнера и читается по «Применить».
+-- Place selection without typing names and without listing every planet:
+-- planet mods can have very many places. Multiple selection — chosen icons
+-- (a click removes) and a "+" button with the game's standard chooser with
+-- search. Single selection — one such button, empty means "any place". The
+-- selection is kept in the container's `tags` and read on "Apply".
 
 local picker = {}
 local SIZE = require('logic.overview_layout').PLACE
@@ -55,7 +55,7 @@ local function render(grid)
   }).style.size = SIZE
 end
 
---- Выбор мест под именем `name`. `single` — не больше одного места.
+--- A place picker named `name`. `single` — at most one place.
 function picker.add(parent, name, _, selected, opts)
   opts = opts or {}
   local definition = {
@@ -81,7 +81,7 @@ function picker.add(parent, name, _, selected, opts)
   return flow
 end
 
---- Выбранные места множеством; nil, если ничего не выбрано.
+--- Selected places as a set; nil when nothing is selected.
 function picker.read(flow)
   if not (flow and flow.valid and flow.tags.picker) then
     return nil
@@ -100,12 +100,12 @@ function picker.read(flow)
   return set
 end
 
---- Множество мест строкой через запятую — как его понимают метки.
+--- A place set as a comma-separated string — the form tags understand.
 function picker.text(set)
   return table.concat(sorted(set), ',')
 end
 
---- Строка через запятую в множество.
+--- A comma-separated string into a set.
 function picker.set(text)
   local set = nil
   for raw in string.gmatch(text or '', '[^,%s]+') do
@@ -122,13 +122,13 @@ local function update(flow, selected)
   render(flow)
 end
 
---- Обновить выбранные места извне панели мест (авто-применение строк
---- секций): перезаписывает tags и перерисовывает.
+--- Update selected places from outside the picker (auto-applied section
+--- rows): rewrites tags and re-renders.
 function picker.set_selected(flow, selected)
   update(flow, selected)
 end
 
---- Нажатие на выбранное место — убрать его. Возвращает true, если нажатие его.
+--- Clicking a selected place removes it. Returns true when handled.
 function picker.on_click(event)
   local element = event.element
   if not (element and element.valid and element.tags.picker_remove) then
@@ -145,8 +145,8 @@ function picker.on_click(event)
   return true
 end
 
---- Место выбрано в окне игры. В множественном выборе — добавить и очистить
---- кнопку «+»; в одиночном значение остаётся в самой кнопке.
+--- A place was chosen in the game window. Multi-selection — add it and
+--- clear the "+" button; single — the value stays in the button itself.
 function picker.on_elem_changed(event)
   local element = event.element
   if not (element and element.valid and element.tags.picker_add) then
