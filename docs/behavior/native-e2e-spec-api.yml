@@ -1,0 +1,44 @@
+id: native-e2e-spec-api
+kind: behavior
+namespace: platform
+entities: [ui-test-engine]
+title: Lua E2E читается как отдельные describe/test/expect и проверяет настоящий ввод
+summary: "Lua specs: describe, it/test, lazy locators и polling expect; каждый тест получает отдельный результат и cleanup после FAIL."
+scenarios:
+  - given: вложенные describe с beforeEach/afterEach и it/test
+    when: suite выполняется в Factorio
+    then: тело каждого теста строит команды один раз, callback evaluate выполняется после предшествующих команд, каждый тест получает собственные assertions и результат
+  - given: ленивый locator и настоящий native input
+    when: click находит однозначную видимую включённую кнопку
+    then: отправляется один mouse_click, executor ждёт реального on_gui_click точного элемента и игрока, затем очищает probe; повторных кликов и вызовов handler нет
+  - given: неготовое состояние GUI
+    when: expect locator или expect.poll проверяет условие
+    then: до дедлайна повторяется только чтение, не тело теста и не предыдущие действия
+  - given: провал assertion, action timeout или исключение evaluate
+    when: текущий тест заканчивается
+    then: afterEach выполняется, FAIL сохраняется в отдельном результате, следующие тесты запускаются; пустой тест не становится PASS
+  - given: manifest тестов и события test-start/test-end
+    when: Node проверяет trace
+    then: пропущенные, повторные, чужие результаты, input от другого теста, пустые assertions, неверный порядок и преждевременный complete дают FAIL
+  - given: отдельные чистые baseline/main процессы с одним terminal screenshot каждый
+    when: INNER сообщает capture-request, Node командует OUTER и получает native result и завершённый writer
+    then: только после обоих подтверждений разрешается complete; сцена остаётся до закрытия процесса даже при FAIL, обратный ACK/resume INNER не заявляется
+  - given: screenshot не в последнем тесте либо после него объявлена команда или hook
+    when: runner собирает план
+    then: неверный terminal-план даёт FAIL до запроса снимка и не скрывает обычный cleanup
+  - given: baseline-процесс прерван пользователем
+    when: парный runner сохраняет результат
+    then: основной процесс не запускается, schema 2 FAIL-отчёт сохраняет причину interrupted, log и доступный PNG
+check: node --test packages/ui-test-engine/tests/unit/lua-spec.test.ts packages/ui-test-engine/tests/unit/protocol.test.ts packages/ui-test-engine/tests/unit/capture-state.test.ts packages/ui-test-engine/tests/unit/paired-runner.test.ts
+verified: true
+verified_at: 2026-11-18
+verified_note: >-
+  Lua 5.2: 28 тестов API/backend/capture PASS. Node-регрессии проверяют manifest,
+  принадлежность input и остановку после interrupted baseline; обе находки ревью
+  воспроизведены до исправления. Factorio 2.1.24 Linux x64, GUI scale 1:
+  .work/ui-test-engine/run-SVM2py/report.json — baseline и 8/8 основных тестов PASS,
+  PNG красный 0 → зелёный 1; .work/ui-test-engine/run-lYOheN/report.json —
+  ожидаемый FAIL только Counter-теста и перехода PNG, код 1, оба lifecycle полны.
+  Полные положительные PNG и crops, отрицательный after просмотрены.
+  Исторические run-hsE4hn/run-HhO4vp остаются FAIL прежнего несинхронизированного
+  backend; успех новой реализации их не переименовывает.

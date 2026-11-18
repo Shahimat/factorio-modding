@@ -50,6 +50,7 @@ paths:
   workflow: context/workflow.md
   goals: context/views/goals.yaml
   mods: mods/
+  packages: packages/
   tools: tools/
   specs: specs/
   plans: plans/

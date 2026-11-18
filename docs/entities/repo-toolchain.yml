@@ -9,7 +9,9 @@ structure:
   mods/: пакеты модов, один каталог на мод, он же npm-workspace
   tools/: TypeScript-инструменты (валидация, упаковка, публикация)
   tools/lua/: харнесс и заглушки для Lua-тестов модов — единственный Lua в tools/
-  ui-test-engine/: отдельный нативный движок графических UI-тестов, entity ui-test-engine
+  packages/: общие библиотеки и инструменты, отдельно от npm-workspace модов в mods/
+  packages/ui-test-engine/: отдельный нативный движок графических UI-тестов, entity ui-test-engine
+  packages/gui-engine/: общая Lua-библиотека реактивных компонентов с раздельными tests/unit и tests/e2e, entity gui-engine
   specs/: входящие ТЗ автора по convention spec-intake
   plans/: согласованные планы итераций в HTML по convention spec-program
   poc/: моды-прототипы для проверки допущений спеки, вне mods/, по convention spec-program
@@ -90,7 +92,7 @@ runtime:
 tools_implemented:
   npm-scripts: |
     typecheck, test, test:mod, test:lua:all, test:ingame, test:ui:poc, test:ui:orbital, check-secrets,
-    check-docs, check-lua, validate, pack, recolor-sprites, orbital-art,
+    test:gui:unit, test:gui:e2e, clean:ui, check-docs, check-lua, validate, pack, recolor-sprites, orbital-art,
     publish:mod, explanation, check, check:mod. Скоупы разделены
     сознательно: `check` не заходит в моды, `check:mod -- <mod-key>`
     проверяет один мод, `check-lua -- <скоуп>` требует явный скоуп —
@@ -191,14 +193,17 @@ tools_implemented:
     оформление, единый каркас и вставки — в explanation-html.
     Сервер не управляет CDN-зависимостями страниц.
     Контракт запуска — behavior explanation-server-opens-and-reloads.
-  ui-test-engine/: |
-    Текущий графический контур с нативным вводом через LuaSimulation,
-    пока без headless/world. Приоритет и границы владения —
+  packages/ui-test-engine/: |
+    Графический контур с нативным вводом через LuaSimulation и локальный
+    ordinary-world launcher Orbital, пока не общий headless/world backend.
+    Приоритет и границы владения —
     convention game-test-ownership; полный переезд отложен в цели ui-test-engine.
     Устройство, команды и ограничения —
     docs/entities/ui-test-engine.yml; unit-тесты входят в npm test,
     TypeScript — в общий strict typecheck, графические прогоны — отдельно
-    test:ui:poc, test:ui:orbital и test:ui:orbital-ring.
+    test:ui:poc, test:ui:orbital, test:ui:orbital-ring и test:gui:e2e.
+    Lua spec API, terminal baseline/main capture и безопасный retention артефактов
+    описаны в той же entity; clean:ui использует политику основного launcher.
   tools/lib/game-install.ts: |
     Поиск установленной игры для всех инструментов, которым она нужна
     (`test:ingame`, `recolor-sprites`, `orbital-art`): бинарь, каталог её
@@ -218,7 +223,7 @@ tools_implemented:
     графической 2.1.24 ошибку ROOT.sound до загрузки модов, хотя headless
     запускал тот же профиль. needsRewrite также чинит прежнее пустое значение,
     но сохраняет явно выбранный язык. Личный профиль игры не затрагивается.
-  tools/lua-test.ts: Lua-тесты по скоупу — мод, список модов либо `--all`
+  tools/lua-test.ts: Lua-тесты по скоупу — мод, список модов, `--all` либо unit общей библиотеки через `--library`
   tools/check-mod.ts: один мод целиком — его Lua-тесты плюс валидация пакета
   tools/check-lua.ts: |
     Линт диалекта по явному скоупу: имя (ищется в `mods/` и `poc/`, с
@@ -233,6 +238,18 @@ tools_implemented:
     верхнего уровня, `info.json` в её корне, исключение `node_modules`,
     `.git`, `dist`, `.DS_Store` и вложенных `*.zip`. Отказывается собирать
     пакет с ошибками валидации.
+    Общие Lua-библиотеки включаются только по factorioLibraries в package.json:
+    реестр и копирование — tools/lib/lua-library.ts, исходники добавляются в
+    staging, а не в рабочий каталог мода. Tests исключены из runtime.
+    Исходники берутся из packages/, имя каталога внутри мода и Lua require
+    остаются прежними; физический перенос не добавляет packages/ в runtime.
+  tools/lib/lua-library.ts: |
+    Проверяемый allowlist общих Lua-библиотек и их включение в staging.
+    E2E-профиль копирует ту же библиотеку; тестовые компоненты находятся в fixture,
+    отдельного режима включения примеров нет.
+  tools/lib/lua-library-scope.ts: |
+    Явный --library для Lua unit: ищет файлы только в tests/unit библиотеки,
+    корень require — родитель её каталога. info.json для библиотеки не требуется.
   tools/recolor-sprites.ts: |
     Графика тиров `shm-advanced-belts`: из ванильных спрайтов турбо-лент
     установленной игры вырезает маски цвета (`tools/lib/recolor.ts`) и

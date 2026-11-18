@@ -10,8 +10,8 @@ const { execFileSync } = require('node:child_process') as typeof import('node:ch
 const { cp, mkdir, mkdtemp, readFile, writeFile } = require('node:fs/promises') as typeof import('node:fs/promises');
 const { basename, join, relative, resolve } = require('node:path') as typeof import('node:path');
 const { PNG } = require('pngjs') as typeof import('pngjs');
-type Check = import('../../../../ui-test-engine/src/protocol.ts').Check;
-type NativeEvent = import('../../../../ui-test-engine/src/protocol.ts').NativeEvent;
+type Check = import('../../../../packages/ui-test-engine/src/protocol.ts').Check;
+type NativeEvent = import('../../../../packages/ui-test-engine/src/protocol.ts').NativeEvent;
 
 const root = resolve(__dirname, '../../../..');
 const sources = __dirname;
@@ -84,7 +84,7 @@ function worldOptions(runId: string, options: Options): string {
 }
 
 async function acceptanceMods(): Promise<{ mods: { name: string; enabled: boolean }[] }> {
-  const { BUILTINS } = await import('../../../../ui-test-engine/src/profiles.ts');
+  const { BUILTINS } = await import('../../../../packages/ui-test-engine/src/profiles.ts');
   return { mods: ['base', ...BUILTINS, 'shm-orbital-logistics', 'shm-ui-test-engine']
     .map((name) => ({ name, enabled: true })) };
 }
@@ -108,7 +108,7 @@ async function selfTest(): Promise<void> {
     assert.throws(() => worldOptions('run-bad"\n', parseOptions([])));
   });
   test('mod registry contains the real mod and all required builtins, never FactorioTest', async () => {
-    const { BUILTINS } = await import('../../../../ui-test-engine/src/profiles.ts');
+    const { BUILTINS } = await import('../../../../packages/ui-test-engine/src/profiles.ts');
     const names = (await acceptanceMods()).mods.filter((mod) => mod.enabled).map((mod) => mod.name);
     for (const name of ['base', ...BUILTINS, 'shm-orbital-logistics', 'shm-ui-test-engine']) {
       assert.ok(names.includes(name));
@@ -135,8 +135,8 @@ async function selfTest(): Promise<void> {
 async function runAcceptance(options: Options): Promise<number> {
   const { findGameBinary, gameReadData } = await import('../../../../tools/lib/game-install.ts');
   const { STEAM_APP_ID } = await import('../../../../tools/lib/ingame-config.ts');
-  const { runProcess } = await import('../../../../ui-test-engine/src/process.ts');
-  const { checkTrace, parseEvent } = await import('../../../../ui-test-engine/src/protocol.ts');
+  const { runProcess } = await import('../../../../packages/ui-test-engine/src/process.ts');
+  const { checkTrace, parseEvent } = await import('../../../../packages/ui-test-engine/src/protocol.ts');
   const binary = findGameBinary();
   const version = execFileSync(binary, ['--version'], { encoding: 'utf8', timeout: 10_000 }).trim();
   if (!/Version: 2\.1\./.test(version)) throw new Error('Depot acceptance requires Factorio 2.1');
@@ -147,7 +147,7 @@ async function runAcceptance(options: Options): Promise<number> {
   const mods = join(output, 'mods');
   const driver = join(mods, 'shm-ui-test-engine');
   await mkdir(mods);
-  await cp(join(root, 'ui-test-engine', 'native'), driver, { recursive: true });
+  await cp(join(root, 'packages', 'ui-test-engine', 'native'), driver, { recursive: true });
   await cp(join(root, 'mods', 'shm-orbital-logistics'), join(mods, 'shm-orbital-logistics'), { recursive: true });
   await cp(join(sources, 'depot-world.lua'), join(driver, 'control.lua'));
   await writeFile(join(driver, 'scenarios', 'host', 'control.lua'), '-- Ordinary map; production acceptance driver owns test lifecycle.\n');

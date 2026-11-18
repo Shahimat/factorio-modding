@@ -11,6 +11,7 @@
 import { basename } from 'node:path';
 
 import { LUA_BIN, runLuaTests } from './lib/lua-tests.ts';
+import { libraryTestScope } from './lib/lua-library-scope.ts';
 import { resolveModDirs } from './lib/packages.ts';
 import { countErrors, formatProblem } from './lib/problems.ts';
 
@@ -23,7 +24,10 @@ async function main(): Promise<void> {
     );
   }
 
-  const { dirs, unknown } = await resolveModDirs(args);
+  const library = libraryTestScope(args, process.cwd());
+  const { dirs, unknown } = library === undefined
+    ? await resolveModDirs(args)
+    : { dirs: [library.directory], unknown: [] };
   if (unknown.length > 0) {
     throw new Error(`нет таких модов в mods/: ${unknown.join(', ')}`);
   }
@@ -39,7 +43,7 @@ async function main(): Promise<void> {
   let failedTotal = 0;
 
   for (const modDir of dirs) {
-    const result = await runLuaTests(modDir);
+    const result = await runLuaTests(modDir, library?.moduleRoot ?? modDir);
     const errors = countErrors(result.problems);
     errorsTotal += errors;
     passedTotal += result.passed;

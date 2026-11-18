@@ -30,8 +30,9 @@ scenarios:
 verified: false
 verified_at: null
 verified_note: >-
-  2026-11-14: npm run typecheck прошёл; include охватывает tools/**/*.ts и
-  ui-test-engine/src/**/*.ts без ослабления strict. Сценарий npm-workspaces
+  2026-11-18: после переноса в packages/ npm run typecheck прошёл;
+  include охватывает tools/**/*.ts и packages/ui-test-engine/src/**/*.ts
+  без ослабления strict. Сценарий npm-workspaces
   в этом тикете отдельно не перепроверялся; исторические сведения ниже.
   Три сценария из четырёх закрыты 2026-10-03: `npm run typecheck`
   (tsc --noEmit) прошёл с кодом 0, `tsc --listFiles` подтвердил охват всех

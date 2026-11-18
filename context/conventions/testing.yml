@@ -1,12 +1,12 @@
 key: testing
-summary: "Инструменты tools/ и ui-test-engine/ покрыты node:test, логика модов — Lua-тестами своего harness; npm test входит в npm run check."
+summary: "Инструменты tools/ и packages/ui-test-engine/ покрыты node:test, логика модов — Lua-тестами своего harness; npm test входит в npm run check."
 rule: |
-  Каждый инструмент в `tools/` и `ui-test-engine/` покрывается юнит-тестами. Это базовое правило
+  Каждый инструмент в `tools/` и `packages/ui-test-engine/` покрывается юнит-тестами. Это базовое правило
   проверки, а не опция: `npm test` входит в `npm run check`.
 
   Тестируемого кода в проекте два вида, и у них разные раннеры:
 
-  - инструменты в `tools/` и `ui-test-engine/` — TypeScript, встроенный `node:test`;
+  - инструменты в `tools/` и `packages/ui-test-engine/` — TypeScript, встроенный `node:test`;
   - логика модов в `mods/<name>/` — Lua, собственный harness.
 
   Правила ниже про «что именно тестируем» и «чего не делаем» общие для
@@ -22,10 +22,11 @@ rule: |
 
   ## Где лежат тесты
 
-  Рядом с кодом: `tools/lib/<module>.test.ts` для `tools/lib/<module>.ts`.
-  У UI test engine — `ui-test-engine/src/<module>.test.ts` рядом с модулем.
-  Отдельного каталога `test/` нет — так ближе к коду и виднее, у какого
-  модуля тестов нет.
+  В `tools/` — рядом с кодом: `tools/lib/<module>.test.ts` для
+  `tools/lib/<module>.ts` — так виднее, у какого модуля тестов нет.
+  В пакетах `packages/<name>/` — отдельный каталог `tests/unit/` для
+  TS- и Lua-unit независимо от места исходников; e2e-спецификации —
+  в `tests/e2e/`. Точную раскладку задаёт convention `package-layout`.
 
   Тесты мода — в его собственном пакете: `mods/<name>/tests/<module>.test.lua`.
   Здесь каталог отдельный, в отличие от `tools/`: файлы пакета уезжают в zip
@@ -74,7 +75,7 @@ rule: |
   превратился бы в налог на любую правку в `tools/`. Поэтому запуски
   раздельные:
 
-  - `npm test` — тесты `tools/` и `ui-test-engine/src/`, в моды не заходит;
+  - `npm test` — тесты `tools/` и `packages/ui-test-engine/src/`, в моды не заходит;
   - `npm test -w shm-<mod>` — Lua-тесты одного мода, через скрипт его
     собственного `package.json`;
   - `npm run check` — typecheck, тесты инструментов, `check-secrets`,

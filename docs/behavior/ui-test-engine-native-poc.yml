@@ -35,13 +35,24 @@ scenarios:
     then: >-
       создаётся новый профиль в .work/ui-test-engine; личный профиль
       и исходники не переписываются, креды портала не нужны
+  - given: baseline и основной сценарий используют отдельные процессы
+    when: каждый запрашивает единственный terminal capture
+    then: >-
+      Node ждёт native result и OUTER writer перед complete;
+      неполная фаза не принимается за готовый before/after, прерывание baseline
+      не запускает основной процесс
 verified: true
-verified_at: 2026-11-14
+verified_at: 2026-11-19
 verified_note: >-
-  Factorio 2.1.24 mac-arm64: положительный прогон дал настоящий on_gui_click,
-  state=1, видимые counter и кнопку на обоих PNG, красный → зелёный, код 0;
-  disabled-button — state=0, отсутствие события, красный PNG, код 1.
-  Диагностические crop просмотрены. Unit-тесты options/protocol/process/visual
+  Factorio 2.1.24 Linux x64, GUI scale 1, counter на spec API (describe/it/test/expect,
+  снимок в afterEach): .work/ui-test-engine/run-FVK0jb/report.json — оба terminal
+  lifecycle полны, настоящий on_gui_click, clicks=1, caption Clicks: 1,
+  красный → зелёный, код 0; .work/ui-test-engine/run-FAEsEG/report.json —
+  disabled button: клик падает по таймауту 180 тиков, state=0, красный PNG,
+  код 1 при полном lifecycle. Диагностические crop просмотрены.
+  Suite без terminal capture теперь даёт быстрый error от spec-driver вместо
+  ожидания таймаута Node. Unit-тесты options/protocol/process/visual/udp-bridge
   проверяют повреждённые события, аварийный выход, watchdog, потомка с открытыми
-  stdout/stderr и отсутствие маркеров. Strict typecheck и Lua-диалект пройдены.
+  stdout/stderr и отсутствие маркеров; paired-runner проверяет interrupted.
+  Strict typecheck и Lua-диалект пройдены.
   Изоляция дополнительно сверена по launcher и каталогам живых прогонов.

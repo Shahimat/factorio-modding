@@ -1,9 +1,13 @@
 # Порядок = приоритет. Только оставшаяся работа; история — git/CHANGELOG.md.
 goals:
+  - key: gui-engine
+    file: goal--gui-engine.yaml
+    status: planned
+    one_liner: Проверить реальные save/load и multiplayer late join компонентов gui-engine перед production-переносом.
   - key: ui-test-engine
     file: goal--ui-test-engine.yaml
     status: planned
-    one_liner: Полностью заменить FactorioTest собственным игровым движком без потери покрытия и двойных владельцев функционала.
+    one_liner: Полностью перенести игровое покрытие на собственный движок и отказаться от FactorioTest после паритета.
   - key: toolchain
     file: goal--toolchain.yaml
     status: active

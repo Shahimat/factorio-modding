@@ -7,7 +7,7 @@ scenarios:
   - given: репозиторий со свежим `npm ci`
     when: запускается `npm test`
     then: >-
-      встроенный раннер Node находит тесты инструментов tools/ и ui-test-engine/
+      встроенный раннер Node находит тесты инструментов tools/ и packages/ui-test-engine/
       по glob из package.json и все проходят; внешнего тестового раннера не требуется, и в `mods/`
       прогон не заходит
   - given: '`npm run check`'

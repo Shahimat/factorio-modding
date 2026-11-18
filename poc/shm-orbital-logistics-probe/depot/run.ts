@@ -10,9 +10,9 @@ import { PNG } from 'pngjs';
 
 import { findGameBinary, gameReadData } from '../../../tools/lib/game-install.ts';
 import { STEAM_APP_ID } from '../../../tools/lib/ingame-config.ts';
-import { runProcess } from '../../../ui-test-engine/src/process.ts';
-import { BUILTINS } from '../../../ui-test-engine/src/profiles.ts';
-import { checkTrace, parseEvent, type Check, type NativeEvent } from '../../../ui-test-engine/src/protocol.ts';
+import { runProcess } from '../../../packages/ui-test-engine/src/process.ts';
+import { BUILTINS } from '../../../packages/ui-test-engine/src/profiles.ts';
+import { checkTrace, parseEvent, type Check, type NativeEvent } from '../../../packages/ui-test-engine/src/protocol.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const sources = fileURLToPath(new URL('.', import.meta.url));

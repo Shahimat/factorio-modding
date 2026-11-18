@@ -1,0 +1,55 @@
+id: gui-engine-native-examples
+kind: behavior
+namespace: mods
+entities: [gui-engine, ui-test-engine]
+title: Конкретные Lua-компоненты проходят нативный E2E в Factorio
+summary: "Counter, ValuePair и EventCounter проверяются кликами и PNG; регрессии native API, readonly и восстановления дерева — в той же Factorio."
+scenarios:
+  - given: изолированный профиль gui-engine с двумя Counter, C2/C3 и EventCounter
+    when: native mouse input нажимает кнопку счётчика и меняет P1
+    then: меняется нужный Counter, C1/C2 рендерятся, C3 не рендерится и сохраняет GUI index
+  - given: props корня привязаны через store.ref к storage, а действие компонента меняет модель
+    when: выполняется store:set для P1
+    then: подписанный C2 обновляет caption и рендерится один раз, несвязанный C3 сохраняет кеш и GUI index
+  - given: открытое окно с действующим on_tick у компонента
+    when: настоящие кнопки закрывают и затем открывают его
+    then: закрытые представления не рендерятся, события меняют данные, открытие показывает последние значения с сохранением кеша C3
+  - given: компонент с on_create/on_destroy и подпиской на native tick
+    when: его удаляют из дерева кнопкой
+    then: constructor/destructor вызываются по одному разу, после удаления новые события ему не доставляются
+  - given: Counter меняет именованный стиль после клика
+    when: baseline и main снимают отдельные terminal before/after PNG, а основной тест читает runtime style properties
+    then: реальная надпись меняет красный цвет на зелёный, а width/font overrides остаются применёнными
+  - given: отрицательный режим отключает настоящую первую кнопку
+    when: выполняется тот же сценарий с прежними положительными ожиданиями
+    then: отсутствие нужного клика и перехода GUI даёт FAIL и ненулевой exit code
+  - given: slider, textfield с icon_selector и choose-elem-button
+    when: компоненты монтируются и меняются value или параметры создания
+    then: add получает параметры создания без недопустимых runtime-записей, slider value обновляется без пересоздания, параметры создания пересоздают нужный виджет
+  - given: массив props, настоящий LuaObject и обычная таблица с object_name и __self
+    when: render обходит массив, а значения копируются и выдаются readonly
+    then: ipairs видит элементы, userdata сохраняет идентичность, обычная таблица не обходит копирование, readonly и запрет функций
+  - given: кешированный родитель и пересоздаваемый native-корень ребёнка
+    when: ребёнок меняет direction
+    then: его позиция и сосед сохраняются, родитель не рендерится
+  - given: внешне уничтоженная native-кнопка закрытого root
+    when: выполняются refresh и open
+    then: скрытый root не восстанавливает кнопку, открытие восстанавливает её на прежнем месте без замены родителя, соседа и local state
+check: npm run test:gui:e2e
+verified: true
+verified_at: 2026-11-19
+verified_note: >-
+  Factorio 2.1.24 Linux x64, GUI scale 1, концептуальные describe:
+  .work/ui-test-engine/run-4YICWt/report.json — отдельная baseline-спека
+  с двумя assertions и 9/9 основных тестов PASS, включая новый describe
+  "Storage subscription": store:set через действие компонента обновляет
+  подписанный caption C2 без refresh, несвязанный C3 не рендерится и
+  сохраняет GUI index; реальные native input/events, кеш, hooks, readonly,
+  создание/обновление виджетов и восстановление дерева.
+  .work/ui-test-engine/run-ecGc9I/report.json — disabled button: 8/9 PASS,
+  Counter click timeout, красный 0 на after PNG и ожидаемый код 1.
+  Полные положительные before/after и crops, отрицательный after просмотрены.
+  Примеры находятся только в shm-gui-engine-examples/components (fixtures/),
+  packages/gui-engine/examples отсутствует.
+  Suite без terminal capture даёт быстрый error spec-driver, а не зависание.
+  Save/load и late join этим набором не покрыты.

@@ -112,6 +112,27 @@ facts:
       позволили измерить смещение до центра; их нет на принимаемых снимках.
     checked_on: "2.1.24 Linux x64, 2026-11-14 — orbital-depot, реальные native координаты, PNG и положительная/disabled-proxy пробы"
 
+  - claim: |
+      В проверенной Factoriopedia simulation helpers.send_udp вызывался без
+      Lua-ошибки, но Node не получил ни одного inner-пакета. Только inner
+      helpers.recv_udp не дал событий даже за 720 вызовов с for_player=1.
+      В контрольных outer/both режимах OUTER получал все ответы Node, включая
+      payload с target=inner; поле target не маршрутизирует пакет между мирами.
+      Проверены omitted for_player и for_player=1, по три режима polling.
+      Node→OUTER UDP работает; обратный канал к INNER этой композицией не доказан.
+      player_index и source_port не оказались идентификаторами мира.
+    checked_on: "2.1.24 Linux x64, 2026-11-18 — шесть изолированных UDP capability-прогонов, по 12 секунд после загрузки simulation; stdout и localhost datagrams сверены, сокеты и процессы освобождены"
+
+  - claim: |
+      INNER get_widget_position не нашёл видимый label OUTER player.gui.screen:
+      0 из 720 запросов, при 720 из 720 для собственной INNER-метки и 0 для
+      несуществующей контрольной. OUTER отдельно подтверждал valid/visible,
+      точные name/caption и bring_to_front. Его уникальный remote interface
+      также отсутствовал в INNER, тогда как собственный INNER interface был.
+      Ни видимая ACK-метка, ни проверенный remote registry не дают здесь
+      обратного канала. Прозрачная zero-size метка и PNG этой пробой не проверялись.
+    checked_on: "2.1.24 Linux x64, 2026-11-18 — изолированная Factoriopedia composition, 12,454 секунды наблюдения после старта INNER, положительные и отрицательные контроли"
+
 sources:
   simulation: https://lua-api.factorio.com/2.1.24/classes/LuaSimulation.html
   definition: https://lua-api.factorio.com/2.1.24/types/SimulationDefinition.html

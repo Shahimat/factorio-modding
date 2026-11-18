@@ -44,6 +44,7 @@ conventions:
   engine-facts: Особенности движка из живых прогонов живут в namespace engine с версией игры и переиспользуются следующими модами.
   factorio-version-track: Одна мажорная версия игры на релиз; проект поддерживает только Factorio 2.1.
   game-test-ownership: "Один функционал — один игровой тестовый движок; приоритет у собственного ui-test-engine."
+  package-layout: "Единая раскладка пакетов packages/: src — TS-раннер Node, runtime — Lua внутри игры, fixtures — моды-подопытные, tests — unit и e2e; suite'ы пишет потребитель."
   licensing: MIT на собственный код и ассеты; производные от ассетов Wube и чужих модов — по их лицензии, с оговоркой в LICENSE пакета.
   localization: Строка для игрока выходит сразу переведённой на базовый набор из 11 языков; перевод — часть фичи, а не задача «потом».
   mod-naming: Приписка shm- в name и прототипах, title без ника; форк — суффикс -fork вместо shm-; правила проверяет npm run validate.
@@ -52,7 +53,7 @@ conventions:
   secrets: "Ничего чувствительного и приватного в версионируемых файлах: репозиторий публичный, утечка необратима."
   spec-intake: "specs/ — входящие ТЗ автора: имя файла авторское, сопоставление с модом по mod_key, раскладка по слоям после прочтения целиком."
   spec-program: "Работа по спеке: YAML-программа в context/views/, согласованный HTML-план, PoC в poc/, критерии и стадия в description, пруфы и ревью в .work/."
-  testing: Инструменты tools/ и ui-test-engine/ покрыты node:test, логика модов — Lua-тестами своего harness; npm test входит в npm run check.
+  testing: Инструменты tools/ и packages/ui-test-engine/ покрыты node:test, логика модов — Lua-тестами своего harness; npm test входит в npm run check.
   verification: "verified меняется по семантике поведения и только по свежей проверке; перенос путей сам по себе его не сбрасывает."
 namespaces:
   platform:
@@ -67,6 +68,8 @@ namespaces:
       toolchain-builds-under-strict-ts: Инструменты собираются TypeScript в strict-режиме без ослаблений
       tools-covered-by-unit-tests: Логика покрыта юнит-тестами своего скоупа, тесты входят в проверку
       ui-test-engine-native-poc: "Counter PoC проходит только с native lifecycle, настоящим on_gui_click и видимым переходом PNG; disabled button, неполный протокол и ошибки не дают ложного PASS."
+      native-e2e-spec-api: "Lua describe/it/test/expect, lazy locators, native click, per-test результаты и terminal PNG в отдельных фазах."
+      ui-artifacts-cleanup: "Retention UI-прогонов, удаление временного runtime, защита активных запусков и пруфов из документации."
     manuals:
       setup-dev-environment: Развернуть окружение разработки мода
       test-mod-locally: Протестировать мод локально
@@ -88,6 +91,7 @@ namespaces:
     conventions: [localization, game-test-ownership]
     entities:
       advanced-belts: Четыре тира лент после турбо с лоадерами AAI, делителем цены в expensive, стаком и ожиданием полной стопки; тиры и API ShmAdvancedBelts настраиваются настройками мода.
+      gui-engine: "Общая Lua-библиотека компонентов: state, storage refs, keyed-кеш, hooks и события; раздельные unit и native E2E."
       k2-fuels: "Форк K2-fuels под 2.1: категория kr-vehicle-fuel слита с chemical — транспорт ездит на ванильном топливе, топливо K2 горит в любой химической топке."
       k2-full-hand-switcher: Превосходные манипуляторы K2 по умолчанию ждут полную руку; режим переключается в окне манипулятора и клавишей SHIFT + M на каждом.
       logistic-buildings: "Логистический режим на любом здании без связки сундуков и манипуляторов: производство по спросу сети, заказ и отгрузка партиями, чтобы дроны летали полными."
@@ -106,6 +110,8 @@ namespaces:
       full-hand-mode-survives-blueprint-and-paste: Режим полной руки переживает чертёж и копирование настроек
       full-hand-switch-keeps-inserter-settings: Переключение режима полной руки не теряет настройки манипулятора
       full-stack-switch-keeps-loader-settings: Переключение режима полной стопки не теряет настройки лоадера
+      gui-engine-reactive-components: "Локальные состояния, readonly props и кеш; закрытый root блокирует рендер без dirty-флагов."
+      gui-engine-native-examples: "Counter/ValuePair/EventCounter: native input, кеш и PNG; регрессии API, readonly и восстановления дерева."
       hidden-chests-follow-building-lifecycle: Скрытые сундуки живут ровно столько, сколько здание, и ни один предмет не пропадает
       k2-fuels-burn-as-chemical: Топливо K2 горит везде, где принимается химическое топливо
       loaders-stack-and-wait-for-full-stack: Лоадеры кладут стопки на ленту и по умолчанию ждут полную стопку

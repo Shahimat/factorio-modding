@@ -81,7 +81,7 @@ async function spawnLua(args: readonly string[]): Promise<Spawned> {
  * зелёный прогон пустого набора скрывал бы ровно тот случай, который надо
  * заметить.
  */
-export async function runLuaTests(modDir: string): Promise<LuaTestRun> {
+export async function runLuaTests(modDir: string, moduleRoot = modDir): Promise<LuaTestRun> {
   const rel = relative(REPO_ROOT, modDir) || '.';
   const absolute = await findLuaTestFiles(modDir);
   const files = absolute.map((path) => relative(REPO_ROOT, path));
@@ -103,7 +103,7 @@ export async function runLuaTests(modDir: string): Promise<LuaTestRun> {
   const { stdout, stderr, code } = await spawnLua([
     RUNNER,
     '--root',
-    modDir,
+    moduleRoot,
     ...absolute,
   ]);
 

@@ -7,6 +7,8 @@ description: Создание и редактирование Lua-файлов �
 
 Константы — `UPPER_SNAKE_CASE`, строго в начале файла.
 
+Комментарии, описания в `describe`/`it`/`test` и сообщения `expect` — на английском.
+
 Пояснения и ответы — кратко.
 
 ## Структура
@@ -22,3 +24,11 @@ description: Создание и редактирование Lua-файлов �
 `tests/` (optional) — тесты мода.
 
 Optional — каталог можно не создавать, если соответствующих файлов нет.
+
+## Тесты
+
+Unit — `tests/unit/<module>.test.lua`: глобальные `describe`/`it` харнесса и
+`assert_eq`/`assert_true`/`assert_false`/`assert_nil`; `assert_error(body, fragment)`
+сверяет устойчивый фрагмент сообщения, не полный текст. Тестируется чистая
+логика без `game`/`script`/`storage`/`defines` — остальное закрывает игровой E2E:
+`tests/e2e/*.spec.lua` на `describe`/`it`/`test`/`expect` движка ui-test-engine.

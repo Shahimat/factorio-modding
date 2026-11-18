@@ -40,7 +40,7 @@ check: |
   npm run test:ui:orbital-ring -- --display-scale 1.5
   npm run test:ui:orbital-ring -- --display-scale 2
   npm run test:ui:orbital-ring -- --display-scale 2 --negative
-  node --test ui-test-engine/src/ring-visual.test.ts
+  node --test packages/ui-test-engine/tests/unit/ring-visual.test.ts
 verified: true
 verified_at: 2026-11-14
 verified_note: >-

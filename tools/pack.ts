@@ -12,6 +12,7 @@ import { basename, join, relative } from 'node:path';
 import { promisify } from 'node:util';
 
 import { isExcludedFromPack } from './lib/pack-filter.ts';
+import { copyLuaLibraries, packageLibraries } from './lib/lua-library.ts';
 import { countErrors, formatProblem } from './lib/problems.ts';
 import { listModDirs, REPO_ROOT } from './lib/packages.ts';
 import { validateMod } from './lib/validate-mod.ts';
@@ -54,6 +55,7 @@ async function packMod(modDir: string): Promise<string> {
     dereference: true,
     filter: (source) => !isExcluded(modDir, source),
   });
+  await copyLuaLibraries(REPO_ROOT, stageRoot, await packageLibraries(modDir));
 
   const zipName = `${info.name}_${info.version}.zip`;
   const zipPath = join(DIST, zipName);
