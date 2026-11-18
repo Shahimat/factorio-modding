@@ -1,5 +1,7 @@
 -- The real mod is loaded separately. Its modules and handlers are not
--- required here.
+-- required here. The modal is one window of platform rows: the header keeps
+-- the toggle, name, status and the always visible route loop; expanding a
+-- row reveals its detail area.
 local scenario = {
   name = "orbital",
   capture = {before = 240, after = 720},
@@ -19,12 +21,16 @@ local function find(root, name)
   end
 end
 
-local function card(player)
-  return assert(find(player.gui.screen.shm_ol_overview, "shm_ol_card_" .. platform_index), "Platform card is missing")
+local function window(player)
+  return assert(find(player.gui.screen, "shm_ol_overview"), "Overview window is missing")
+end
+
+local function row(player)
+  return assert(find(window(player), "shm_ol_row_" .. platform_index), "Platform row is missing")
 end
 
 local function toggle(player)
-  return assert(find(card(player), "shm_ol_card_toggle"), "Card toggle is missing")
+  return assert(find(row(player), "shm_ol_row_toggle"), "Row toggle is missing")
 end
 
 local function header_center()
@@ -32,7 +38,7 @@ local function header_center()
 end
 
 local function list_scroll(player)
-  local parent = card(player).parent
+  local parent = row(player).parent
   while parent and parent.type ~= "scroll-pane" do parent = parent.parent end
   return assert(parent, "Platform list scroll-pane is missing")
 end
@@ -47,7 +53,7 @@ local function route_parts(player)
       walk(child)
     end
   end
-  walk(assert(find(card(player), "shm_ol_route")))
+  walk(assert(find(row(player), "shm_ol_route")))
   return parts
 end
 
@@ -115,24 +121,13 @@ function scenario.ring_checks(player)
   return route_checks(player)
 end
 
-function scenario.seed_legacy_ring(player)
-  local route = assert(find(card(player), "shm_ol_route"))
-  local planet = assert(route_parts(player).planets[1])
-  local image, sprite, tags = planet.parent, planet.sprite, planet.tags
-  image.clear()
-  local old_button = image.add{type = "sprite-button", name = "shm_ol_route_planet",
-    sprite = sprite, tags = tags, style = "shm_ol_route_planet_active"}
-  old_button.style.size = 32
-  local ring = old_button.add{type = "sprite", name = "shm_ol_route_planet_ring",
-    sprite = "shm-ol-route-planet-ring", ignored_by_interaction = true}
-  ring.style.size = 32
-  local state = route.tags
-  -- Version 3 is the real pre-fix child-ring layout. Keep the same model and
-  -- columns so a forgotten structure-version bump cannot pass this fixture.
-  local previous = assert(helpers.json_to_table(state.signature))
-  previous[1] = 3
-  state.signature = helpers.table_to_json(previous)
-  route.tags = state
+-- The reactive modal repairs externally damaged native elements on its
+-- regular refresh. Destroying the ring simulates old/broken GUI content;
+-- the fixture never calls production renderers or handlers.
+function scenario.destroy_ring(player)
+  local parts = route_parts(player)
+  local ring = assert(parts.rings[1], "Production planet ring is missing")
+  ring.destroy()
   return ring
 end
 
@@ -194,7 +189,7 @@ function scenario.reference_title(player)
 end
 
 function scenario.before(player)
-  local item = card(player)
+  local item = row(player)
   local button = assert(find(player.gui.top, "shm_ol_overview_button"))
   local scroll = list_scroll(player)
   local position = header_center()
@@ -211,14 +206,13 @@ function scenario.before(player)
     {name = "scroll activation does not add right padding", expected = 0, actual = scroll.style.extra_right_padding_when_activated or false},
     {name = "platform header x stays fixed on expand", expected = header_position.x, actual = position.x},
     {name = "platform header y stays fixed on expand", expected = header_position.y, actual = position.y},
-    {name = "expanded card before click", expected = true, actual = item.tags.expanded == true},
-    {name = "content before click", expected = true, actual = find(item, "shm_ol_content") ~= nil},
-    {name = "production GUI owner before click", expected = "shm-orbital-logistics", actual = item.get_mod()}
+    {name = "expanded row shows its detail area", expected = true, actual = find(item, "shm_ol_row_detail") ~= nil},
+    {name = "expanded row belongs to the production mod", expected = "shm-orbital-logistics", actual = item.get_mod()}
   }, player)
 end
 
 function scenario.checks(player, observed)
-  local item = card(player)
+  local item = row(player)
   local position = header_center()
   local names = {}
   local all_owned = true
@@ -232,10 +226,9 @@ function scenario.checks(player, observed)
     {name = "overview still visible", expected = true, actual = player.gui.screen.shm_ol_overview.visible},
     {name = "platform header x stays fixed on collapse", expected = header_position.x, actual = position.x},
     {name = "platform header y stays fixed on collapse", expected = header_position.y, actual = position.y},
-    {name = "card collapsed", expected = false, actual = item.tags.expanded == true},
-    {name = "card content removed", expected = false, actual = find(item, "shm_ol_content") ~= nil},
+    {name = "row collapsed", expected = false, actual = find(item, "shm_ol_row_detail") ~= nil},
     {name = "expand tooltip restored", expected = "shm-orbital-logistics.expand", actual = toggle(player).tooltip[1]},
-    {name = "native GUI targets", expected = "shm_ol_overview_button,shm_ol_card_toggle,shm_ol_card_toggle", actual = table.concat(names, ",")},
+    {name = "native GUI targets", expected = "shm_ol_overview_button,shm_ol_row_toggle,shm_ol_row_toggle", actual = table.concat(names, ",")},
     {name = "native GUI events belong to production mod", expected = true, actual = all_owned}
   }, player)
 end

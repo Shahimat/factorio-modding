@@ -57,4 +57,12 @@ describe('overview window geometry', function()
       assert(layout.route(560).cell == layout.ROUTE_PLANET + layout.GAP + layout.ROUTE_ARROW)
     end
   end)
+
+  it('window size clamps the screen share and passes an absent screen through', function()
+    assert(layout.window(nil, 1000) == nil)
+    assert(layout.window(1000, nil) == nil)
+    assert_eq(layout.window(1000, 1000), { width = 760, height = 820 })
+    assert_eq(layout.window(4000, 1000), { width = 1200, height = 820 })
+    assert_eq(layout.window(2000, 800), { width = 1200, height = 656 })
+  end)
 end)

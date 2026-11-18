@@ -2,6 +2,7 @@
   "name": "shm-orbital-logistics",
   "version": "0.1.0",
   "private": true,
+  "factorioLibraries": ["gui-engine"],
   "scripts": {
     "test": "node ../../tools/lua-test.ts .",
     "test:ui": "node ../../packages/ui-test-engine/src/cli.ts --scenario orbital",

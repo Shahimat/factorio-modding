@@ -54,4 +54,13 @@ function layout.route(card)
   return { width = width, cell = cell, columns = columns }
 end
 
+--- Размер окна обзора по экрану игрока в GUI-единицах; nil-экран даёт nil.
+function layout.window(screen_width, screen_height)
+  if not screen_width or not screen_height then
+    return nil
+  end
+  local width = math.floor(math.max(760, math.min(1200, screen_width * 0.6)))
+  return { width = width, height = math.floor(screen_height * 0.82) }
+end
+
 return layout

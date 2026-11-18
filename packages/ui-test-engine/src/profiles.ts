@@ -31,7 +31,7 @@ export const BUILTINS = ['elevated-rails', 'recycler', 'quality', 'space-age'] a
 
 const orbital: Profile = {
   name: 'orbital',
-  mods: [{ name: 'shm-orbital-logistics', source: 'mods/shm-orbital-logistics' }],
+  mods: [{ name: 'shm-orbital-logistics', source: 'mods/shm-orbital-logistics', libraries: ['gui-engine'] }],
   scenarioSource: 'mods/shm-orbital-logistics/tests/e2e/orbital.spec.lua',
   builtins: BUILTINS, simulationMods: ['space-age', 'shm-orbital-logistics', 'shm-ui-test-engine'],
   window: '1600x1000', viewport: { width: 1920, height: 1080 },

@@ -4,7 +4,7 @@ local shared = require("scenarios.orbital_spec")
 local open = {}
 for key, value in pairs(shared.actions[1]) do open[key] = value end
 local negative
-local old_ring
+local destroyed_ring
 local scenario = {
   name = "orbital-ring",
   capture = {before = 240, after = 420},
@@ -19,16 +19,16 @@ function scenario.setup(player, options)
   shared.setup(player, options)
 end
 
--- A pre-fix open GUI is repaired by the real mod's normal refresh,
--- without calling its handlers or renderer from the fixture.
+-- Externally damaged native content is repaired by the real mod's regular
+-- refresh, without calling its handlers or renderer from the fixture.
 scenario.actions[1].after = function(player)
-  old_ring = shared.seed_legacy_ring(player)
+  destroyed_ring = shared.destroy_ring(player)
 end
 
 function scenario.before(player)
   local checks = shared.ring_before(player, negative)
-  checks[#checks + 1] = {name = "legacy open GUI is rebuilt without a package version bump",
-    expected = true, actual = old_ring ~= nil and not old_ring.valid}
+  checks[#checks + 1] = {name = "externally destroyed ring is restored without a package version bump",
+    expected = true, actual = destroyed_ring ~= nil and not destroyed_ring.valid}
   return checks
 end
 

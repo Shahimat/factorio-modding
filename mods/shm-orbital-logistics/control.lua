@@ -1,36 +1,48 @@
 -- Точка входа: контроллер обходит платформы порциями — полный круг раз в
 -- секунду — и сразу обрабатывает платформу, сменившую состояние: прилёт,
--- отлёт, ожидание на орбите.
+-- отлёт, ожидание на орбите. Модалка GUI живёт на gui-engine, управление
+-- ею — через фасад src/gui/init.lua.
 
 local controller = require('runtime.controller')
-local overview = require('src.gui.overview')
+local gui_engine = require('gui-engine.init')
+local gui_api = require('src.gui.init')
+local open_button = require('src.gui.btn-modal-open.button')
+local model = require('src.gui.model')
 local lines_gui = require('src.gui.lines')
 local picker = require('src.gui.places_picker')
 
 script.on_init(function()
   storage.platforms = {}
-  storage.panel_block_collapsed = {}
+  storage.model = { forces = {} }
+  storage.gui_engine = gui_engine.create_state()
+  gui_api.new(storage.gui_engine, storage.model)
   for _, player in pairs(game.players) do
-    overview.ensure_button(player)
+    open_button.ensure(player)
+  end
+end)
+
+script.on_load(function()
+  -- Повторное присоединение к существующим записям движка: без записи.
+  if storage.gui_engine and storage.model then
+    gui_api.new(storage.gui_engine, storage.model)
   end
 end)
 
 script.on_configuration_changed(function()
   storage.platforms = storage.platforms or {}
-  storage.panel_block_collapsed = storage.panel_block_collapsed or {}
-  -- Панель у окна хаба больше нет; её свёрнутость и старая настройка
-  -- положения — из хранилища убрать.
-  storage.panel_collapsed = nil
+  storage.model = storage.model or { forces = {} }
+  storage.gui_engine = storage.gui_engine or gui_engine.create_state()
+  gui_api.new(storage.gui_engine, storage.model)
   controller.migrate()
   for _, player in pairs(game.players) do
-    overview.ensure_button(player)
+    open_button.ensure(player)
   end
 end)
 
 script.on_event(defines.events.on_player_created, function(event)
   local player = game.get_player(event.player_index)
   if player then
-    overview.ensure_button(player)
+    open_button.ensure(player)
   end
 end)
 
@@ -38,18 +50,22 @@ script.on_nth_tick(controller.SLICE_TICKS, controller.slice)
 
 script.on_event(defines.events.on_space_platform_changed_state, function(event)
   controller.on_platform_changed(event)
-  overview.on_platform_changed(event)
+  model.on_platform_changed(gui_api.store(), storage.model, event)
 end)
 
 script.on_event(defines.events.on_entity_logistic_slot_changed, controller.on_slot_changed)
 
--- Интерфейс: окно обзора платформ, окно линий снабжения.
-script.on_event(defines.events.on_gui_opened, overview.on_opened)
-
-script.on_event(defines.events.on_gui_closed, overview.on_closed)
-
+-- Интерфейс: кнопка открытия, модалка на движке, legacy-окно линий.
 script.on_event(defines.events.on_gui_click, function(event)
-  if overview.on_click(event) then
+  local element = event.element
+  if element and element.valid and element.name == open_button.NAME then
+    local player = game.get_player(event.player_index)
+    if player then
+      gui_api.toggle(player)
+    end
+    return
+  end
+  if gui_api.dispatch('on_gui_click', event) then
     return
   end
   if picker.on_click(event) then
@@ -59,14 +75,14 @@ script.on_event(defines.events.on_gui_click, function(event)
 end)
 
 script.on_event(defines.events.on_gui_selection_state_changed, function(event)
-  if overview.on_selection(event) then
+  if gui_api.dispatch('on_gui_selection_state_changed', event) then
     return
   end
   lines_gui.on_selection(event)
 end)
 
 script.on_event(defines.events.on_gui_elem_changed, function(event)
-  if overview.on_elem_changed(event) then
+  if gui_api.dispatch('on_gui_elem_changed', event) then
     return
   end
   if picker.on_elem_changed(event) then
@@ -96,8 +112,14 @@ if debug_build and settings.startup['shm-orbital-logistics-debug'].value then
   demo.register()
 end
 
+-- Раз в секунду: снапшоты модели для модалки, проход движка (в том числе
+-- ремонт внешне повреждённых native-элементов), кнопка открытия.
 script.on_nth_tick(60, function(event)
-  overview.refresh_all()
+  model.refresh_all(gui_api.store(), storage.model)
+  gui_api.refresh()
+  for _, player in pairs(game.connected_players) do
+    open_button.ensure(player)
+  end
   if demo then
     demo.on_tick(event)
   end

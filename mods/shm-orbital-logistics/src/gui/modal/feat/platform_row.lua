@@ -1,0 +1,82 @@
+-- Feature component: one platform row of the modal. The header keeps the
+-- expand toggle, the hub-opening controls, the status and the always
+-- visible route loop; expanding reveals the detail component. Row expansion
+-- is component state and survives save/load with the engine storage.
+
+local gui = require('gui-engine.init')
+local layout = require('logic.overview_layout')
+local icon_button = require('src.gui.modal.components.icon_button')
+local constants = require('src.gui.modal.shared.constants')
+
+gui.define('PlatformRow', {
+  state = { expanded = false },
+  props = {
+    platform = {},
+    width = 0,
+  },
+  actions = {
+    toggle = function(ctx)
+      ctx:set('expanded', not ctx:get('expanded'))
+    end,
+    open_hub = function(ctx)
+      -- A hub window opens only from remote view: a character on a planet
+      -- silently fails to open a foreign surface, so enter remote view first.
+      local player = game.get_player(ctx.player_index)
+      local platform = player and player.force.platforms[ctx.props.platform.index]
+      local hub = platform and platform.valid and platform.hub
+      if player and hub and hub.valid then
+        if player.controller_type == defines.controllers.character then
+          player.set_controller({ type = defines.controllers.remote, surface = hub.surface, position = hub.position })
+        end
+        player.opened = hub
+      end
+    end,
+  },
+  render = function(ctx)
+    local platform = ctx.props.platform
+    local expanded = ctx:get('expanded')
+    local toggle_sprite = expanded and 'utility/collapse' or 'utility/expand'
+    local toggle_key = expanded and 'collapse' or 'expand'
+    local status_caption = platform.status == 'orbit'
+      and { constants.L .. 'status-orbit', platform.location_label }
+      or { constants.L .. 'status-flight' }
+    local header = {
+      type = 'flow', name = 'shm_ol_row_header', direction = 'horizontal',
+      style_mods = { horizontal_spacing = layout.GAP, vertical_align = 'center' },
+      children = {
+        {
+          type = 'sprite-button', name = 'shm_ol_row_toggle', sprite = toggle_sprite,
+          tooltip = { constants.L .. toggle_key }, on_click = 'toggle',
+          style_mods = { size = layout.TOGGLE },
+        },
+        icon_button.build('shm_ol_row_icon', 'item/space-platform-hub', layout.CARD_ICON, {
+          tooltip = { constants.L .. 'card-open', platform.name },
+          on_click = 'open_hub',
+        }),
+        {
+          type = 'button', name = 'shm_ol_row_name', caption = platform.name,
+          tooltip = { constants.L .. 'card-open', platform.name }, on_click = 'open_hub',
+          style_mods = { width = layout.NAME, horizontal_align = 'left' },
+        },
+        { component = 'RouteBar', key = 'route', props = { route = platform.route, width = ctx.props.width } },
+        {
+          type = 'label', name = 'shm_ol_row_status', caption = status_caption,
+          style_mods = { single_line = false },
+        },
+      },
+    }
+    local children = { header }
+    if expanded then
+      children[2] = {
+        component = 'PlatformDetail', key = 'detail',
+        props = { platform = platform, width = ctx.props.width },
+      }
+    end
+    return {
+      type = 'frame', name = 'shm_ol_row_' .. platform.index,
+      style = 'inside_shallow_frame_with_padding', direction = 'vertical',
+      style_mods = { width = ctx.props.width, padding = layout.CARD_PADDING },
+      children = children,
+    }
+  end,
+})
