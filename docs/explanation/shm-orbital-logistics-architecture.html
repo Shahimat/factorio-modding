@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Архитектура shm-orbital-logistics: входы, logic и runtime, состояние, фазы контроллера и пути GUI-действий.">
+  <title>Orbital Logistics: от настроек группы до движения груза</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.1.1/css/pico.min.css">
+  <link rel="stylesheet" media="(prefers-color-scheme: light)" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/styles/github.min.css">
+  <link rel="stylesheet" media="(prefers-color-scheme: dark)" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/styles/github-dark.min.css">
+  <link rel="stylesheet" href="explanation.css">
+</head>
+<body>
+  <div class="container" data-doc-layout>
+    <aside data-doc-toc>
+      <p id="document-toc-title"><strong>На этой странице</strong></p>
+      <nav aria-labelledby="document-toc-title">
+        <ol>
+          <li><a href="#responsibilities">Мод управляет политикой поверх ванильной механики</a></li>
+          <li><a href="#entry-files">Какие файлы действительно запускает Factorio</a></li>
+          <li><a href="#module-map">control → runtime → logic</a></li>
+          <li><a href="#lifecycle-state">Кто владеет состоянием</a></li>
+          <li><a href="#controller">Контроллер просыпается несколькими путями</a></li>
+          <li><a href="#gui">GUI — отдельный адаптер над состоянием</a></li>
+          <li><a href="#click-flow">Два клика с разным архитектурным эффектом</a></li>
+          <li><a href="#change-map">Где искать будущую доработку</a></li>
+          <li><a href="#verification">Что подтверждено, а что не следует из этого текста</a></li>
+          <li><a href="#sources">Источники и путь к исходникам</a></li>
+        </ol>
+      </nav>
+    </aside>
+    <main class="container">
+      <header>
+        <h1>Orbital Logistics: от настроек группы до движения груза</h1>
+        <p><strong>Архитектура конкретного мода · Factorio 2.1</strong></p>
+        <p><code>shm-orbital-logistics</code> не создаёт собственную симуляцию космической логистики. Он читает существующие платформы и запросы, вычисляет политику, управляет ванильными секциями и в направленном пути назначает настоящие капсулы.</p>
+        <p>Срез рабочей копии на 15.11.2026: ревизия <code>74ec485</code>, пакет <code>0.1.1</code>, API Factorio 2.1.24. Это статический разбор кода, не новый игровой прогон. Общие правила движка — в <a href="factorio-mod-architecture.html">отдельном объяснении Factorio</a>.</p>
+        <p><a href="mods.html">← Каталог модов</a></p>
+      </header>
+      <section id="responsibilities">
+        <h2>1. Мод управляет политикой поверх ванильной механики</h2>
+        <p>Игровая основа — платформы, их хабы, логистические группы и секции, предметные стеки, ракеты и cargo pods. Собственные назначения мода закодированы меткой в имени ванильной группы: например, <code>[reserve]</code>, <code>[cargo→aquilo]</code> или <code>[depot:nauvis;up;proxy]</code>.</p>
+        <p>Группа может объединять секции нескольких хабов. Поэтому изменение её метки — не независимая настройка одной строки окна. Связь с общей группой определяет область действия изменения.</p>
+        <figure>
+          <ol>
+            <li><strong>Прочитать</strong> <span>Платформа, орбита, секции, фильтры, содержимое и входящие поставки.</span></li>
+            <li><strong>Решить</strong> <span>Что защищать, разрешать, запрашивать и кому можно назначить груз.</span></li>
+            <li><strong>Применить</strong> <span>Управляющие секции и native-отправления; затем движок продолжает перевозку.</span></li>
+          </ol>
+          <figcaption>Снимок, вычисленное решение и фактическая доставка — разные уровни.</figcaption>
+        </figure>
+        <ul>
+          <li><strong>Legacy-путь</strong> влияет на ванильную логистику служебными фильтрами и локальным выключением удерживаемых секций груза.</li>
+          <li><strong>Направленные склады</strong> используют гибрид: private mirrors и выключения исходных секций плюс собственный выбор части доставок через настоящие pods. Вход up с планеты и его native-пополнение не заменены целиком Lua-диспетчером.</li>
+          <li><strong>Движок</strong> остаётся владельцем инвентарей, native-заявок, ракет, полёта и прибытия капсул. Назначить отправление — не значит мгновенно доставить предмет.</li>
+        </ul>
+        <p>По коду: <code>logic/tags.lua</code>, <code>runtime/controller.lua</code>, <code>runtime/depot.lua</code>. Ниже все пути файлов указаны относительно <code>mods/shm-orbital-logistics/</code>.</p>
+      </section>
+      <section id="entry-files">
+        <h2>2. Какие файлы действительно запускает Factorio</h2>
+        <pre>mods/shm-orbital-logistics/
+  info.json                 пакет и требования к игре
+  settings.lua              enabled и dev-only startup debug
+  data.lua                  советы, спрайты и GUI-стили
+  data-final-fixes.lua       поздняя проверка наличия значка маршрута
+  control.lua               lifecycle, события, команда и remote
+  logic/                    решения над обычными данными
+  runtime/                  работа с игровыми объектами и GUI
+  locale/                   переводы
+  tests/                    разработческие проверки и демо</pre>
+        <p><code>info.json</code> требует <code>base &gt;= 2.1.0</code> и включает <code>space_travel_required</code>; жёсткой зависимости от мода <code>space-age</code> нет. Сценарии проекта при этом используют Space Age для нужных планет и платформ.</p>
+        <p><code>settings.lua</code> объявляет runtime-global настройку включения мода. Startup debug появляется только при наличии <code>tests/debug.lua</code>, проверяемом через <code>pcall(require, ...)</code>. Упаковка исключает <code>tests/</code>, поэтому release-пакет не зависит от отладочных файлов.</p>
+        <p><code>data.lua</code> не объявляет новые логистические здания: здесь советы, спрайты и оформление GUI. <code>data-final-fixes.lua</code> проверяет наличие маршрута <code>nauvis-vulcanus</code>, прежде чем добавить его значок к совету. <code>data-updates.lua</code> и двух дополнительных settings-входов в этом моде нет.</p>
+        <p><strong>Не перепутать поколения интерфейса.</strong> В текущем дереве нет прежнего <code>runtime/panel.lua</code> и настройки положения относительной панели. Настоящий интерфейс — <code>runtime/overview_gui.lua</code>. Историческое описание панели и кнопки «Применить» в проектных материалах не является картой нынешнего GUI.</p>
+      </section>
+      <section id="module-map">
+        <h2>3. control → runtime → logic</h2>
+        <p>Начало настоящего <code>control.lua</code>:</p>
+        <pre><code class="language-lua" data-example="real-requires">local controller = require('runtime.controller')
+local overview = require('runtime.overview_gui')
+local lines_gui = require('runtime.lines_gui')
+local picker = require('runtime.places_picker')</code></pre>
+        <p>Это не четыре параллельных приложения. Файлы загружаются, возвращают таблицы функций, затем <code>control.lua</code> связывает их с событиями движка. Синтаксис такого модуля разобран в <a href="lua-for-factorio.html#functions">объяснении Lua</a>.</p>
+        <div class="overflow-auto">
+          <table id="module-responsibilities">
+            <caption>Владельцы кода и границы ответственности</caption>
+            <thead>
+              <tr><th scope="col">Владелец</th><th scope="col">Ответственность</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row"><code>control.lua</code></th><td>Зарегистрировать lifecycle, игровые и GUI-события, периодические проходы, команду и remote-интерфейс.</td></tr>
+              <tr><th scope="row"><code>logic/tags.lua</code></th><td>Разобрать и сформировать метку в имени группы.</td></tr>
+              <tr><th scope="row"><code>logic/resolver.lua</code>, <code>logic/own_section.lua</code></th><td>Вычислить legacy-решение и его представление фильтрами по обычным данным. Не переключать игровые секции непосредственно.</td></tr>
+              <tr><th scope="row"><code>logic/depot.lua</code></th><td>Вычислить политику направления, качества, конфликтов и защиты доноров.</td></tr>
+              <tr><th scope="row"><code>runtime/controller.lua</code></th><td>Получить снимки API, вести учёт и кеши, организовать фазы и применить legacy-решения.</td></tr>
+              <tr><th scope="row"><code>runtime/depot.lua</code></th><td>Владеть захваченными секциями направленных складов, private mirrors, отправлениями и очисткой.</td></tr>
+              <tr><th scope="row"><code>runtime/groups.lua</code>, <code>runtime/lines.lua</code></th><td>Менять native-группы секций и синхронизировать участников линий снабжения.</td></tr>
+              <tr><th scope="row"><code>runtime/overview_gui.lua</code></th><td>Построить обзор, распознать действия пользователя и показать актуальный снимок состояния.</td></tr>
+              <tr><th scope="row"><code>runtime/lines_gui.lua</code>, <code>runtime/places_picker.lua</code></th><td>Редактирование линий и переиспользуемый выбор мест.</td></tr>
+              <tr><th scope="row"><code>logic/overview_layout.lua</code>, <code>logic/overview_route.lua</code></th><td>Геометрия обзора и модель отображаемого маршрута, отдельно от создания GUI-элементов.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Чистая функция <code>resolver.resolve</code> возвращает решение о защите, транзите и отпускании груза. Само возвращение таблицы ничего не делает с хабом. Runtime-слой должен превратить решение в допустимые записи через Factorio API.</p>
+      </section>
+      <section id="lifecycle-state">
+        <h2>4. Кто владеет состоянием</h2>
+        <p><code>on_init</code> создаёт базовые <code>storage.platforms</code> и <code>storage.panel_block_collapsed</code>, обеспечивает кнопку обзора уже существующим игрокам. <code>on_player_created</code> делает это для нового игрока.</p>
+        <p><code>on_configuration_changed</code> дополняет отсутствующие таблицы, убирает историческое <code>storage.panel_collapsed</code>, вызывает <code>controller.migrate()</code> и обеспечивает кнопки. Здесь <code>migrate</code> — явно вызванная функция контроллера, не автоматически запускаемый файл.</p>
+        <p><strong><code>script.on_load</code> в текущем моде не зарегистрирован.</strong> Его не следует придумывать в карте вызовов. Общие условия, когда такой callback допустим и нужен, описаны в <a href="factorio-mod-architecture.html#lifecycle">жизненном цикле Factorio</a>.</p>
+        <div class="overflow-auto">
+          <table id="state-owners">
+            <caption>Состояние мода, интерфейса и игровых секций</caption>
+            <thead>
+              <tr><th scope="col">Где</th><th scope="col">Что хранится и зачем</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row"><code>storage.platforms</code></th><td>Учёт служебной секции и записанных фильтров, своих выключений и удерживаемых групп груза.</td></tr>
+              <tr><th scope="row"><code>storage.orbit</code>, <code>storage.cache</code></th><td>Известное состояние платформ для соседей и кеш фильтров. Общие группы изолированы по силе, не только по имени.</td></tr>
+              <tr><th scope="row"><code>storage.depot_hubs</code> и сопутствующие depot-поля</th><td>Владение захваченными секциями, mirrors, конфликты и курсоры направленного обслуживания.</td></tr>
+              <tr><th scope="row"><code>storage.lines[force.index]</code></th><td>Линии снабжения своей силы, их ID и участники.</td></tr>
+              <tr><th scope="row"><code>storage.gui[player.index]</code>, <code>storage.panel_block_collapsed</code></th><td>Выбор линии и долговременное состояние отдельных GUI-блоков по игроку.</td></tr>
+              <tr><th scope="row">GUI <code>tags</code></th><td>Раскрытие карточки, сигнатуры содержимого, история показанного маршрута и выбор мест.</td></tr>
+              <tr><th scope="row">Настоящее <code>section.group</code></th><td>Имя общей группы с меткой назначения. Это часть состояния игровых секций, не только модель окна.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Это карта владельцев, не полная схема сериализации. Канон конкретных структур — соответствующий runtime-модуль. Из неё следует важное различие: закрытие окна удаляет представление, но не должно отменять назначение секции.</p>
+        <p>В служебном управлении хранится и <em>владение изменением</em>: что выключил мод, а что уже было выключено игроком. При очистке недостаточно безусловно включить все секции — нужно восстановить только свои изменения.</p>
+      </section>
+      <section id="controller">
+        <h2>5. Контроллер просыпается несколькими путями</h2>
+        <ul>
+          <li><code>on_nth_tick(controller.SLICE_TICKS)</code> вызывает <code>controller.slice</code>. В этом срезе <code>SLICE_TICKS = 10</code>, <code>SLICES = 6</code>: полный круг порций — 60 тиков.</li>
+          <li><code>on_space_platform_changed_state</code> сначала передаётся в <code>controller.on_platform_changed</code>, затем в <code>overview.on_platform_changed</code>. Важное изменение не ждёт своей обычной порции.</li>
+          <li><code>on_entity_logistic_slot_changed</code> инвалидирует кеш соответствующей секции или группы.</li>
+          <li>Применение GUI-настройки, включение мода и remote-функция <code>pass</code> могут запросить полный проход немедленно.</li>
+          <li>Выключение enabled вызывает <code>controller.release_all()</code>, а не просто прекращает будущие обходы с оставленными служебными изменениями.</li>
+        </ul>
+        <p>Настоящий полный проход:</p>
+        <pre><code class="language-lua" data-example="real-controller-pass">function controller.pass()
+  local list = sweep()
+  local prepared = enabled() and depot.prepare(list, depot_snapshot)
+  process(list)
+  if prepared then depot.dispatch(prepared) end
+  prune_groups()
+end</code></pre>
+        <ol>
+          <li><code>sweep</code> убирает устаревший учёт и даёт список живых платформ.</li>
+          <li><code>depot.prepare</code> до legacy-решения готовит направленное управление: снимки, политику, private mirrors и локальные выключения.</li>
+          <li><code>process</code> применяет legacy-решения через <code>write_release</code> и <code>write_own</code>; направленные склады не решаются как обычные legacy-склады.</li>
+          <li><code>depot.dispatch</code> после подготовки и legacy-фазы выбирает допустимые направленные доставки.</li>
+          <li><code>prune_groups</code> чистит устаревший учёт групп.</li>
+        </ol>
+        <p>Этот порядок существенен: подготовка должна уже отразить управляемые секции, а отправка использует подготовленную картину после legacy-фазы. При выключенном моде <code>enabled() and ...</code> не вызывает prepare.</p>
+        <p>Внешний скрипт может запросить этот путь через <code>remote.call('shm-orbital-logistics', 'pass')</code>. Это опубликованная модом функция, а не способ получить его приватный <code>storage</code>.</p>
+        <p>По коду: <code>control.lua</code>; <code>runtime/controller.lua → SLICES, SLICE_TICKS, pass, slice</code>; <code>runtime/depot.lua → prepare, dispatch</code>. Интервалы в секундах имеют обычную оговорку о скорости симуляции: <a href="factorio-mod-architecture.html#ticks">общие правила тиков</a>.</p>
+      </section>
+      <section id="gui">
+        <h2>6. GUI — отдельный адаптер над состоянием</h2>
+        <p><code>overview.ensure_button</code> создаёт кнопку в общей рамке <code>mod-gui</code>. Клик открывает обзор в <code>player.gui.screen</code>. В нём карточки платформ, внутри раскрытой карточки — группы, текущее состояние отдачи и линии.</p>
+        <p>Диспетчер настоящего <code>on_gui_click</code> зарегистрирован один раз:</p>
+        <pre><code class="language-lua" data-example="real-dispatch">script.on_event(defines.events.on_gui_click, function(event)
+  if overview.on_click(event) then
+    return
+  end
+  if picker.on_click(event) then
+    return
+  end
+  lines_gui.on_click(event)
+end)</code></pre>
+        <p><code>true</code> здесь означает «модуль распознал событие» по договорённости наших функций. Это не отмена события для других модов. Такой диспетчер нужен потому, что повторная регистрация одного события у мода заменяет предыдущую: <a href="factorio-mod-architecture.html#events">правила доставки событий</a>.</p>
+        <p>Дополнительно подключены <code>on_gui_opened</code>, <code>on_gui_closed</code>, <code>on_gui_selection_state_changed</code> и <code>on_gui_elem_changed</code>. Настройка из drop-down и выбор space-location не сводятся к обычному клику по кнопке.</p>
+        <p>Периодический <code>overview.refresh_all()</code> идёт каждые 60 тиков. Сигнатуры позволяют отличать изменение данных от необходимости перестроить содержимое. Геометрию и маршрут считают отдельные logic-модули; renderer создаёт и обновляет нативные элементы, а не HTML.</p>
+      </section>
+      <section id="click-flow">
+        <h2>7. Два клика с разным архитектурным эффектом</h2>
+        <div id="presentation-click" data-subsection>
+          <h3>Раскрытие карточки меняет представление</h3>
+          <p><code>on_gui_click → control.lua → overview.on_click → shm_ol_card_toggle</code>. Обработчик проверяет элемент и платформу, меняет <code>card.tags.expanded</code>, создаёт или уничтожает <code>shm_ol_content</code>, обновляет иконку и tooltip.</p>
+          <p><strong>Сам этот путь не вызывает <code>controller.pass()</code>.</strong> Он читает состояние для показа, но не меняет назначение группы. Значок или имя платформы — другие кнопки: они открывают ванильное окно хаба через <code>open_platform_gui</code>.</p>
+        </div>
+        <div id="depot-setting-click" data-subsection>
+          <h3>Direction/proxy меняет настройку игровых секций</h3>
+          <ol>
+            <li><strong>Событие распознаётся.</strong> <code>overview.on_click</code> извлекает действие и индексы из имени <code>shm_ol_depot_...</code>, находит платформу и вызывает <code>apply_depot_setting</code>.</li>
+            <li><strong>Проверяется область правки.</strong> Нужна ручная секция со складской меткой. Группу линии этим путём редактировать нельзя. Меняется обычная таблица разобранной метки: direction либо proxy.</li>
+            <li><strong>Метка записывается в игру.</strong> <code>apply_tag → groups.name_for → groups.rename</code>. Все подходящие manual-участники общей группы получают новое <code>member.group</code>. Коллизия с занятым именем отклоняется; при отказе пересчёт увидит прежнюю настройку.</li>
+            <li><strong>Контроллер вызывается сразу.</strong> <code>controller.pass()</code> проходит подготовку directed-складов, legacy-решение и направленную отправку — без ожидания очередной порции.</li>
+            <li><strong>Политика превращается в API-операции.</strong> Подготовка управляет своими mirrors и выключениями исходных секций. При допустимой доставке локальная функция <code>send</code> из <code>runtime/depot.lua</code> переносит физические стеки через <code>transfer_stack</code> в настоящий pod и назначает native destination. Нет товара или есть конфликт — нет обещания отправления.</li>
+            <li><strong>Обзор догоняет изменение.</strong> Здесь используется <code>defer_rebuild = true</code>: кнопку не уничтожают посреди её события, чтобы наблюдатели ещё могли читать цель клика. Следующий <code>refresh_all</code> замечает новую сигнатуру и перестраивает содержимое карточки.</li>
+          </ol>
+          <p>Поле direction и proxy относятся ко всему блоку группы, а не к одному предмету. Из legacy-склада первый direction-клик выбирает down с proxy, первый proxy-клик — up без proxy. Это политика конкретного GUI, не встроенное поведение кнопок Factorio.</p>
+        </div>
+        <div id="purpose-selection" data-subsection>
+          <h3>Назначение в drop-down — соседний путь</h3>
+          <p><code>on_gui_selection_state_changed → overview.on_selection → apply_purpose → apply_tag</code>. Выбор применяется сразу, без старой обязательной кнопки «Применить», и не просит отложенную перестройку. Выбор мест приходит своим событием; «Груз» без мест — отдельный no-op.</p>
+        </div>
+        <p><strong>Почему здесь нельзя остановиться на новой подписи.</strong> Чтобы изменить логистику, данные должны пройти от GUI через метку и native-группу к контроллеру. И наоборот: обновить логистику недостаточно для честного окна — обзор обязан перечитать состояние и показать результат, включая конфликты.</p>
+        <p>По коду: <code>runtime/overview_gui.lua → on_click, apply_depot_setting, apply_purpose, apply_tag, refresh_all</code>; <code>runtime/groups.lua → rename</code>; <code>runtime/depot.lua → prepare, dispatch, send</code>. <code>send</code> — локальная функция внутри файла, не экспортированный метод таблицы depot.</p>
+      </section>
+      <section id="change-map">
+        <h2>8. Где искать будущую доработку</h2>
+        <div class="overflow-auto">
+          <table id="mod-change-map">
+            <caption>Связь доработки с владельцами кода</caption>
+            <thead>
+              <tr><th scope="col">Нужно изменить</th><th scope="col">Начать изучение с</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Синтаксис или смысл метки</th><td><code>logic/tags.lua</code>, затем всех потребителей результата разбора.</td></tr>
+              <tr><th scope="row">Защиту, транзит или отпускание legacy-груза</th><td><code>logic/resolver.lua</code> и применение в <code>runtime/controller.lua</code>.</td></tr>
+              <tr><th scope="row">Правила направленного склада</th><td><code>logic/depot.lua</code>, затем <code>runtime/depot.lua</code>: владение, подготовка, отправка, очистка.</td></tr>
+              <tr><th scope="row">Настройки общей группы или линии</th><td><code>runtime/groups.lua</code>, <code>logic/lines.lua</code>, <code>runtime/lines.lua</code> и соответствующий GUI-путь.</td></tr>
+              <tr><th scope="row">Кнопку, карточку или маршрут</th><td><code>runtime/overview_gui.lua</code>, <code>logic/overview_layout.lua</code>, <code>logic/overview_route.lua</code>; при необходимости стили в <code>data.lua</code> и локаль.</td></tr>
+              <tr><th scope="row">Сохраняемые поля или миграцию</th><td>Владельца состояния, lifecycle-регистрации в <code>control.lua</code> и его путь <code>migrate</code>.</td></tr>
+              <tr><th scope="row">Стоимость и скорость реакции</th><td>Порции, снимки, кеши и их инвалидирование; отдельно сохранить немедленные реакции на события.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details>
+          <summary>Почему новая кнопка может случайно отключить старые?</summary>
+          <p>Если добавить второй script.on_event для on_gui_click, он заменит общий handler. Новое действие нужно встроить в существующую маршрутизацию или осознанно изменить её.</p>
+        </details>
+        <details>
+          <summary>Почему смена метки затронула несколько хабов?</summary>
+          <p>Настройка находится в имени общей группы. groups.rename переводит её manual-участников на новое имя, а не создаёт независимую настройку одной GUI-строки.</p>
+        </details>
+        <details>
+          <summary>Почему корректная таблица решения ещё не доказывает доставку?</summary>
+          <p>После решения остаются применение native-секций, допустимость отправления, наличие места и предметов, назначение pod и работа движка до прибытия. Эти границы проверяются отдельно.</p>
+        </details>
+      </section>
+      <section id="verification">
+        <h2>9. Что подтверждено, а что не следует из этого текста</h2>
+        <p><strong>Сверено по коду:</strong> входы, подключения модулей, порядок обработчиков, владельцы состояния и описанные пути GUI/контроллера. Это позволяет ориентироваться в исходниках, но не является новым доказательством поведения игры.</p>
+        <p><strong>Существующие игровые свидетельства:</strong> <code>docs/behavior/orbital-card-collapses-by-native-input.yml</code> фиксирует native-проверку раскрытия и сворачивания текущей карточки; <code>orbital-depot-direction-controls.yml</code> — направление/proxy и направленные production-перевозки. Проверки относятся к Factorio 2.1.24; их владелец — собственный ui-test-engine. Эти результаты в данной задаче заново не воспроизводились.</p>
+        <p>Они не означают приёмку всего GUI, всех вариантов save/load, копирования секций, уничтожения pods и произвольных изменений настроек в полёте. Актуальные границы находятся в behaviors и <code>docs/entities/orbital-logistics.yml</code>, а не выводятся из наличия красивой схемы.</p>
+      </section>
+      <section id="sources">
+        <h2>10. Источники и путь к исходникам</h2>
+        <ul>
+          <li><a href="https://github.com/Shahimat/factorio-modding/tree/main/mods/shm-orbital-logistics">Публичный каталог shm-orbital-logistics</a>, <a href="https://github.com/Shahimat/factorio-modding/blob/main/mods/shm-orbital-logistics/control.lua">control.lua</a> и <a href="https://github.com/Shahimat/factorio-modding/blob/main/mods/shm-orbital-logistics/runtime/overview_gui.lua">overview_gui.lua</a>.</li>
+          <li><a href="https://github.com/Shahimat/factorio-modding/blob/main/mods/shm-orbital-logistics/logic/tags.lua">logic/tags.lua</a> и <a href="https://github.com/Shahimat/factorio-modding/blob/main/mods/shm-orbital-logistics/runtime/groups.lua">runtime/groups.lua</a> — язык меток и запись группы.</li>
+          <li><code>docs/entities/orbital-logistics.yml</code>, <code>docs/entities/mod-package.yml</code> и названные behaviors — канон устройства пакета и проверок проекта. Существенные значения и структуры определяются владельцами в коде, а не этой учебной картой.</li>
+          <li><a href="https://lua-api.factorio.com/2.1.24/auxiliary/data-lifecycle.html">Официальный lifecycle Factorio 2.1.24</a> и <a href="https://lua-api.factorio.com/2.1.24/classes/LuaGuiElement.html">LuaGuiElement</a> — правила движка, на которые опираются эти проектные решения.</li>
+        </ul>
+        <p>Публичная ветка main может отставать от локальной ревизии: совпадение всех новых модулей и функций с upstream не утверждается. Сервер объяснений не раздаёт корень репозитория; для точного среза используйте указанные локальные пути. Дословные фрагменты на странице сверены с рабочей копией.</p>
+        <p><a href="mods.html" rel="prev">← К плиткам модов</a></p>
+        <p><a href="index.html">К общему оглавлению →</a></p>
+      </section>
+    </main>
+  </div>
+  <script type="module" data-explanation-components>
+    const initializers = [];
+    const themeHandlers = [];
+    const systemColorScheme = window.matchMedia("(prefers-color-scheme: dark)");
+    let pendingThemeUpdate = Promise.resolve();
+    let followsSystemTheme = false;
+
+    function synchronizeTheme() {
+      pendingThemeUpdate = pendingThemeUpdate.then(async () => {
+        const dark = systemColorScheme.matches;
+        for (const handler of themeHandlers) {
+          try {
+            await handler(dark);
+          } catch (error) {
+            console.error("Не удалось обновить тему визуализации", error);
+          }
+        }
+      });
+      return pendingThemeUpdate;
+    }
+
+    function followSystemTheme(handler) {
+      themeHandlers.push(handler);
+      if (!followsSystemTheme) {
+        systemColorScheme.addEventListener("change", synchronizeTheme);
+        followsSystemTheme = true;
+      }
+      return synchronizeTheme();
+    }
+
+    initializers.push(async () => {
+      const blocks = Array.from(document.querySelectorAll("pre > code[class*='language-']"));
+      if (!blocks.length) return;
+
+      const { default: hljs } = await import("https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/es/core.min.js");
+      if (blocks.some((block) => block.classList.contains("language-lua"))) {
+        const { default: lua } = await import("https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/es/languages/lua.min.js");
+        hljs.registerLanguage("lua", lua);
+      }
+      for (const block of blocks) {
+        try {
+          const language = Array.from(block.classList).find((name) => name.startsWith("language-")).slice(9);
+          if (!hljs.getLanguage(language)) {
+            throw new Error(`Не подключена грамматика ${language}`);
+          }
+          hljs.highlightElement(block);
+        } catch (error) {
+          console.error("Не удалось подсветить блок кода", error);
+        }
+      }
+    });
+
+    const results = await Promise.allSettled(initializers.map((initialize) => initialize()));
+    for (const result of results) {
+      if (result.status === "rejected") {
+        console.error("Не удалось подключить компонент", result.reason);
+      }
+    }
+  </script>
+</body>
+</html>

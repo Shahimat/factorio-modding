@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Краткий минимум Lua для чтения модов Factorio: local, nil, таблицы, функции, require, LuaObjects и типичные ошибки.">
+  <title>Lua для чтения и доработки мода</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.1.1/css/pico.min.css">
+  <link rel="stylesheet" media="(prefers-color-scheme: light)" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/styles/github.min.css">
+  <link rel="stylesheet" media="(prefers-color-scheme: dark)" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/styles/github-dark.min.css">
+  <link rel="stylesheet" href="explanation.css">
+</head>
+<body>
+  <div class="container" data-doc-layout>
+    <aside data-doc-toc>
+      <p id="document-toc-title"><strong>На этой странице</strong></p>
+      <nav aria-labelledby="document-toc-title">
+        <ol>
+          <li><a href="#dialect">Lua встроен в Factorio</a></li>
+          <li><a href="#values">local, nil и условия</a></li>
+          <li><a href="#tables">table — запись, список, словарь и множество</a></li>
+          <li><a href="#functions">Функции — значения, модуль — обычно таблица функций</a></li>
+          <li><a href="#dot-colon">Точка и двоеточие — не взаимозаменяемы</a></li>
+          <li><a href="#api-objects">Похожие записи могут работать по-разному</a></li>
+          <li><a href="#factorio-values">Три специфичных для Factorio привычки</a></li>
+          <li><a href="#pitfalls">Короткая памятка при чтении Orbital Logistics</a></li>
+          <li><a href="#sources">Источники</a></li>
+        </ol>
+      </nav>
+    </aside>
+    <main class="container">
+      <header>
+        <h1>Lua для чтения и доработки мода</h1>
+        <p><a href="index.html">← Оглавление</a></p>
+        <p><strong>02 / Язык · Factorio 2.1</strong></p>
+        <p>Таблицы, функции и несколько непривычных правил — этого достаточно, чтобы начать разбирать Orbital Logistics. Метатаблицы, собственную объектную систему и C API пока можно оставить за скобками.</p>
+        <p>Язык: модифицированный Lua 5.2.1 в Factorio. API: 2.1.24. Привязки к коду — рабочая копия проекта на 15.11.2026, ревизия <code>74ec485</code>. Примеры ниже учебные, если явно не указано обратное.</p>
+      </header>
+      <section id="dialect">
+        <h2>1. Lua встроен в Factorio</h2>
+        <p>Lua — язык скриптов, а Factorio — программа, которая его исполняет и предоставляет игровые объекты. <code>game</code>, <code>script</code>, <code>storage</code>, <code>defines</code> и <code>data</code> не являются частью языка Lua. Их доступность зависит от стадии игры: <a href="factorio-mod-architecture.html#entry-points">разбор стадий</a>.</p>
+        <p>Ориентир синтаксиса — Lua 5.2, но окружение изменено. Нет обычных <code>io</code>, <code>os</code>, <code>coroutine</code>, <code>dofile</code> и <code>loadfile</code>; <code>require</code> ограничен файлами модов и допустимыми моментами загрузки. Это не Node.js-процесс с произвольным доступом к системе.</p>
+        <p>Не переносите из уроков Lua 5.3–5.5 операторы <code>//</code>, <code>&amp;</code>, <code>|</code> и атрибуты <code>&lt;const&gt;</code>. Отдельные функции библиотек в Factorio могут быть перенесены из более новых Lua; это не делает весь язык новой версией. Кроме того, у проекта есть собственная проверка диалекта.</p>
+        <p>Первичный источник различий окружения: <a href="https://lua-api.factorio.com/2.1.24/auxiliary/libraries.html">Factorio 2.1.24: Libraries and functions</a>.</p>
+      </section>
+      <section id="values">
+        <h2>2. local, nil и условия</h2>
+        <pre><code class="language-lua" data-example="values">local count = 0
+local enabled = false
+local destination = nil
+local title = 'Склад'
+
+if count > 0 and enabled then
+  title = title .. ': готов'
+elseif destination == nil then
+  title = 'Назначение не задано'
+end</code></pre>
+        <p><code>local</code> объявляет переменную в текущей области видимости. Без него присваивание свободному имени обращается к глобальному окружению. Тип имеет значение, не переменная: одна переменная технически может получить сначала число, затем строку. Для читаемости такую смену смысла лучше не использовать.</p>
+        <p><code>nil</code> означает отсутствие значения. <strong>Ложны только <code>nil</code> и <code>false</code>.</strong> Число <code>0</code>, строка <code>""</code> и пустая таблица <code>{}</code> истинны. Если проверяем количество, пишем <code>count > 0</code>, а не <code>if count then</code>.</p>
+        <div class="overflow-auto">
+          <table id="lua-operators">
+            <caption>Операторы и границы блоков Lua</caption>
+            <thead>
+              <tr><th scope="col">Запись</th><th scope="col">Смысл</th><th scope="col">Запись</th><th scope="col">Смысл</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row"><code>=</code></th><td>Присваивание</td><td><code>==</code>, <code>~=</code></td><td>Равно, не равно</td></tr>
+              <tr><th scope="row"><code>and</code>, <code>or</code>, <code>not</code></th><td>Логические операции</td><td><code>..</code></td><td>Соединить строки</td></tr>
+              <tr><th scope="row"><code>%</code></th><td>Остаток от деления</td><td><code>math.floor(a / b)</code></td><td>Округление частного вниз</td></tr>
+              <tr><th scope="row"><code>then</code>, <code>end</code></th><td>Границы блока if</td><td><code>-- текст</code></td><td>Комментарий в Lua</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div id="and-or-values" data-subsection>
+          <h3>and/or возвращают значения, а не обязательно boolean</h3>
+          <p>Они вычисляются с коротким замыканием: <code>a and b</code> не вычисляет <code>b</code>, если <code>a</code> ложно; <code>a or b</code> берёт <code>b</code>, если <code>a</code> ложно. Поэтому <code>value or default</code> заменяет и <code>nil</code>, и <code>false</code>.</p>
+          <pre><code class="language-lua" data-example="false-default">local tag = { proxy = false }
+local wrong = tag.proxy or true  -- true: false потерялось
+
+if tag.proxy == nil then
+  tag.proxy = true               -- false при этом сохраняется
+end
+
+local result = true and nil or 'fallback'  -- 'fallback', не nil</code></pre>
+          <p>Последняя строка показывает, почему <code>condition and a or b</code> — не полноценный тернарный оператор: он ломается, если выбранное <code>a</code> равно <code>false</code> или <code>nil</code>. В метках Orbital Logistics это особенно важно: «proxy выключен» и «поле ещё не задано» — разные состояния.</p>
+        </div>
+      </section>
+      <section id="tables">
+        <h2>3. table — запись, список, словарь и множество</h2>
+        <pre><code class="language-lua" data-example="tables">local tag = { kind = 'depot', direction = 'up', proxy = true }
+local route = { 'nauvis', 'vulcanus' }
+local by_platform = { [17] = tag }
+local allowed_places = { nauvis = true, vulcanus = true }
+
+local kind = tag.kind            -- то же, что tag['kind']
+local first = route[1]           -- 'nauvis'
+local platform_tag = by_platform[17]
+tag.direction = nil             -- удалить поле из таблицы</code></pre>
+        <p>Это одна структура — ассоциативная таблица. Плотные списки обычно нумеруются с 1, но язык допускает другие ключи. Числовой ключ <code>17</code> и строковый <code>"17"</code> различаются. Для ключа из переменной нужны скобки: <code>by_platform[index]</code>; <code>by_platform.index</code> означает буквальный строковый ключ <code>"index"</code>.</p>
+        <pre><code class="language-lua" data-example="iteration">local route = { 'nauvis', 'vulcanus' }
+local by_platform = { [17] = { kind = 'depot' } }
+
+for i, place in ipairs(route) do
+  log(i .. ': ' .. place)
+end
+
+for platform_index, tag in pairs(by_platform) do
+  log(platform_index .. ': ' .. tag.kind)
+end</code></pre>
+        <ul>
+          <li><code>ipairs</code> проходит <code>1, 2, 3, ...</code> до первого отсутствующего значения. Подходит плотному списку.</li>
+          <li><code>pairs</code> проходит все ключи. В Factorio порядок сделан детерминированным, но это не обещание сортировки по имени или нужного вам приоритета. Для такого порядка ключи явно собирают и сортируют.</li>
+          <li><code>#route</code> — длина последовательности. <code>#storage.platforms</code> не является числом платформ в разреженном словаре. Для обычной map в Factorio есть <code>table_size</code>; для <code>LuaCustomTable</code> действуют отдельные правила API.</li>
+          <li><code>route[#route + 1] = place</code> добавляет элемент в конец плотного списка. Словарь платформ лучше индексировать ID, а не притворяться, что это такой список.</li>
+        </ul>
+        <div id="table-references" data-subsection>
+          <h3>Присваивание таблицы не создаёт копию</h3>
+          <pre><code class="language-lua" data-example="table-alias">local original = { proxy = true }
+local another = original
+another.proxy = false
+assert(original.proxy == false)</code></pre>
+          <p>Обе переменные ссылаются на одну таблицу. Две независимо созданные таблицы <code>{}</code> не равны по <code>==</code>, даже если поля одинаковы. В Factorio часто встречается <code>table.deepcopy</code> из его утилит: это не стандартная функция языка и не способ клонировать игровой объект движка.</p>
+        </div>
+      </section>
+      <section id="functions">
+        <h2>4. Функции — значения, модуль — обычно таблица функций</h2>
+        <p>Функцию можно присвоить переменной, положить в таблицу и передать другой функции. Базовый шаблон модуля выглядит так; <code>logic/lesson.lua</code> здесь условное имя учебного файла, создавать его не требуется:</p>
+        <pre><code class="language-lua" data-example="lesson-module">local M = {}
+
+function M.available(count, reserve)
+  return math.max(0, count - reserve)
+end
+
+return M</code></pre>
+        <p>Потребитель получил бы таблицу через <code>local policy = require('logic.lesson')</code> и вызвал <code>policy.available(120, 50)</code>. В настоящем моде по этой схеме подключают <code>logic.tags</code> и <code>runtime.controller</code>; игра сама не вызывает все функции из таблицы.</p>
+        <pre><code class="language-lua" data-example="callback-registration">script.on_event(defines.events.on_gui_click, overview.on_click)</code></pre>
+        <p>Здесь передана <em>функция</em>. Если написать <code>overview.on_click()</code>, это будет вызов прямо сейчас, а в <code>on_event</code> попадёт возвращённый результат. Строка выше лишь показывает синтаксис: в Orbital Logistics уже есть общий GUI-диспетчер, его нельзя заменять этим примером.</p>
+        <p>Функция «помнит» внешние локальные переменные — это замыкание. Поэтому callback может обращаться к <code>overview</code>, загруженному в начале <code>control.lua</code>. Но замыкание и его изменяемые локальные данные не сохраняются автоматически между загрузками карты.</p>
+        <div id="multiple-results-and-pcall" data-subsection>
+          <h3>Несколько результатов и pcall</h3>
+          <p><code>return false, 'name-taken'</code> возвращает два значения. Так <code>runtime/groups.lua → groups.rename</code> сообщает успех и причину отказа: <code>local ok, reason = groups.rename(...)</code>. Если переменная одна, лишние результаты отбрасываются.</p>
+          <p><code>pcall(fn, ...)</code> вызывает функцию с перехватом Lua-ошибки и возвращает <code>true, результаты...</code> либо <code>false, ошибка</code>. В <code>settings.lua</code> мода <code>pcall(require, 'tests.debug')</code> определяет наличие dev-файла. Это контролируемый необязательный модуль, а не рекомендация скрывать любые ошибки игрового API.</p>
+          <p>Ещё пример из настоящего <code>logic/tags.lua</code>:</p>
+          <pre><code class="language-lua" data-example="real-trim">local function trim(text)
+  return (string.gsub(text, '^%s*(.-)%s*$', '%1'))
+end</code></pre>
+          <p><code>string.gsub</code> возвращает строку и число замен. Скобки вокруг вызова оставляют один результат. Выражение внутри кавычек — <em>Lua pattern</em>, не JavaScript-regexp: здесь оно убирает пробелы по краям, <code>%s</code> означает пробельный символ, <code>%1</code> — захваченную часть.</p>
+        </div>
+      </section>
+      <section id="dot-colon">
+        <h2>5. Точка и двоеточие — не взаимозаменяемы</h2>
+        <pre><code class="language-lua" data-example="colon">local counter = { value = 0 }
+
+function counter:add(amount)
+  self.value = self.value + amount
+end
+
+counter:add(2)
+counter.add(counter, 3)
+assert(counter.value == 5)</code></pre>
+        <p>Для обычного Lua-объекта <code>obj:method(x)</code> означает <code>obj.method(obj, x)</code>: двоеточие добавляет первый аргумент <code>self</code>. Аналогично устроено определение метода через двоеточие.</p>
+        <p>Но наши модули обычно определены как <code>function controller.pass()</code> или <code>function groups.rename(force, section, name)</code>, без <code>self</code>. Им нужен вызов через точку: <code>controller.pass()</code>. Двоеточие сдвинуло бы аргументы.</p>
+        <p><strong>Для Factorio API следуйте его сигнатурам и примерам.</strong> Методы LuaObjects уже связаны с объектом; в коде проекта используются <code>entity.destroy()</code>, <code>frame.add{...}</code>, <code>game.get_player(index)</code>, без ручной передачи <code>self</code>. А <code>data:extend{...}</code> — другой интерфейс, с двоеточием. Правило «все методы в Lua надо вызывать через <code>:</code>» здесь только мешает.</p>
+        <p><code>frame.add{type = 'flow'}</code> — сокращение <code>frame.add({type = 'flow'})</code>: скобки можно опустить при единственном аргументе-таблице. Это не декларативная разметка и не отдельный язык GUI.</p>
+      </section>
+      <section id="api-objects">
+        <h2>6. Похожие записи могут работать по-разному</h2>
+        <div class="overflow-auto">
+          <table id="lua-and-api-values">
+            <caption>Изменение Lua-таблиц и значений API</caption>
+            <thead>
+              <tr><th scope="col">Значение</th><th scope="col">Что происходит при изменении</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Обычная Lua-таблица, например <code>tag</code></th><td>Меняется эта таблица и всё, что на неё ссылается.</td></tr>
+              <tr><th scope="row">Таблица внутри <code>storage</code></th><td>Меняются сохраняемые данные мода. Это всё ещё обычная таблица.</td></tr>
+              <tr><th scope="row"><code>LuaEntity</code>, <code>LuaGuiElement</code>, <code>LuaLogisticSection</code></th><td>Обращение проходит через API движка. Поддерживаются только предусмотренные свойства и методы.</td></tr>
+              <tr><th scope="row">Таблица-копия, возвращённая API, например <code>element.tags</code></th><td>Изменение копии само не меняет объект. Нужна явная запись обратно.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <pre><code class="language-lua" data-example="tags-writeback">local t = card.tags
+t.expanded = true
+card.tags = t</code></pre>
+        <p>Это характерный паттерн текущего GUI Orbital Logistics. <code>card.tags.expanded = true</code> без обратного присваивания изменило бы только полученную копию. При этом <code>storage.some_table.expanded = true</code> для существующей обычной таблицы меняет её напрямую. Нельзя обобщать правило копирования на все результаты API: смотрите тип и описание конкретного поля.</p>
+        <pre><code class="language-lua" data-example="object-guard">local function entity_name(entity)
+  if not (entity and entity.valid) then
+    return nil
+  end
+  return entity.name
+end</code></pre>
+        <p><code>entity ~= nil</code> ещё не доказывает, что объект жив. Но и <code>valid</code> не разрешает читать любое поле у любого типа сущности: неподдерживаемое свойство LuaObject может дать ошибку, а не <code>nil</code>. Свои произвольные поля хранят в таблицах мода, не дописывают в <code>LuaEntity</code>.</p>
+        <p>У <code>tags</code> более узкие ограничения, чем у <code>storage</code>: это базовые данные, без функций и LuaObjects. Разреженные числовые ключи внутри tags могут превратиться в строковые; ID удобнее хранить явно именованным полем, как <code>{card = 17}</code>.</p>
+        <p>API 2.1.24: <a href="https://lua-api.factorio.com/2.1.24/concepts/Tags.html">Tags: копии и ключи</a>, <a href="https://lua-api.factorio.com/2.1.24/classes/LuaGuiElement.html">LuaGuiElement</a>, <a href="https://lua-api.factorio.com/2.1.24/classes/LuaEntity.html#valid">LuaEntity.valid</a>.</p>
+      </section>
+      <section id="factorio-values">
+        <h2>7. Три специфичных для Factorio привычки</h2>
+        <p><strong>Сохраняемые данные — в <code>storage</code>, не «просто в глобальной переменной».</strong> Функции там хранить нельзя. Объявление <code>local</code> отвечает за область видимости, а не за долговечность; даже глобальная переменная Lua сама не переживает загрузку. Правила init, миграций и <code>on_load</code> разобраны <a href="factorio-mod-architecture.html#state">в первом объяснении</a>.</p>
+        <p><strong>Локализованный текст часто выглядит как список.</strong> Это не готовая строка, а инструкция игре, какой перевод собрать:</p>
+        <pre><code class="language-lua" data-example="localised-string">local caption = {
+  '',
+  { 'item-name.iron-plate' },
+  ': ',
+  60,
+}</code></pre>
+        <p>Пустой первый ключ означает соединить параметры. Вложенный список — получить перевод <code>item-name.iron-plate</code>. Поэтому такой текст нельзя собирать обычным <code>..</code> из Lua-таблиц. Разные игроки увидят перевод на своём языке.</p>
+        <p><strong>Для диагностики различайте каналы.</strong> <code>log(serpent.block(table))</code> выводит обычную таблицу в лог Factorio; <code>game.print</code> — в игровой чат в допустимом runtime-контексте. Обычный <code>print</code> пишет в stdout, не в лог игры. Serpent не раскрывает LuaObjects как обычные таблицы: нужные свойства лучше сначала собрать в отдельный снимок.</p>
+        <p>Детерминизм уже учтён в изменённых <code>pairs</code> и <code>math.random</code>. Это не повод добавлять собственный недетерминированный источник данных: одинаковое игровое состояние должно приводить к одинаковому решению у участников.</p>
+        <p>API 2.1.24: <a href="https://lua-api.factorio.com/2.1.24/concepts/LocalisedString.html">LocalisedString</a>, <a href="https://lua-api.factorio.com/2.1.24/auxiliary/storage.html">Storage</a>, <a href="https://lua-api.factorio.com/2.1.24/auxiliary/libraries.html">Libraries</a>.</p>
+      </section>
+      <section id="pitfalls">
+        <h2>8. Короткая памятка при чтении Orbital Logistics</h2>
+        <ul>
+          <li><code>storage.platforms[index]</code> — запись по ID, не обязательно элемент плотного массива.</li>
+          <li><code>local player = event.player_index and game.get_player(event.player_index)</code> — получить игрока только при наличии индекса; некоторые команды и события не обязаны его иметь.</li>
+          <li><code>if not (element and element.valid) then return false end</code> — ранний выход до чтения остальных свойств; <code>false</code> в наших GUI-модулях означает «событие не моё».</li>
+          <li><code>local tag = tags.parse(section.group)</code> — получить обычные данные. Правка <code>tag</code> сама по себе ещё не переписывает группу игры.</li>
+          <li><code>controller.pass</code> — ссылка на функцию; <code>controller.pass()</code> — немедленный вызов.</li>
+          <li><code>card.tags = t</code> — запись снимка обратно в GUI. Это не сохранение обработчика и не запуск контроллера.</li>
+        </ul>
+        <details>
+          <summary>Почему proxy = false внезапно стал true после «подстановки значения по умолчанию»?</summary>
+          <p>Вероятно, использовано proxy or true. Оператор or считает false отсутствующим вариантом. Если false — осмысленное значение, проверяйте именно nil.</p>
+        </details>
+        <details>
+          <summary>Почему новый экземпляр Lua-таблицы с теми же полями не равен старому?</summary>
+          <p>Обычные таблицы сравниваются по идентичности ссылки, не по содержимому. Для сравнения содержимого нужна отдельная логика; одинаковый текст в отладочном выводе этого не меняет.</p>
+        </details>
+        <details>
+          <summary>Что ещё читать сейчас не обязательно?</summary>
+          <p>Собственную систему классов, продвинутые метатаблицы и C API. Для первой доработки полезнее проследить один реальный путь: событие → проверка аргументов → обычные данные → решение → запись через API → обновление GUI.</p>
+        </details>
+      </section>
+      <section id="sources">
+        <h2>9. Источники</h2>
+        <ul>
+          <li><a href="https://www.lua.org/manual/5.2/manual.html#2.1">Lua 5.2: значения и типы</a>, <a href="https://www.lua.org/manual/5.2/manual.html#3.4.4">логические операторы</a>, <a href="https://www.lua.org/manual/5.2/manual.html#3.4.9">вызовы функций</a> — правила самого языка, не обещание доступности всех библиотек в Factorio.</li>
+          <li><a href="https://lua-api.factorio.com/2.1.24/auxiliary/libraries.html">Factorio 2.1.24: Libraries and functions</a> — отличия встроенного окружения, require, pairs, log и serpent.</li>
+          <li><a href="https://github.com/Shahimat/factorio-modding/blob/main/mods/shm-orbital-logistics/logic/tags.lua">Публичный logic/tags.lua</a>, <a href="https://github.com/Shahimat/factorio-modding/blob/main/mods/shm-orbital-logistics/runtime/groups.lua">публичный runtime/groups.lua</a>, <a href="https://github.com/Shahimat/factorio-modding/blob/main/mods/shm-orbital-logistics/control.lua">публичный control.lua</a> — примеры структуры кода. Ветка upstream может отставать от рабочей копии; точные локальные пути названы в тексте.</li>
+        </ul>
+        <p>Учебные фрагменты не являются новой реализацией мода. Статическая сверка синтаксиса и API не заменяет запуск в игре. Продолжение практической связи языка и движка: <a href="shm-orbital-logistics-architecture.html#click-flow">реальная цепочка клика в отдельном разборе Orbital Logistics</a>.</p>
+        <p><a href="factorio-mod-architecture.html" rel="prev">← Назад: архитектура модов</a> · <a href="index.html">К оглавлению →</a></p>
+      </section>
+    </main>
+  </div>
+  <script type="module" data-explanation-components>
+    const initializers = [];
+    const themeHandlers = [];
+    const systemColorScheme = window.matchMedia("(prefers-color-scheme: dark)");
+    let pendingThemeUpdate = Promise.resolve();
+    let followsSystemTheme = false;
+
+    function synchronizeTheme() {
+      pendingThemeUpdate = pendingThemeUpdate.then(async () => {
+        const dark = systemColorScheme.matches;
+        for (const handler of themeHandlers) {
+          try {
+            await handler(dark);
+          } catch (error) {
+            console.error("Не удалось обновить тему визуализации", error);
+          }
+        }
+      });
+      return pendingThemeUpdate;
+    }
+
+    function followSystemTheme(handler) {
+      themeHandlers.push(handler);
+      if (!followsSystemTheme) {
+        systemColorScheme.addEventListener("change", synchronizeTheme);
+        followsSystemTheme = true;
+      }
+      return synchronizeTheme();
+    }
+
+    initializers.push(async () => {
+      const blocks = Array.from(document.querySelectorAll("pre > code[class*='language-']"));
+      if (!blocks.length) return;
+
+      const { default: hljs } = await import("https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/es/core.min.js");
+      if (blocks.some((block) => block.classList.contains("language-lua"))) {
+        const { default: lua } = await import("https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/es/languages/lua.min.js");
+        hljs.registerLanguage("lua", lua);
+      }
+      for (const block of blocks) {
+        try {
+          const language = Array.from(block.classList).find((name) => name.startsWith("language-")).slice(9);
+          if (!hljs.getLanguage(language)) {
+            throw new Error(`Не подключена грамматика ${language}`);
+          }
+          hljs.highlightElement(block);
+        } catch (error) {
+          console.error("Не удалось подсветить блок кода", error);
+        }
+      }
+    });
+
+    const results = await Promise.allSettled(initializers.map((initialize) => initialize()));
+    for (const result of results) {
+      if (result.status === "rejected") {
+        console.error("Не удалось подключить компонент", result.reason);
+      }
+    }
+  </script>
+</body>
+</html>

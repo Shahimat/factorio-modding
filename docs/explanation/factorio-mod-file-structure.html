@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Структура файлов мода Factorio: требования движка, примеры открытых GitHub-проектов и рекомендации для маленького и выросшего мода.">
+  <title>Структура файлов мода Factorio: от маленького к большому</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.1.1/css/pico.min.css">
+  <link rel="stylesheet" href="explanation.css">
+</head>
+<body>
+  <div class="container" data-doc-layout>
+    <aside data-doc-toc>
+      <p id="document-toc-title"><strong>На этой странице</strong></p>
+      <nav aria-labelledby="document-toc-title">
+        <ol>
+          <li><a href="#engine-contract">Что требует движок, а что выбирает автор</a></li>
+          <li><a href="#github-examples">Четыре GitHub-примера и их ограничения</a></li>
+          <li><a href="#small-mod">Маленький мод: не дробить заранее</a></li>
+          <li><a href="#grown-mod">Выросший мод: стадии снаружи, функции внутри</a></li>
+          <li><a href="#module-wiring">Как части структуры соединяются</a></li>
+          <li><a href="#compatibility-migrations">Совместимость и миграции — разные задачи</a></li>
+          <li><a href="#locales-assets">Локали и ресурсы</a></li>
+          <li><a href="#repository-package">Репозиторий — не релизный ZIP</a></li>
+          <li><a href="#pitfalls">Типичные ошибки выбора структуры</a></li>
+          <li><a href="#sources">Источники и границы достоверности</a></li>
+        </ol>
+      </nav>
+    </aside>
+    <main class="container">
+      <header>
+        <h1>Структура файлов мода Factorio: от маленького к большому</h1>
+        <p><strong>Практики организации · Factorio 2.1</strong></p>
+        <p>Хорошая структура помогает ответить на три вопроса: на какой стадии работает код, за какую функцию он отвечает и должен ли этот файл попадать игроку. Единого обязательного дерева папок для всех модов нет.</p>
+        <p>Правила движка ниже опираются на API <strong>2.1.24</strong>. GitHub-примеры привязаны к конкретным ревизиям; подборка проверена 18.11.2026. Рекомендуемые деревья — варианты организации, а не стандарт Factorio и не новые обязательные соглашения этого репозитория.</p>
+        <p><a href="index.html" rel="prev">← Оглавление объяснений</a></p>
+      </header>
+      <section id="engine-contract">
+        <h2>1. Что требует движок, а что выбирает автор</h2>
+        <p><strong>Специальные имена файлов — контракт с игрой. Внутренние папки — способ организовать свой код.</strong> Наличие каталога <code>prototypes/</code> не запускает его содержимое, а имя <code>scripts/</code> не делает файл обработчиком событий.</p>
+        <div class="overflow-auto">
+          <table id="engine-and-conventions">
+            <caption>Требования Factorio и распространённые соглашения</caption>
+            <thead>
+              <tr><th scope="col">Путь в корне пакета</th><th scope="col">Назначение</th><th scope="col">Статус</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row"><code>info.json</code></th><td>Имя мода, версия, автор, совместимая версия игры и зависимости.</td><td>Единственный обязательный файл. Для современной игры необходимо явно указать <code>factorio_version</code>.</td></tr>
+              <tr><th scope="row"><code>settings.lua</code>, <code>settings-updates.lua</code>, <code>settings-final-fixes.lua</code></th><td>Объявление и изменение прототипов настроек.</td><td>Необязательные точки входа settings stage.</td></tr>
+              <tr><th scope="row"><code>data.lua</code>, <code>data-updates.lua</code>, <code>data-final-fixes.lua</code></th><td>Создание и изменение игровых прототипов.</td><td>Необязательные точки входа data stage.</td></tr>
+              <tr><th scope="row"><code>control.lua</code></th><td>Подключение runtime-кода, регистрация событий и интерфейсов.</td><td>Необязательная точка входа. Для изменения рецепта без runtime-логики не нужна.</td></tr>
+              <tr><th scope="row"><code>locale/</code>, <code>migrations/</code>, <code>scenarios/</code>, <code>campaigns/</code>, <code>tutorials/</code></th><td>Локализации, миграции и игровые сценарии соответствующих видов.</td><td>Игра распознаёт эти каталоги; содержимое имеет свой формат и назначение.</td></tr>
+              <tr><th scope="row"><code>changelog.txt</code>, <code>thumbnail.png</code></th><td>История версий и изображение мода в интерфейсе.</td><td>Распознаваемые игрой необязательные файлы; у changelog строгий формат.</td></tr>
+              <tr><th scope="row"><code>prototypes/</code>, <code>scripts/</code>, <code>lib/</code>, <code>graphics/</code>, <code>sounds/</code></th><td>Модули и ресурсы, организованные автором.</td><td>Не автоматические точки загрузки: Lua подключается кодом, ресурсы используются по указанным путям.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Первичный источник: <a href="https://lua-api.factorio.com/2.1.24/auxiliary/mod-structure.html">Mod Structure 2.1.24</a>. Подробное объяснение стадий уже есть в материале <a href="factorio-mod-architecture.html#entry-points">о точках входа</a>; здесь важны последствия для размещения файлов.</p>
+      </section>
+      <section id="github-examples">
+        <h2>2. Четыре GitHub-примера и их ограничения</h2>
+        <p>Это сравнение нескольких открытых проектов, а не статистическое доказательство «стандарта сообщества». Разные размеры и задачи приводят к разным деревьям.</p>
+        <div class="overflow-auto">
+          <table id="github-source-comparison">
+            <caption>Версии взяты из info.json исследованных снимков</caption>
+            <thead>
+              <tr><th scope="col">Источник и ревизия</th><th scope="col">Версия мода / игры</th><th scope="col">Полезный пример</th><th scope="col">Ограничение</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row"><a href="https://github.com/ClaudeMetz/FactoryPlanner/blob/bc6a878ada03/modfiles/info.json">Factory Planner</a><br><code>bc6a878ada03</code></th><td><code>2.1.22</code> / <code>2.1</code></td><td><code>backend/</code>, <code>ui/</code>, <code>prototypes/</code>; корень пакета — <code>modfiles/</code>.</td><td>Развитое GUI-приложение, не минимальный каркас для маленького мода.</td></tr>
+              <tr><th scope="row"><a href="https://github.com/raiguard/RateCalculator/blob/23001adc69ea/info.json">Rate Calculator</a><br><code>23001adc69ea</code></th><td><code>3.3.8</code> / <code>2.0</code></td><td>Короткие входные файлы, отдельно расчёты, GUI и прототипы.</td><td>GitHub архивирован; README сообщает о переносе на Codeberg. Не пример подтверждённой совместимости с 2.1.</td></tr>
+              <tr><th scope="row"><a href="https://github.com/raiguard/Krastorio2/blob/7e17e7b977a7/info.json">Krastorio2</a><br><code>7e17e7b977a7</code></th><td><code>2.0.0</code> / <code>2.0</code></td><td>Крупные предметные группы, отдельные updates и compatibility, самостоятельный пакет ассетов.</td><td>Архивный GitHub-снимок после переезда на Codeberg, не описание нынешнего upstream.</td></tr>
+              <tr><th scope="row"><a href="https://github.com/fgardt/factorio-mod-template/blob/3ed28fa75b2b/info.json">factorio-mod-template</a><br><code>3ed28fa75b2b</code></th><td><code>0.0.0</code>, реквизит шаблона / <code>2.1</code></td><td>README объясняет управление составом пакета через <code>.gitattributes</code> и <code>git archive</code>.</td><td>Шаблон сборки и выпуска, не готовая архитектура runtime-мода.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><strong>Rate Calculator: явная сборка вместо скрытой магии.</strong> Его <a href="https://github.com/raiguard/RateCalculator/blob/23001adc69ea/control.lua">control.lua</a> передаёт runtime-модули библиотеке событий, а <a href="https://github.com/raiguard/RateCalculator/blob/23001adc69ea/data.lua">data.lua</a> явно подключает файлы прототипов. Перенимать полезно читаемую связь входа и модулей, а не обязательную зависимость от flib.</p>
+        <p><strong>Factory Planner: разделение по ответственности.</strong> <a href="https://github.com/ClaudeMetz/FactoryPlanner/blob/bc6a878ada03/modfiles/ui/event_handler.lua">Диспетчер интерфейса</a> собирает обработчики backend и UI. При этом <a href="https://github.com/ClaudeMetz/FactoryPlanner/blob/bc6a878ada03/modfiles/backend/data/Factory.lua">backend/data/Factory.lua</a> описывает runtime-модель фабрики: слово <code>data</code> в названии папки само по себе не означает data stage.</p>
+        <p><strong>Krastorio2: группировать можно по игровой функции.</strong> В <a href="https://github.com/raiguard/Krastorio2/blob/7e17e7b977a7/prototypes/buildings/air-purifier.lua">air-purifier.lua</a> вместе объявлены recipe, item и furnace одного здания. Это рабочая альтернатива строгому разнесению каждого типа прототипа в собственную папку.</p>
+        <p><strong>Шаблон fgardt: рабочие файлы и пакет — разные множества.</strong> Раздел <a href="https://github.com/fgardt/factorio-mod-template/blob/3ed28fa75b2b/README.md#how-the-packaging-works">How the packaging works</a> объясняет механизм исключений. Сам принцип полезен независимо от выбора конкретного сборщика.</p>
+      </section>
+      <section id="small-mod">
+        <h2>3. Маленький мод: не дробить заранее</h2>
+        <p>Для небольшого data-only мода, который добавляет или меняет несколько рецептов, достаточно плоской структуры. Ниже не технический минимум движка, а компактный вариант с локализацией и файлами распространения.</p>
+        <pre><code>my-mod/
+├── info.json
+├── data.lua
+├── locale/
+│   └── en/
+│       └── mod.cfg
+├── changelog.txt
+├── thumbnail.png
+├── LICENSE
+└── README.md</code></pre>
+        <p><code>data.lua</code> здесь содержит само изменение. Если переводимых строк нет, локаль не нужна. Если используются только существующие ресурсы по их путям, своя папка <code>graphics/</code> не нужна. Появились настройки — добавляется соответствующий settings-файл; появилась логика во время игры — <code>control.lua</code>.</p>
+        <p><strong>Не создавайте все возможные входные файлы «на будущее».</strong> Пустые <code>data-updates.lua</code>, <code>data-final-fixes.lua</code> и каталоги не делают мод надёжнее. Для маленького runtime-only мода аналогично может хватать <code>control.lua</code> без <code>data.lua</code>, если собственных прототипов не требуется.</p>
+        <p>Выносить модуль стоит при появлении самостоятельной ответственности: отдельного окна, расчёта, поведения здания или группы прототипов. Размер файла — подсказка, но универсального лимита строк нет.</p>
+      </section>
+      <section id="grown-mod">
+        <h2>4. Выросший мод: стадии снаружи, функции внутри</h2>
+        <p>Когда в моде появились несколько игровых функций и GUI, полезно сохранить короткие входные файлы, а содержательную работу распределить по модулям. Это рекомендуемый вариант, не копия одного из исследованных проектов. Каждый необязательный путь добавляется только при наличии соответствующей задачи.</p>
+        <pre><code>my-mod/
+├── info.json
+├── settings.lua
+├── data.lua
+├── data-updates.lua
+├── data-final-fixes.lua
+├── control.lua
+├── prototypes/
+│   ├── buildings/
+│   │   └── air-filter.lua
+│   ├── updates/
+│   │   └── balance.lua
+│   └── compatibility/
+│       └── other-mod.lua
+├── scripts/
+│   ├── state.lua
+│   ├── controller.lua
+│   └── gui/
+│       ├── main.lua
+│       └── events.lua
+├── shared/
+│   └── constants.lua
+├── migrations/
+│   └── 001-rename-filter.json
+├── locale/
+│   └── en/
+│       └── mod.cfg
+├── graphics/
+│   └── icons/
+├── sounds/
+├── tests/
+├── changelog.txt
+├── thumbnail.png
+├── LICENSE
+└── README.md</code></pre>
+        <div class="overflow-auto">
+          <table id="responsibility-boundaries">
+            <caption>Смысл предложенных границ</caption>
+            <thead>
+              <tr><th scope="col">Часть</th><th scope="col">За что отвечает</th><th scope="col">Что важно не перепутать</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row"><code>prototypes/</code></th><td>Определения и изменения типов: здания, предметы, рецепты, стили, спрайты.</td><td>Не управляет экземплярами зданий в сохранении.</td></tr>
+              <tr><th scope="row"><code>scripts/controller.lua</code></th><td>Runtime-правила и реакции на события мира.</td><td>Не обязан знать, как именно расположены кнопки окна.</td></tr>
+              <tr><th scope="row"><code>scripts/state.lua</code></th><td>Инициализация и обслуживание собственного сохраняемого состояния.</td><td>Файл не сохраняется вместо данных: сохраняемые значения находятся в <code>storage</code>.</td></tr>
+              <tr><th scope="row"><code>scripts/gui/</code></th><td>Построение и обновление GUI, распознавание действий игрока.</td><td>Отображение режима не заменяет применение режима к модели или игровому объекту.</td></tr>
+              <tr><th scope="row"><code>shared/</code></th><td>Действительно общие константы и функции на обычных данных.</td><td>Модуль, используемый в разных стадиях, не должен требовать отсутствующих там <code>data</code>, <code>game</code> или <code>script</code>.</td></tr>
+              <tr><th scope="row"><code>tests/</code></th><td>Проверки кода в рабочем репозитории.</td><td>В этом варианте исключается из релиза явным правилом упаковки, а не автоматически игрой.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Для небольшого набора связанных прототипов удобен один файл на игровую функцию, как в примере K2. Для большого каталога однотипных рецептов может быть удобнее <code>prototypes/recipes/</code>. Можно сочетать подходы, но одинаковые задачи внутри одного мода лучше размещать предсказуемо.</p>
+        <p>Папки <code>lib/</code>, <code>util/</code> или <code>shared/</code> не должны становиться складом всего, что не удалось назвать. Помощник для одного окна обычно понятнее рядом с этим окном; в общий слой он переходит при реальном переиспользовании.</p>
+      </section>
+      <section id="module-wiring">
+        <h2>5. Как части структуры соединяются</h2>
+        <p><strong>Точка входа показывает состав и порядок подключения.</strong> Например, <code>data.lua</code> вызывает <code>require("prototypes.buildings.air-filter")</code>, а <code>data-updates.lua</code> — <code>require("prototypes.updates.balance")</code>. Файлы не будут найдены и выполнены просто потому, что лежат в подходящей папке.</p>
+        <p>В runtime запись <code>local controller = require("scripts.controller")</code> может получить таблицу функций. Затем точка сборки регистрирует её обработчик, например через <code>script.on_event</code>. Альтернатива — модуль возвращает описание событий для общего диспетчера, как в Rate Calculator. Это разные способы связать те же ответственности.</p>
+        <p><strong>У регистрации событий должен быть понятный владелец.</strong> У одного мода повторный <code>script.on_event</code> для того же события заменяет прежний обработчик. Если GUI и игровая логика слушают одно событие, их соединяют диспетчером или библиотекой, а не двумя независимыми регистрациями в случайных файлах. Правило API: <a href="https://lua-api.factorio.com/2.1.24/classes/LuaBootstrap.html#on_event">LuaBootstrap.on_event</a>.</p>
+        <p><code>require</code> подключает код при загрузке; его нельзя переносить внутрь обработчика клика или <code>remote.call</code>. Общий Lua-файл, подключённый в data stage и runtime, не создаёт общей памяти между ними: окружения стадий различаются. Подробнее: <a href="https://lua-api.factorio.com/2.1.24/auxiliary/libraries.html">Libraries and functions 2.1.24</a> и <a href="factorio-mod-architecture.html#modules">разбор модулей</a>.</p>
+        <p>Рекомендация для зависимостей: входной файл собирает части, интерфейс передаёт намерение в логику, логика не требует обратно модуль окна ради каждого вычисления. Это помогает избегать циклов <code>require</code>. Необязательно называть такое разделение MVC или создавать собственную систему классов.</p>
+      </section>
+      <section id="compatibility-migrations">
+        <h2>6. Совместимость и миграции — разные задачи</h2>
+        <p><strong>Совместимость</strong> адаптирует мод к другому одновременно включённому моду. Такой код удобно выделять по интеграциям: <code>prototypes/compatibility/other-mod.lua</code> для прототипов, отдельный runtime-модуль для взаимодействия во время игры. Сама папка <code>compatibility/</code> не имеет специального значения для движка.</p>
+        <p>Data-stage пример K2 — <a href="https://github.com/raiguard/Krastorio2/blob/7e17e7b977a7/prototypes/compatibility/squeak-through-2.lua">адаптация к Squeak Through 2</a>: файл проверяет наличие другого мода в <code>mods</code>. Но проверки наличия недостаточно, если важен порядок: требования и нужный порядок загрузки выражаются также через <code>dependencies</code> в <code>info.json</code>.</p>
+        <p>Стадию выбирают по доступности нужных данных. Создавать своё можно в <code>data.lua</code>; изменение, которому нужны уже объявленные чужие прототипы, размещают в подходящем позднем раунде. Не стоит отправлять всю логику в <code>data-final-fixes.lua</code>: этот раунд поздний, но ваш мод не становится безусловно последним. Порядок описан в <a href="https://lua-api.factorio.com/2.1.24/auxiliary/data-lifecycle.html">Data Lifecycle 2.1.24</a>.</p>
+        <p><strong>Миграция</strong> переводит старое сохранение на новые имена прототипов или формат состояния. Специальный каталог <code>migrations/</code> содержит <code>.json</code> и <code>.lua</code>: игра применяет подходящие файлы и запоминает их имена. Все JSON-миграции выполняются до Lua-миграций, внутри группы учитывается лексикографический порядок имён.</p>
+        <p>Поэтому имя вроде <code>001-rename-filter.json</code> — идентификатор применённого преобразования, а не просто косметика. Не переименовывайте уже выпущенные миграции и не меняйте их смысл в расчёте на повторный запуск; для нового преобразования нужен новый файл. Правила: <a href="https://lua-api.factorio.com/2.1.24/auxiliary/migrations.html">Migrations 2.1.24</a>.</p>
+        <p>Файл <code>scripts/migrations.lua</code>, встречающийся в модах, — другая вещь: обычный модуль собственного координатора обновлений. Он работает только через явное подключение и вызовы. Не путайте его с автоматическим механизмом каталога <code>migrations/</code>.</p>
+      </section>
+      <section id="locales-assets">
+        <h2>7. Локали и ресурсы</h2>
+        <p><strong>Локаль группируется по языку:</strong> <code>locale/en/*.cfg</code>, <code>locale/ru/*.cfg</code> и другие поддерживаемые языки. Внутри языка строки можно держать в одном файле или разнести по предметным областям. Согласованность ключей важнее числа CFG-файлов. Перечень языков в деревьях сокращён; требования этого проекта определены отдельно в <code>context/conventions/localization.yml</code>.</p>
+        <p><strong>Ресурсы удобно группировать по назначению:</strong> <code>graphics/icons/</code>, графика зданий, интерфейсные изображения, звуки. Lua-прототип указывает путь вроде <code>__my-mod__/graphics/icons/filter.png</code>; папка не сканируется для автоматического создания прототипов. Если подходящий ресурс уже предоставлен игрой, ссылка на него обычно избавляет от ненужной копии файла.</p>
+        <p>Для большого проекта ассеты могут жить в отдельном моде-зависимости: так устроена связь K2 с <code>Krastorio2Assets</code>. Маленькому моду отдельный пакет добавит лишнее сопровождение; копировать эту часть архитектуры только ради похожего дерева не нужно.</p>
+        <p><strong>Открытый код не означает одинаковую лицензию на всю графику.</strong> Например, Rate Calculator отдельно оговаривает Font Awesome и Icons8. При переносе ресурсов проверяют их происхождение и условия, а уведомления о лицензиях сохраняют вместе с распространяемым пакетом.</p>
+      </section>
+      <section id="repository-package">
+        <h2>8. Репозиторий — не релизный ZIP</h2>
+        <p>В репозитории нужны тесты, настройки редактора, исходники изображений и инструменты. Игроку нужны файлы, обеспечивающие работу мода, и необходимые сопроводительные материалы. Совпадение этих двух наборов — выбор проекта, не требование движка.</p>
+        <p>В Factory Planner точки входа лежат под <code>modfiles/</code>. Другой проект может назвать исходный каталог <code>src/</code>, а третий — держать пакет прямо в корне. Важно, чтобы после упаковки <code>info.json</code> и входные Lua-файлы оказались непосредственно в корне папки мода, а не остались случайно спрятаны ещё на один уровень ниже.</p>
+        <p>Пример результата: <code>my-mod_1.0.0.zip → my-mod/info.json</code>, рядом — <code>data.lua</code> и прочие нужные файлы. По официальной спецификации имя ZIP имеет вид <code>{name}_{version}.zip</code>; имя внутренней папки не обязано совпадать с ним. Для распакованного мода допустимы <code>{name}</code> и <code>{name}_{version}</code>.</p>
+        <p>Шаблон fgardt использует <a href="https://github.com/fgardt/factorio-mod-template/blob/3ed28fa75b2b/.gitattributes">.gitattributes</a> с <code>export-ignore</code> для сборки через <code>git archive</code>. Другой упаковщик может использовать собственный список включений и исключений. Ни <code>.gitignore</code>, ни имя папки <code>tests/</code> сами по себе не задают универсальную политику релиза.</p>
+        <p>В частности, правило «включать все <code>*.lua</code>» способно захватить Lua-тесты. Исключения для тестов, исходников арта и служебных файлов должны соответствовать реальному сборщику. При этом не следует удалять из пакета runtime-модули, нужные <code>require</code>, используемые ресурсы, локали, миграции и необходимые лицензии.</p>
+        <p>Соглашения именно этого репозитория описаны в <code>docs/entities/mod-package.yml</code>; определения исключений упаковки находятся в <code>tools/lib/conventions.ts</code>. Примеры других проектов не заменяют эти источники и не требуют переносить их сборочные инструменты.</p>
+      </section>
+      <section id="pitfalls">
+        <h2>9. Типичные ошибки выбора структуры</h2>
+        <div class="overflow-auto">
+          <table id="structure-pitfalls">
+            <caption>Что выглядит аккуратно, но не решает задачу</caption>
+            <thead>
+              <tr><th scope="col">Ошибка</th><th scope="col">Почему мешает</th><th scope="col">Более полезный ориентир</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Скопировать дерево большого overhaul целиком</th><td>Появляются пустые слои и каталоги без ответственности.</td><td>Добавлять границу, когда появилась отдельная функция или интеграция.</td></tr>
+              <tr><th scope="row">Смешать data stage и runtime в одном «универсальном» модуле</th><td>Модуль требует API, которого нет в вызывающей стадии.</td><td>Отделить стадии; совместно использовать только действительно независимую часть.</td></tr>
+              <tr><th scope="row">Разнести каждую строчку в отдельный файл</th><td>Связанное изменение приходится собирать по множеству мест.</td><td>Держать тесно связанные определения рядом, если это упрощает сопровождение.</td></tr>
+              <tr><th scope="row">Сделать control.lua огромным или формально коротким</th><td>Количество строк не показывает, кто владеет событиями, состоянием и решениями.</td><td>Точка входа объясняет сборку; предметные модули имеют понятные обязанности.</td></tr>
+              <tr><th scope="row">Считать final-fixes гарантией «последнего слова»</th><td>Другой мод может выполняться позже в том же раунде.</td><td>Выбирать стадию по данным, порядок — по зависимостям.</td></tr>
+              <tr><th scope="row">Путать архивный пример с актуальной совместимостью</th><td>Хорошая организация файлов не подтверждает работу старого API в новой игре.</td><td>Перенимать принцип, отдельно проверять целевую версию и поведение.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><strong>Практический итог:</strong> оставляйте специальные входы узнаваемыми, разделяйте стадии, группируйте внутренности по реальной ответственности и явно определяйте содержимое релиза. Папки появляются вслед за сложностью, а не вместо понимания кода.</p>
+      </section>
+      <section id="sources">
+        <h2>10. Источники и границы достоверности</h2>
+        <p><strong>Документированное поведение</strong> — правила загрузки, стадий, <code>require</code>, событий и миграций из официального API 2.1.24, ссылки на который приведены в соответствующих разделах.</p>
+        <p><strong>По коду</strong> — наблюдения о конкретных файлах четырёх GitHub-снимков. Короткие идентификаторы ревизий в таблице и ссылках фиксируют исследованное состояние, а не плавающую ветку. Указанная <code>factorio_version</code> — декларация автора, не результат игрового прогона.</p>
+        <p><strong>Рекомендация</strong> — предложенные деревья, границы модулей и критерии их выделения. Это выводы из сравнения примеров, а не дополнительные требования движка.</p>
+        <ul>
+          <li>Factory Planner: <a href="https://github.com/ClaudeMetz/FactoryPlanner/blob/bc6a878ada03/LICENSE.md">основная лицензия MIT</a>; у сторонних компонентов и ресурсов могут быть отдельные уведомления.</li>
+          <li>Rate Calculator: <a href="https://github.com/raiguard/RateCalculator/blob/23001adc69ea/LICENSE">MIT для кода и отдельные условия на иконки</a>; <a href="https://github.com/raiguard/RateCalculator/blob/23001adc69ea/README.md">уведомление о переезде</a>.</li>
+          <li>Krastorio2: <a href="https://github.com/raiguard/Krastorio2/blob/7e17e7b977a7/LICENSE">LGPLv3</a>; <a href="https://github.com/raiguard/Krastorio2/blob/7e17e7b977a7/README.md">уведомление о переезде</a>. Отдельный пакет ассетов требует самостоятельной проверки лицензирования.</li>
+          <li>factorio-mod-template: <a href="https://github.com/fgardt/factorio-mod-template/blob/3ed28fa75b2b/LICENSE">MIT</a>; руководство по упаковке связано из раздела о GitHub-примерах.</li>
+        </ul>
+        <p>В рамках этого материала моды и предложенные деревья в игре не запускались. Текущее содержимое Codeberg для архивированных проектов не подтверждено; описано только состояние закреплённых GitHub-ревизий.</p>
+        <p><a href="index.html" rel="prev">← К общему оглавлению</a></p>
+        <p>Связанные материалы: <a href="factorio-mod-architecture.html">как движок исполняет мод</a> · <a href="lua-for-factorio.html#functions">Lua-функции и модули</a>. Эта статья — самостоятельное дополнение, не новый шаг между страницами базового маршрута.</p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

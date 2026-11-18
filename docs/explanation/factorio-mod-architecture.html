@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Общие принципы моддинга Factorio 2.1: точки входа, стадии загрузки, события, storage и нативный GUI.">
+  <title>Кто запускает мод, и что происходит после клика</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.1.1/css/pico.min.css">
+  <link rel="stylesheet" media="(prefers-color-scheme: light)" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/styles/github.min.css">
+  <link rel="stylesheet" media="(prefers-color-scheme: dark)" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/styles/github-dark.min.css">
+  <link rel="stylesheet" href="explanation.css">
+</head>
+<body>
+  <div class="container" data-doc-layout>
+    <aside data-doc-toc>
+      <p id="document-toc-title"><strong>На этой странице</strong></p>
+      <nav aria-labelledby="document-toc-title">
+        <ol>
+          <li><a href="#mental-model">Движок исполняет игру, мод задаёт данные и реакции</a></li>
+          <li><a href="#entry-points">Одной точки входа нет</a></li>
+          <li><a href="#prototypes">Прототип — описание типа, объект — конкретная вещь</a></li>
+          <li><a href="#modules">Файл модуля — не ещё одна точка входа движка</a></li>
+          <li><a href="#lifecycle">Загрузка сохранения — отдельный жизненный цикл</a></li>
+          <li><a href="#state">Где живёт состояние</a></li>
+          <li><a href="#events">Событие — движок вызвал вашу функцию</a></li>
+          <li><a href="#ticks">Периодическая работа — по тикам, не через sleep</a></li>
+          <li><a href="#gui">GUI — дерево нативных объектов, не HTML</a></li>
+          <li><a href="#change-boundaries">Как понять, куда относится будущая доработка</a></li>
+          <li><a href="#self-check">Проверка понимания</a></li>
+          <li><a href="#sources">Источники и границы достоверности</a></li>
+        </ol>
+      </nav>
+    </aside>
+    <main class="container">
+      <header>
+        <h1>Кто запускает мод, и что происходит после клика</h1>
+        <p><strong>01 / Архитектура · Factorio 2.1</strong></p>
+        <p>Мод — не отдельная программа, которая управляет игрой своим бесконечным циклом. Это описание игровых типов и набор Lua-функций, которые движок вызывает в строго определённые моменты.</p>
+        <p>Опора: официальный API Factorio 2.1.24. Здесь только общие принципы; архитектуры конкретных проектов вынесены в <a href="mods.html">каталог модов</a>. Фрагменты кода — учебные, не готовая правка существующего мода.</p>
+        <p><a href="index.html">← Оглавление</a></p>
+      </header>
+      <section id="mental-model">
+        <h2>1. Движок исполняет игру, мод задаёт данные и реакции</h2>
+        <p>В движке Factorio живут симуляция, инвентари, платформы, ракеты, капсулы, отрисовка и сетевой протокол. Lua-мод не заменяет этот движок. Он получает разрешённые интерфейсы: объявить прототип, найти платформу, прочитать секцию запросов, изменить её свойства, создать GUI, обработать событие.</p>
+        <p><strong>Это не MVC, а плагинная архитектура с событиями и обратными вызовами.</strong> Движок — host, то есть исполняющая среда; мод — plugin, расширение внутри неё. Движок определяет, когда вызвать код мода, а мод читает и изменяет разрешённые части игры через Lua API. Названия host и plugin описывают отношения между ними, а не требуют определённых имён каталогов или классов.</p>
+        <div id="runtime-interaction" data-subsection>
+          <h3>Во время игры: событие → решение → воздействие через API</h3>
+          <figure>
+            <div class="overflow-auto">
+              <pre class="mermaid">flowchart TB
+  engine["Движок Factorio: мир, симуляция и GUI"]
+  subgraph plugin["Lua-окружение одного мода"]
+    handler["Обработчик события"]
+    read["Чтение через Lua API"]
+    logic["Логика: вычисление решения"]
+    write["Применение через Lua API"]
+    state[("storage: собственные данные мода")]
+    handler --&gt; read
+    read --&gt; logic
+    logic --&gt; write
+    logic &lt;--&gt; state
+  end
+  engine --&gt;|"Вызывает обработчик и передаёт событие"| handler
+  read &lt;--&gt;|"Игровое состояние"| engine
+  write --&gt;|"Разрешённые изменения"| engine</pre>
+            </div>
+            <figcaption>Движок вызывает Lua-обработчик; тот читает состояние, вычисляет решение и при необходимости применяет его через API. Данные мода могут участвовать в решении через storage. Это условная схема ответственности, не обязательное разбиение на файлы.</figcaption>
+          </figure>
+          <p><code>control.lua</code> заранее регистрирует обработчики. Когда наступает подходящее событие — например, клик по модовой кнопке, тик или изменение состояния платформы, — движок вызывает соответствующую функцию и передаёт ей данные события. После завершения обработчика игра продолжает свою работу. Механизм регистрации разобран в разделе <a href="#events">о событиях</a>.</p>
+          <p><strong>Стрелки не означают обмен сообщениями между отдельными процессами.</strong> Мод не запускает собственную фоновую программу: его Lua-функции исполняются внутри игры, а обычные обращения к API происходят во время их выполнения. Регистрация обработчика — подписка на будущие события, а не вызов функции прямо сейчас; обработка отдельного события и её API-операции — последовательное выполнение кода.</p>
+          <p>У каждого runtime-мода своё Lua-окружение и свой <code>storage</code>, но платформы, инвентари и другие игровые объекты относятся к миру движка. Собственные данные мода не заменяют игровое состояние: например, запись желаемого количества в таблицу сама по себе не меняет запрос хаба. Подробнее — <a href="#state">где живёт состояние</a>.</p>
+          <p>Условный путь кнопки: игрок нажал → движок доставил событие → мод распознал действие → изменил настройку через API и обновил GUI. Дальнейшее исполнение логистики остаётся за движком; обновлённая подпись не означает, что перевозка уже завершилась. Конкретная цепочка direction/proxy вынесена в <a href="shm-orbital-logistics-architecture.html#click-flow">отдельный разбор Orbital Logistics</a>.</p>
+        </div>
+        <div id="startup-interaction" data-subsection>
+          <h3>До начала игры мод описывает данные, а не обрабатывает клики</h3>
+          <p>Плагинная модель не сводится к событиям. При запуске движок исполняет <code>settings*.lua</code> и <code>data*.lua</code>, где моды объявляют настройки и создают или изменяют прототипы. Затем движок строит игровые типы. При создании или загрузке сохранения <code>control.lua</code> подключает runtime-код и регистрирует его реакции. Это разные стадии, а не один бесконечный цикл мода: <a href="#entry-points">файлы и точки входа</a>.</p>
+          <figure>
+            <ol>
+              <li><strong>До игры → описания</strong> <span>Настройки, предметы, рецепты, сущности, стили и спрайты.</span></li>
+              <li><strong>В сохранении → реакции</strong> <span>Событие → Lua-обработчик → чтение и изменение игрового состояния.</span></li>
+              <li><strong>Далее → симуляция</strong> <span>Движок продолжает логистику, полёт, доставку и отображение результата.</span></li>
+            </ol>
+            <figcaption>Это границы ответственности, а не три параллельных процесса Lua.</figcaption>
+          </figure>
+          <p>Например, скрипт может изменить запросы логистического объекта. Движок затем обслуживает логистику по своим правилам. Если API-вызов назначил будущее действие, это ещё не означает, что оно уже завершилось: «поставить запрос», «отправить» и «получить результат» — разные моменты.</p>
+        </div>
+        <div id="mvc-comparison" data-subsection>
+          <h3>Где уместно сравнение с MVC</h3>
+          <p>MVC — способ разделить модель, обработку действий и представление <em>внутри приложения</em>. Автор мода может использовать похожее разделение, но Factorio не навязывает ему MVC.</p>
+          <div class="overflow-auto">
+            <table id="mvc-inside-mod">
+              <caption>Условное соответствие MVC внутренним частям мода</caption>
+              <thead>
+                <tr><th scope="col">Часть MVC</th><th scope="col">Возможное соответствие в моде</th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">Model — модель</th><td>Собственные данные и правила мода, а также игровое состояние, с которым он работает через API. Не всё это находится в <code>storage</code>.</td></tr>
+                <tr><th scope="row">Controller — обработка действий</th><td>Обработчики событий и код, связывающий действие пользователя с изменением модели или игрового объекта.</td></tr>
+                <tr><th scope="row">View — представление</th><td>Созданный модом нативный GUI и код отображения состояния. Само дерево GUI хранит и рисует движок.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p><strong>Движок — не просто View, а мод — не просто Controller.</strong> Движок одновременно владеет миром, исполняет симуляцию, отображает интерфейс и вызывает расширения. Поэтому модель связи с ним — «host и plugin через API», а MVC остаётся возможным способом организовать внутренности мода.</p>
+        </div>
+      </section>
+      <section id="entry-points">
+        <h2>2. Одной точки входа нет</h2>
+        <p>Игра сама узнаёт специальные имена файлов. Единственный обязательный файл пакета — <code>info.json</code>: идентификатор, версия, зависимости и требования к возможностям игры. Lua-файлы необязательны: мод может только менять рецепты и вообще не иметь runtime-кода.</p>
+        <div class="overflow-auto">
+          <table id="entry-point-stages">
+            <caption>Точки входа по стадиям работы игры</caption>
+            <thead>
+              <tr><th scope="col">Когда</th><th scope="col">Файлы</th><th scope="col">Что они делают</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Запуск игры: settings stage</th><td><code>settings.lua</code><br><code>settings-updates.lua</code><br><code>settings-final-fixes.lua</code></td><td>Объявляют <em>типы настроек</em>: имя, тип, значение по умолчанию, область действия. Карты ещё нет.</td></tr>
+              <tr><th scope="row">Запуск игры: data stage</th><td><code>data.lua</code><br><code>data-updates.lua</code><br><code>data-final-fixes.lua</code></td><td>Создают и изменяют прототипы через <code>data</code>. Доступны значения startup-настроек. Карты ещё нет.</td></tr>
+              <tr><th scope="row">Создание или загрузка сохранения</th><td><code>control.lua</code></td><td>Подключает runtime-модули, регистрирует события, команды и remote-интерфейсы. На верхнем уровне ещё нельзя обращаться к <code>game</code>.</td></tr>
+              <tr><th scope="row">Подготовка сохранения и дальнейшая игра</th><td>Зарегистрированные Lua-функции</td><td>Получают lifecycle-вызовы, события GUI, изменения платформ и тики. Это не повторное исполнение всего <code>control.lua</code>.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><strong>Порядок — по раундам, а не целиком по моду.</strong> Сначала <code>data.lua</code> всех модов в порядке загрузки, затем <code>data-updates.lua</code> всех, затем <code>data-final-fixes.lua</code> всех. Аналогично устроены три settings-файла. Суффикс <code>final-fixes</code> даёт поздний раунд, но не делает ваш мод безусловно последним внутри него.</p>
+        <p>У settings stage и data stage свои Lua-окружения. Внутри каждой из этих стадий окружение общее для модов, но в конце стадии оно отбрасывается. В runtime у каждого мода отдельное Lua-окружение. Поэтому переменная из <code>data.lua</code> не переезжает в <code>control.lua</code>.</p>
+        <p><strong>Область настройки — не её стадия объявления.</strong> Даже <code>runtime-global</code> и <code>runtime-per-user</code> объявляются в <code>settings.lua</code>. Во время игры читают их <em>значения</em>. Startup-настройка участвует в построении прототипов; её смена требует перезагрузки игры. Runtime-настройки меняются без перестроения прототипов.</p>
+        <p>API 2.1.24: <a href="https://lua-api.factorio.com/2.1.24/auxiliary/mod-structure.html">Mod Structure</a>, <a href="https://lua-api.factorio.com/2.1.24/auxiliary/data-lifecycle.html">Data Lifecycle</a>, <a href="https://lua-api.factorio.com/2.1.24/classes/LuaSettings.html">LuaSettings</a>.</p>
+      </section>
+      <section id="prototypes">
+        <h2>3. Прототип — описание типа, объект — конкретная вещь</h2>
+        <p><strong>Прототип</strong> — например, описание предмета <code>iron-plate</code>, хаба <code>space-platform-hub</code> или собственного спрайта. В data stage это Lua-таблицы заданного формата. <code>data:extend({...})</code> добавляет определения, <code>data.raw[type][name]</code> даёт доступ к уже объявленным.</p>
+        <p><strong>Экземпляр</strong> — конкретный хаб на конкретной платформе: у него собственные инвентарь, секции, сила и жизненный цикл. В runtime он доступен как <code>LuaEntity</code>, платформа — как <code>LuaSpacePlatform</code>, секция — как <code>LuaLogisticSection</code>.</p>
+        <p>В runtime прототипы уже построены. <code>prototypes</code> позволяет их читать, но <code>data.raw</code> здесь нет и рецепт-прототип на лету не переписывают. Некоторые runtime-свойства объектов и силы менять можно — это отдельные операции API, не редактирование прототипа.</p>
+        <p>Мод может добавлять новые прототипы, управлять существующими объектами либо сочетать оба подхода. Наличие <code>data.lua</code> само по себе не означает, что мод создаёт новые здания: там могут быть только спрайты, GUI-стили или советы.</p>
+        <p>API 2.1.24: <a href="https://lua-api.factorio.com/2.1.24/index-prototype.html">Prototype API</a>, <a href="https://lua-api.factorio.com/2.1.24/classes/LuaPrototypes.html">LuaPrototypes</a>.</p>
+      </section>
+      <section id="modules">
+        <h2>4. Файл модуля — не ещё одна точка входа движка</h2>
+        <p>Папки вроде <code>logic/</code> и <code>runtime/</code> — выбор автора, а не специальные каталоги Factorio. Игра не обходит их автоматически. Код начинает исполняться, когда входной файл подключает его через <code>require</code>.</p>
+        <pre><code class="language-lua" data-example="generic-requires">local overview = require('runtime.overview')
+local editor = require('runtime.editor')</code></pre>
+        <p>Это условный пример организации <code>control.lua</code>; такие имена модулей здесь не обозначают файлы существующего проекта. Модуль обычно возвращает таблицу функций. Переменная <code>overview</code> содержит такую таблицу; выражение <code>overview.on_click</code> получает функцию, а <code>overview.on_click(event)</code> вызывает её. Повторный <code>require</code> того же runtime-модуля использует кеш загрузки, а не создаёт второй экземпляр его кода.</p>
+        <p>Подключения делают при загрузке скриптов. Factorio не разрешает <code>require</code> в обработчиках событий, консоли и внутри <code>remote.call</code>. Это не механизм динамической подгрузки кода по клику.</p>
+        <div id="dependency-meanings" data-subsection>
+          <h3>Три разных смысла связи</h3>
+          <ul>
+            <li><code>info.json → dependencies</code> — требования к набору модов и порядок загрузки. Зависимость не объединяет их runtime-память.</li>
+            <li><code>require('__other-mod__.module')</code> — загрузка файла другого мода в окружение вызывающего. Это переиспользование кода, не доступ к его приватному <code>storage</code>.</li>
+            <li><code>remote.add_interface</code> / <code>remote.call</code> — явно опубликованные функции для взаимодействия модов. Это синхронный вызов API другого мода, а не сообщение по сети.</li>
+          </ul>
+          <p>Само наличие зависимости не публикует API. Для взаимодействия нужен явно выбранный контракт: общая библиотека, remote-интерфейс или другой предусмотренный механизм. Глобальная переменная одного runtime-мода не становится общей для всех.</p>
+          <p>API 2.1.24: <a href="https://lua-api.factorio.com/2.1.24/auxiliary/libraries.html">Libraries / require</a>, <a href="https://lua-api.factorio.com/2.1.24/classes/LuaRemote.html">LuaRemote</a>. Разбор синтаксиса: <a href="lua-for-factorio.html#functions">функции и модули</a>.</p>
+        </div>
+      </section>
+      <section id="lifecycle">
+        <h2>5. Загрузка сохранения — отдельный жизненный цикл</h2>
+        <p>Важно различать <em>исполнение файла</em> и <em>вызов зарегистрированной функции</em>. При каждом старте сохранения <code>control.lua</code> исполняется заново, а <code>on_init</code> — нет.</p>
+        <div class="overflow-auto">
+          <table id="save-startup-callbacks">
+            <caption>Подготовка сохранения и ограничения lifecycle-вызовов</caption>
+            <thead>
+              <tr><th scope="col">Момент</th><th scope="col">Назначение и ограничения</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Верхний уровень <code>control.lua</code></th><td>Загрузить код и зарегистрировать обработчики. <code>game</code> недоступен; сохранённый <code>storage</code> ещё не восстановлен. Не инициализировать здесь состояние карты.</td></tr>
+              <tr><th scope="row"><code>script.on_init</code></th><td>Мод впервые появился в этом сохранении: новая карта либо добавление мода. Можно читать и менять <code>game</code> и <code>storage</code>.</td></tr>
+              <tr><th scope="row">Применимые миграции</th><td>Переход существующего сохранения к новым данным. Игра помнит применённые имена файлов из <code>migrations/</code> и не выполняет их повторно.</td></tr>
+              <tr><th scope="row"><code>script.on_load</code></th><td>Мод уже был в сохранении, в том числе при подключении к мультиплееру. <code>game</code> недоступен; <code>storage</code> можно читать, но нельзя менять. Только восстановление локальных ссылок, нужных метатаблиц и условных подписок.</td></tr>
+              <tr><th scope="row"><code>script.on_configuration_changed</code></th><td>Если изменилась конфигурация: версии, набор модов, startup-настройки и другие перечисленные в API условия. Можно дополнять старый <code>storage</code> и менять игру. Это не callback любой загрузки.</td></tr>
+              <tr><th scope="row">Обычные игровые события</th><td>После подготовки сохранения обработчики получают доступ к игровому состоянию в пределах своего API.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Для нового мода ветка идёт через <code>on_init</code>, затем применимые миграции; <code>on_load</code> ему не вызывают. Для уже существовавшего — миграции, восстановление <code>storage</code> перед <code>on_load</code> и сам <code>on_load</code>. После этого при необходимости вызывают <code>on_configuration_changed</code>. Полная схема — в официальном Data Lifecycle.</p>
+        <p><strong><code>on_load</code> — не «удобный init после загрузки».</strong> Присоединившийся клиент должен восстановить то же Lua-окружение, что уже есть у остальных. Изменение мира или сохраняемых данных в этот момент нарушило бы детерминизм. Если восстанавливать нечего, обработчик не нужен.</p>
+        <p>Функция с именем <code>migrate</code> в произвольном Lua-модуле не запускается автоматически. Это обычная функция, пока автор сам её не вызовет. Автоматический механизм файлов <code>migrations/</code> — отдельная возможность движка.</p>
+        <p>API 2.1.24: <a href="https://lua-api.factorio.com/2.1.24/auxiliary/data-lifecycle.html#save-startup">Save Startup</a>, <a href="https://lua-api.factorio.com/2.1.24/auxiliary/migrations.html">Migrations</a>.</p>
+      </section>
+      <section id="state">
+        <h2>6. Где живёт состояние</h2>
+        <ul>
+          <li><strong>Локальные переменные и обычные глобальные переменные Lua</strong> — живут в текущем Lua-окружении. Автоматически в сохранение не записываются. При загрузке код создаёт их заново.</li>
+          <li><strong><code>storage</code></strong> — сохраняемая таблица конкретного мода. Подходит для собственной модели, реестров и данных, необходимых после загрузки.</li>
+          <li><strong>Состояние объектов движка</strong> — инвентарь, группа секции, GUI и его tags принадлежат игре. Их не надо путать с произвольными полями Lua-таблицы.</li>
+        </ul>
+        <p>До Factorio 2.0 таблицу <code>storage</code> называли <code>global</code>. Это специальное старое имя API, а не утверждение «все глобальные переменные сохраняются».</p>
+        <pre><code class="language-lua" data-example="state-init">local function ensure_state()
+  storage.players = storage.players or {}
+end
+
+script.on_init(ensure_state)
+script.on_configuration_changed(ensure_state)</code></pre>
+        <p><strong>Учебный пример:</strong> оба lifecycle-пути создают отсутствующее поле, но не обнуляют существующие данные при обновлении. Реальная миграция сложнее, если формат значения изменился. Нельзя просто добавить поле только в <code>on_init</code> и ожидать, что оно появится в старом сохранении.</p>
+        <p>В <code>storage</code> допустимы базовые значения, таблицы и ссылки на Factorio LuaObjects; функции сохранять нельзя. Обычные метатаблицы не сохраняются, для зарегистрированных метатаблиц есть специальная поддержка API. Сохранённая ссылка на сущность не делает её бессмертной: перед использованием проверяют <code>entity.valid</code>.</p>
+        <p>Разделяйте игровую модель и представление. Например, выбранный режим сущности может жить в состоянии мода или объекта, а свёрнутость окна — в GUI либо в отдельной per-player записи. Закрытие окна само по себе не должно неявно отменять настройку сущности. Конкретную схему хранения выбирает автор мода.</p>
+        <div id="multiplayer-state" data-subsection>
+          <h3>Почему это важно в мультиплеере</h3>
+          <p>Участники исполняют одну и ту же детерминированную симуляцию, включая код модов. Данные, влияющие на решение, должны совпадать: храниться в сохраняемом состоянии либо одинаково восстанавливаться. Локальный изменяемый кеш опасен, если после подключения нового клиента его пустота меняет результат решения. Не любой локальный кеш запрещён: безопасен тот, чья история не меняет наблюдаемое поведение.</p>
+          <p>API 2.1.24: <a href="https://lua-api.factorio.com/2.1.24/auxiliary/storage.html">Storage</a>, <a href="https://lua-api.factorio.com/2.1.24/classes/LuaEntity.html#valid">валидность объекта</a>. Про Lua-ссылки и копии: <a href="lua-for-factorio.html#api-objects">отдельный разбор</a>.</p>
+        </div>
+      </section>
+      <section id="events">
+        <h2>7. Событие — движок вызвал вашу функцию</h2>
+        <p><code>script.on_event(event_id, handler)</code> регистрирует функцию. Движок вызывает её, когда возникает указанное событие, и передаёт таблицу с данными. Для клика это, в частности, <code>event.element</code>, <code>event.player_index</code> и <code>event.tick</code>. Для смены состояния платформы — <code>event.platform</code>. Поля зависят от типа события.</p>
+        <pre><code class="language-lua" data-example="generic-dispatch">script.on_event(defines.events.on_gui_click, function(event)
+  if overview.on_click(event) then
+    return
+  end
+  editor.on_click(event)
+end)</code></pre>
+        <p>Учебный диспетчер передаёт событие двум модулям по очереди. Возвращаемое <code>true</code> означает «этот модуль распознал событие» <em>только по выбранной здесь договорённости</em>. Это не специальное требование Factorio к возвращаемому значению GUI-handler и не отмена события для других модов.</p>
+        <p><strong>Один handler на событие у одного мода.</strong> Новый <code>script.on_event</code> для того же события заменяет старый обработчик, а не дописывается к нему. Для нескольких потребителей нужен единый диспетчер или библиотека маршрутизации. Бездумно вставленный пример из урока может отключить существующий GUI.</p>
+        <p>Выполнение — последовательные вызовы, а не фоновый поток на каждую платформу. Внутри обработчика обращение к API может немедленно изменить игру; при этом полёт и другие процессы продолжаются на дальнейших тиках. Нельзя считать, что любой API-вызов обязательно породит «парное» событие: условия доставки, поля и возможность поднять событие скриптом смотрят в документации конкретной операции.</p>
+        <p>Окно не получает произвольный «callback в кнопке». Его элементы создаются отдельно, а обработчик распознаёт их по <code>name</code>, <code>tags</code> и контексту. <code>on_gui_click</code> относится к модовым <code>LuaGuiElement</code>, а не служит универсальным перехватчиком каждой внутренней кнопки ванильных окон.</p>
+        <p>API 2.1.24: <a href="https://lua-api.factorio.com/2.1.24/classes/LuaBootstrap.html#on_event">on_event</a>, <a href="https://lua-api.factorio.com/2.1.24/events.html#on_gui_click">on_gui_click</a>, <a href="https://lua-api.factorio.com/2.1.24/events.html#on_space_platform_changed_state">on_space_platform_changed_state</a>.</p>
+      </section>
+      <section id="ticks">
+        <h2>8. Периодическая работа — по тикам, не через sleep</h2>
+        <p>Тик — шаг симуляции. При нормальной скорости цель игры — 60 тиков в секунду. <code>on_nth_tick(60, handler)</code> означает раз в 60 тиков симуляции, а не гарантию секунды настенного времени: скорость игры и фактический UPS могут отличаться. У обработчиков также есть запуск на тике 0 по правилам API.</p>
+        <p><code>on_tick</code> нужен, когда работа действительно требуется каждый тик. <code>on_nth_tick</code> снижает частоту. Ещё один приём — распределить большой обход на порции и одновременно слушать важные события для немедленной реакции.</p>
+        <p><strong>Условная схема:</strong> раз в 12 тиков обслуживать одну из пяти порций объектов — значит завершать круг за 60 тиков. Важное изменение объекта можно дополнительно слушать событием и обслуживать сразу. Это приём распределения нагрузки, не обязательный алгоритм движка и не требуемые значения интервалов.</p>
+        <p>Дорого не только вычисление Lua: частое чтение больших коллекций API и полная перестройка GUI тоже стоят времени. Отсюда снимки, кеши и адресные обновления. «Вызов раз в секунду» всё ещё может давать заметный рывок, если каждый раз делать огромный обход.</p>
+        <p>API 2.1.24: <a href="https://lua-api.factorio.com/2.1.24/classes/LuaBootstrap.html#on_nth_tick">on_nth_tick</a>.</p>
+      </section>
+      <section id="gui">
+        <h2>9. GUI — дерево нативных объектов, не HTML</h2>
+        <p>У каждого игрока свой <code>player.gui</code>. Из его корней создают дерево <code>LuaGuiElement</code>: frame → flow → button, label, scroll-pane и другие элементы. Движок хранит дерево, рассчитывает размещение и рисует его; мод не рисует всё окно заново каждый кадр.</p>
+        <ul>
+          <li><code>player.gui.screen</code> — самостоятельное окно на экране.</li>
+          <li><code>player.gui.relative</code> — GUI с привязкой к поддерживаемому штатному окну через anchor.</li>
+          <li><code>top</code>, <code>left</code>, <code>center</code> — другие корни с собственным размещением.</li>
+          <li><code>mod-gui</code> — библиотека из core для общего размещения модовых кнопок и рамок; не HTML-фреймворк и не зависимость от Helmod.</li>
+        </ul>
+        <div id="gui-create-and-click" data-subsection>
+          <h3>Минимальный механизм создания и клика</h3>
+          <p><strong>Учебные фрагменты, не патч мода.</strong> Функцию <code>open_lesson(player)</code> должен вызвать ваш обработчик открытия или команда, когда доступен <code>game</code>. Здесь опущены закрытие и локализация, чтобы был виден сам механизм.</p>
+          <pre><code class="language-lua" data-example="gui-builder">local function open_lesson(player)
+  local root = player.gui.screen
+  if root.shm_lesson then
+    root.shm_lesson.destroy()
+  end
+  local frame = root.add{
+    type = 'frame',
+    name = 'shm_lesson',
+    direction = 'vertical',
+    caption = 'Учебное окно',
+  }
+  frame.auto_center = true
+  frame.add{
+    type = 'button',
+    name = 'shm_lesson_refresh',
+    caption = 'Обновить',
+    tags = { action = 'refresh' },
+  }
+end</code></pre>
+          <pre><code class="language-lua" data-example="gui-handler">local function on_lesson_click(event)
+  local element = event.element
+  if not (element and element.valid) then
+    return
+  end
+  if element.name ~= 'shm_lesson_refresh' then
+    return
+  end
+  element.caption = 'Тик: ' .. event.tick
+end
+
+script.on_event(defines.events.on_gui_click, on_lesson_click)</code></pre>
+          <p><code>root.add{...}</code> создаёт дочерний объект; это вызов функции с одной таблицей аргументов. <code>name</code> должен быть уникальным среди детей одного родителя. Для прямого ребёнка работают <code>parent.child_name</code> и <code>parent['child_name']</code>, но это не рекурсивный поиск по всему дереву.</p>
+          <p>Пример меняет только подпись кнопки. Никакая логистика от этого не меняется. Чтобы кнопка управляла игрой, обработчик должен отдельно изменить модель или игровые объекты, а затем отобразить результат. Автоматической двусторонней привязки данных здесь нет.</p>
+        </div>
+        <div id="gui-styles-and-lifecycle" data-subsection>
+          <h3>Стили, строки и жизненный цикл окна</h3>
+          <ul>
+            <li><strong>Стили:</strong> именованный стиль объявляют в data stage, конкретный элемент настраивают в runtime через <code>element.style</code>. Это API Factorio, не CSS. Ширина, отступы, прокрутка и масштаб GUI влияют друг на друга.</li>
+            <li><strong>Локализация:</strong> вместо переводимой строки используют <code>LocalisedString</code>, например <code>{"entity-name.space-platform-hub"}</code>. Перевод выбирает игра для игрока. Строки учебного примера намеренно захардкожены; для production это не образец.</li>
+            <li><strong>Состояние:</strong> <code>tags</code> удобно связывает кнопку с ID платформы или действием. Оно не является ни функцией-обработчиком, ни произвольным хранилищем LuaObjects. Таблицу tags после изменения записывают обратно.</li>
+            <li><strong>Обновление:</strong> новое значение в <code>storage</code> не обновляет подпись само. Её присваивают явно или перестраивают нужный участок. Не стоит сбрасывать все поля ввода периодическим пересозданием окна.</li>
+            <li><strong>Закрытие:</strong> <code>visible = false</code> скрывает элемент, <code>destroy()</code> удаляет его вместе с детьми. Все ссылки на удалённые элементы становятся невалидными. Для штатного механизма открытого окна используют <code>player.opened</code> и соответствующие GUI-события; обработку закрытия проектируют отдельно.</li>
+          </ul>
+          <p>У drop-down, checkbox и choose-elem-button разные события изменения. Если ловить только <code>on_gui_click</code>, это ещё не означает корректную обработку нового выбранного значения.</p>
+          <p>API 2.1.24: <a href="https://lua-api.factorio.com/2.1.24/classes/LuaGui.html">LuaGui</a>, <a href="https://lua-api.factorio.com/2.1.24/classes/LuaGuiElement.html">LuaGuiElement</a>, <a href="https://lua-api.factorio.com/2.1.24/classes/LuaControl.html#opened">player.opened, унаследованный от LuaControl</a>, <a href="https://lua-api.factorio.com/2.1.24/concepts/LocalisedString.html">LocalisedString</a>, <a href="https://lua-api.factorio.com/2.1.24/concepts/Tags.html">Tags</a>.</p>
+        </div>
+      </section>
+      <section id="change-boundaries">
+        <h2>10. Как понять, куда относится будущая доработка</h2>
+        <div class="overflow-auto">
+          <table id="change-layer-map">
+            <caption>Выбор слоя правки и способа проверки</caption>
+            <thead>
+              <tr><th scope="col">Хочу изменить</th><th scope="col">Первый слой для изучения</th><th scope="col">Чем подтвердить результат</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Новый тип предмета, здания, рецепта или спрайта</th><td>Прототипы в <code>data*.lua</code></td><td>Загрузка прототипов и доступность нужного объекта в игре.</td></tr>
+              <tr><th scope="row">Правило принятия решения</th><td>Функции логики и отдельно код применения решения через API</td><td>Не только вычисленные данные, но и реальный игровой эффект.</td></tr>
+              <tr><th scope="row">Новую кнопку или компоновку окна</th><td>Создание дерева GUI, обработчик действия, обновление состояния; при необходимости стиль в data stage</td><td>Состояние GUI, настоящий ввод и визуальный результат.</td></tr>
+              <tr><th scope="row">Новое сохраняемое поле</th><td>Владелец состояния, init и путь обновления старого сохранения</td><td>Новая карта, старое сохранение, save/load; для игрового состояния также мультиплеерные ограничения.</td></tr>
+              <tr><th scope="row">Скорость реакции или нагрузку</th><td>События, порции, инвалидирование кеша, стоимость API-чтений</td><td>Сохранение семантики и отдельный замер, а не только меньше строк Lua.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Чистая функция может пройти тест без игры, но такой тест не доказывает, что API принял её результат или настоящий клик дошёл до кнопки. Загрузка, save/load, игровые эффекты и визуальная раскладка — разные границы проверки.</p>
+        <p>Соответствие этих слоёв конкретным файлам и действиям ищите в <a href="mods.html">отдельных архитектурных разборах модов</a>, а не в общих правилах движка.</p>
+      </section>
+      <section id="self-check">
+        <h2>11. Проверка понимания</h2>
+        <details>
+          <summary>Почему новая функция в runtime/ не начинает вызываться сама?</summary>
+          <p>Factorio автоматически знает только специальные точки входа. Модуль нужно подключить, а функцию — вызвать из зарегистрированного события или другого пути кода.</p>
+        </details>
+        <details>
+          <summary>Почему после добавления поля в on_init старое сохранение всё ещё падает?</summary>
+          <p>Для уже существовавшего мода on_init не повторяется. Нужно продумать дополнение или преобразование состояния при обновлении либо безопасную ленивую инициализацию в допустимом runtime-контексте.</p>
+        </details>
+        <details>
+          <summary>Кнопка изменила подпись. Значит ли это, что изменилось поведение сущности?</summary>
+          <p>Нет. Подпись — состояние GUI. Для игрового эффекта обработчик должен отдельно изменить модель или объект игры; автоматической привязки между подписью и поведением нет.</p>
+        </details>
+        <details>
+          <summary>Зачем разделять чистую логику и работу с игровым API?</summary>
+          <p>Чтобы решение можно было проверять как преобразование обычных данных, а взаимодействие с движком — отдельно. Это удобный приём проектирования, а не требование Factorio к именам каталогов.</p>
+        </details>
+      </section>
+      <section id="sources">
+        <h2>12. Источники и границы достоверности</h2>
+        <ul>
+          <li><a href="https://lua-api.factorio.com/2.1.24/auxiliary/data-lifecycle.html">Factorio 2.1.24: Data Lifecycle</a> — первичный источник порядка стадий и lifecycle-ограничений.</li>
+          <li><a href="https://lua-api.factorio.com/2.1.24/auxiliary/storage.html">Storage</a>, <a href="https://lua-api.factorio.com/2.1.24/classes/LuaBootstrap.html">LuaBootstrap</a>, <a href="https://lua-api.factorio.com/2.1.24/classes/LuaGuiElement.html">LuaGuiElement</a> — состояние, регистрация обработчиков и нативный GUI.</li>
+          <li><code>docs/entities/mod-package.yml</code> — устройство пакета в этом репозитории. Архитектуры отдельных модов находятся в <a href="mods.html">собственном разделе</a>.</li>
+        </ul>
+        <p>Учебные примеры показывают механизм и синтаксис; их работа в игре в рамках этой задачи не проверялась. Они не являются реализацией или спецификацией какого-либо конкретного мода.</p>
+        <p><a href="index.html" rel="prev">← Оглавление</a></p>
+        <p><a href="lua-for-factorio.html" rel="next">Далее: Lua для Factorio →</a></p>
+      </section>
+    </main>
+  </div>
+  <script type="module" data-explanation-components>
+    const initializers = [];
+    const themeHandlers = [];
+    const systemColorScheme = window.matchMedia("(prefers-color-scheme: dark)");
+    let pendingThemeUpdate = Promise.resolve();
+    let followsSystemTheme = false;
+
+    function synchronizeTheme() {
+      pendingThemeUpdate = pendingThemeUpdate.then(async () => {
+        const dark = systemColorScheme.matches;
+        for (const handler of themeHandlers) {
+          try {
+            await handler(dark);
+          } catch (error) {
+            console.error("Не удалось обновить тему визуализации", error);
+          }
+        }
+      });
+      return pendingThemeUpdate;
+    }
+
+    function followSystemTheme(handler) {
+      themeHandlers.push(handler);
+      if (!followsSystemTheme) {
+        systemColorScheme.addEventListener("change", synchronizeTheme);
+        followsSystemTheme = true;
+      }
+      return synchronizeTheme();
+    }
+
+    initializers.push(async () => {
+      const blocks = Array.from(document.querySelectorAll("pre > code[class*='language-']"));
+      if (!blocks.length) return;
+
+      const { default: hljs } = await import("https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/es/core.min.js");
+      if (blocks.some((block) => block.classList.contains("language-lua"))) {
+        const { default: lua } = await import("https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/es/languages/lua.min.js");
+        hljs.registerLanguage("lua", lua);
+      }
+      for (const block of blocks) {
+        try {
+          const language = Array.from(block.classList).find((name) => name.startsWith("language-")).slice(9);
+          if (!hljs.getLanguage(language)) {
+            throw new Error(`Не подключена грамматика ${language}`);
+          }
+          hljs.highlightElement(block);
+        } catch (error) {
+          console.error("Не удалось подсветить блок кода", error);
+        }
+      }
+    });
+
+    initializers.push(async () => {
+      const diagrams = Array.from(document.querySelectorAll("pre.mermaid"), (node) => ({
+        node,
+        source: node.textContent
+      }));
+      if (!diagrams.length) return;
+
+      const { default: mermaid } = await import("https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.esm.min.mjs");
+      await followSystemTheme(async (dark) => {
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "strict",
+          theme: dark ? "dark" : "default",
+          fontFamily: getComputedStyle(document.documentElement).fontFamily
+        });
+        for (const { node, source } of diagrams) {
+          try {
+            node.removeAttribute("data-processed");
+            node.textContent = source;
+            await mermaid.run({ nodes: [node] });
+          } catch (error) {
+            node.removeAttribute("data-processed");
+            node.textContent = source;
+            console.error("Не удалось построить схему", error);
+          }
+        }
+      });
+    });
+
+    const results = await Promise.allSettled(initializers.map((initialize) => initialize()));
+    for (const result of results) {
+      if (result.status === "rejected") {
+        console.error("Не удалось подключить компонент", result.reason);
+      }
+    }
+  </script>
+</body>
+</html>

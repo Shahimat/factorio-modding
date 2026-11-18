@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Общие объяснения архитектуры модов Factorio и Lua, а также отдельный каталог архитектур текущих модов.">
+  <title>От устройства мода к чтению его Lua-кода</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.1.1/css/pico.min.css">
+  <link rel="stylesheet" href="explanation.css">
+</head>
+<body>
+  <div class="container" data-doc-layout>
+    <aside data-doc-toc>
+      <p id="document-toc-title"><strong>На этой странице</strong></p>
+      <nav aria-labelledby="document-toc-title">
+        <ol>
+          <li><a href="#reading-order">Два материала, один маршрут</a></li>
+          <li><a href="#mod-architectures">Архитектуры конкретных модов</a></li>
+          <li><a href="#lookup">Быстро найти ответ</a></li>
+          <li><a href="#evidence">Как читать примеры и источники</a></li>
+          <li><a href="#viewing">Просмотр</a></li>
+        </ol>
+      </nav>
+    </aside>
+    <main class="container">
+      <header>
+        <h1>От устройства мода к чтению его Lua-кода</h1>
+        <p><strong>Factorio 2.1 · объяснения</strong></p>
+        <p>Общие принципы движка и языка — отдельно. Устройство конкретных модов — в своём разделе, чтобы их проектные решения не выглядели обязательными правилами Factorio.</p>
+        <p>Опора общих материалов: официальный API Factorio 2.1.24. Архитектурные разборы привязаны к коду и явно указывают свою ревизию.</p>
+      </header>
+      <section id="reading-order" data-card-section>
+        <h2>1. Два материала, один маршрут</h2>
+        <p>Сначала — общая модель исполнения. Затем — компактный языковой минимум, достаточный для чтения обработчиков, таблиц состояния и GUI. Если синтаксис Lua пока незнаком, второй материал можно держать открытым рядом с первым. После базы можно перейти к отдельному разбору нужного мода.</p>
+        <div class="grid" data-card-grid>
+          <a id="factorio-basics" data-card="link" data-card-hover="on" href="factorio-mod-architecture.html" aria-labelledby="factorio-basics-title">
+            <h3 id="factorio-basics-title">Как устроен и исполняется мод Factorio</h3>
+            <p><strong>01 / АРХИТЕКТУРА</strong></p>
+            <p>Не один <code>main()</code>, а несколько стадий загрузки и набор обработчиков событий.</p>
+            <ul>
+              <li>Точки входа, прототипы и экземпляры игровых объектов.</li>
+              <li>События, тики, сохранения и мультиплеер.</li>
+              <li>Нативный GUI: создание, клики, обновление и закрытие.</li>
+              <li>Границы между логикой, игровым API и представлением.</li>
+            </ul>
+          </a>
+          <a id="lua-basics" data-card="link" data-card-hover="on" href="lua-for-factorio.html" aria-labelledby="lua-basics-title">
+            <h3 id="lua-basics-title">Lua, которого достаточно для Factorio</h3>
+            <p><strong>02 / ЯЗЫК</strong></p>
+            <p>Не курс языка целиком, а инструменты для понимания кода этого проекта.</p>
+            <ul>
+              <li><code>local</code>, <code>nil</code>, условия и операции.</li>
+              <li>Таблицы: запись, список, словарь и общая ссылка.</li>
+              <li>Функции, модули, <code>require</code>, <code>.</code> и <code>:</code>.</li>
+              <li>LuaObjects, копии из API и частые ошибки.</li>
+            </ul>
+          </a>
+        </div>
+        <p><strong>Главное различие.</strong> Прототип описывает, <em>какие</em> объекты вообще существуют в игре. Runtime-код работает с <em>конкретными</em> платформами, хабами, секциями и окнами в текущем сохранении. Таблица Lua, прототип и ссылка на объект движка — не одно и то же.</p>
+        <p>К началу материала: <a href="factorio-mod-architecture.html#mental-model">модель исполнения</a> или <a href="lua-for-factorio.html#dialect">Lua для Factorio</a>.</p>
+      </section>
+      <section id="mod-architectures">
+        <h2>2. Архитектуры конкретных модов</h2>
+        <p>В отдельном каталоге собраны плитки текущих пакетов из <code>mods/</code>. Пока подробный разбор есть только у <code>shm-orbital-logistics</code>: его входы, модули, состояние, контроллер и пути GUI-действий.</p>
+        <p><a href="mods.html" data-link-action><strong>Открыть каталог модов</strong><span aria-hidden="true">→</span></a></p>
+      </section>
+      <section id="lookup">
+        <h2>3. Быстро найти ответ</h2>
+        <div class="overflow-auto">
+          <table id="topic-lookup">
+            <caption>Вопросы по архитектуре Factorio и Lua</caption>
+            <thead>
+              <tr><th scope="col">Вопрос</th><th scope="col">Где читать</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Где «запускается» мод?</th><td><a href="factorio-mod-architecture.html#entry-points">Точки входа и стадии</a></td></tr>
+              <tr><th scope="row">Как организовать файлы маленького и выросшего мода?</th><td><a href="factorio-mod-file-structure.html">Структура файлов и GitHub-примеры</a></td></tr>
+              <tr><th scope="row">Почему <code>on_init</code> не вызывается при каждой загрузке?</th><td><a href="factorio-mod-architecture.html#lifecycle">Жизненный цикл сохранения</a></td></tr>
+              <tr><th scope="row">Кто вызывает обработчик клика?</th><td><a href="factorio-mod-architecture.html#events">Доставка событий</a></td></tr>
+              <tr><th scope="row">Как общие принципы применены в конкретном моде?</th><td><a href="mods.html">Архитектуры модов</a></td></tr>
+              <tr><th scope="row">Почему изменение таблицы ничего не поменяло в GUI?</th><td><a href="lua-for-factorio.html#api-objects">Обычная таблица и API</a></td></tr>
+              <tr><th scope="row">Почему <code>0</code> проходит условие?</th><td><a href="lua-for-factorio.html#values">Значения и условия</a></td></tr>
+              <tr><th scope="row">Где использовать <code>pairs</code>, а где <code>ipairs</code>?</th><td><a href="lua-for-factorio.html#tables">Таблицы и обход</a></td></tr>
+              <tr><th scope="row">Что переживает сохранение?</th><td><a href="factorio-mod-architecture.html#state">Состояние мода</a></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section id="evidence">
+        <h2>4. Как читать примеры и источники</h2>
+        <p><strong>API 2.1.24</strong> — правило из официальной документации, со ссылкой на соответствующий раздел.</p>
+        <p><strong>По коду</strong> — сведения из конкретного мода в его отдельном архитектурном разборе либо небольшой языковой пример, а не правило устройства всех модов.</p>
+        <p><strong>Учебный пример</strong> — специально сокращённый код, не готовая правка Orbital Logistics. Его не следует добавлять вторым обработчиком поверх существующего.</p>
+        <p><strong>Проверено в игре</strong> — утверждение, для которого назван игровой сценарий и обозначены границы проверки.</p>
+        <p>Объяснения не заменяют спецификацию: устройство модов описано в <code>docs/entities/</code>, проверки — в связанных <code>docs/behavior/</code>. Карта документации проекта — <code>context/index.yml</code>.</p>
+        <p>Внешние ссылки на исходники ведут в публичный репозиторий. Ветка <code>main</code> в интернете может отставать от рабочей копии; архитектурный разбор также указывает локальные пути и ревизию. Сервер объяснений не раздаёт корень репозитория.</p>
+      </section>
+      <section id="viewing">
+        <h2>5. Просмотр</h2>
+        <p><code>npm run explanation</code> запускает localhost-просмотр с автоматическим открытием оглавления и обновлением HTML. Файл <code>docs/explanation/index.html</code> можно открыть и напрямую в браузере.</p>
+        <p>Оглавление всегда открыто: на широком экране оно находится слева, на узком — сверху. Порядок его пунктов совпадает с нумерацией разделов; JavaScript для навигации не нужен.</p>
+        <p>Страница использует Pico CSS 2.1.1 с CDN и общий файл <code>explanation.css</code>, без встроенных стилей. Оформление следует светлой или тёмной теме системы; без CDN текст и ссылки остаются доступны как обычный HTML.</p>
+        <p>Текст и схемы объяснений доступны без интернета. На страницах с Lua подсветка загружается через highlight.js с CDN; без него код остаётся читаемым обычным текстом.</p>
+        <p><a href="https://lua-api.factorio.com/2.1.24/auxiliary/data-lifecycle.html">Официальная схема жизненного цикла Factorio 2.1.24 →</a></p>
+        <p>База: <a href="factorio-mod-architecture.html" rel="next">архитектура Factorio</a> → <a href="lua-for-factorio.html">Lua для Factorio</a>. Практика: <a href="mods.html">архитектуры модов</a>.</p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
