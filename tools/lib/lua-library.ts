@@ -1,4 +1,4 @@
-import { cp, readFile } from 'node:fs/promises';
+import { cp, lstat, readFile, unlink } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 
 import { isExcludedFromPack } from './pack-filter.ts';
@@ -42,7 +42,13 @@ export async function copyLuaLibraries(
 ): Promise<void> {
   for (const name of luaLibraries([...libraries])) {
     const source = join(repository, 'packages', name);
-    await cp(source, join(destination, name), {
+    const target = join(destination, name);
+    // A dev symlink (playing the working-copy mod directly) gets copied into
+    // staging by the generic mod copy; a library may replace that link, but
+    // never silently overwrite real staged content.
+    const existing = await lstat(target).catch(() => undefined);
+    if (existing?.isSymbolicLink()) await unlink(target);
+    await cp(source, target, {
       recursive: true,
       errorOnExist: true,
       force: false,

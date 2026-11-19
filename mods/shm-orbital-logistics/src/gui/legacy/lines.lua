@@ -1,8 +1,14 @@
+-- [FROZEN 2026-11-19] The supply-lines window is parked, not maintained: the
+-- owner froze the whole feature (domain sync and gui) for a later round.
+-- Nothing requires this file; the knowledge lives in the orbital-logistics
+-- entity and git history. Revival starts from the entity section, not here.
+--
 -- The "Supply lines" window: line selection, creation, renaming and
 -- deletion, an item header and a participant table. Edits are collected
 -- from the fields on "Apply" and go to `runtime.lines.sync`. Spec,
 -- section 7.
-
+--
+-- [FROZEN] require paths below refer to pre-freeze layout and are kept as-is.
 local logic = require('logic.lines')
 local lines = require('runtime.lines')
 local controller = require('runtime.controller')

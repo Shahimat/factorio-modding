@@ -8,6 +8,10 @@ goals:
     file: goal--ui-test-engine.yaml
     status: planned
     one_liner: Полностью перенести игровое покрытие на собственный движок и отказаться от FactorioTest после паритета.
+  - key: orbital-route-dynamics
+    file: goal--orbital-route-dynamics.yaml
+    status: planned
+    one_liner: Вернуть игровое покрытие динамики маршрута (перелёты, короткие стоянки, ручной пропуск) после вывода FactorioTest gui-набора.
   - key: toolchain
     file: goal--toolchain.yaml
     status: active

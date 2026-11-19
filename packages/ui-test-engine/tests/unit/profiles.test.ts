@@ -10,7 +10,7 @@ test('counter stays base-only while orbital loads the real mod and installed exp
   assert.ok(counter.some((item) => item.name === 'shm-ui-test-fixture' && item.enabled));
   assert.ok(BUILTINS.every((name) => counter.some((item) => item.name === name && !item.enabled)));
   const orbital = profileFor('orbital');
-  assert.deepEqual(orbital.mods, [{ name: 'shm-orbital-logistics', source: 'mods/shm-orbital-logistics' }]);
+  assert.deepEqual(orbital.mods, [{ name: 'shm-orbital-logistics', source: 'mods/shm-orbital-logistics', libraries: ['gui-engine'] }]);
   assert.ok(BUILTINS.every((name) => modList(orbital).mods.some((item) => item.name === name && item.enabled)));
   assert.ok(!modList(orbital).mods.some((item) => item.name === 'shm-ui-test-fixture'));
   assert.ok(orbital.simulationMods.includes('shm-orbital-logistics'));

@@ -257,9 +257,12 @@ directed_depots:
     и нагрузочный бюджет нового пути отдельными живыми сценариями не приняты.
 
 paths:
-  mods/shm-orbital-logistics/src/gui/overview.lua: "окно обзора — кнопка, карточки платформ, маршрут, обработчики GUI-событий"
-  mods/shm-orbital-logistics/src/gui/lines.lua: окно линий снабжения
-  mods/shm-orbital-logistics/src/gui/places_picker.lua: выбор мест иконками и кнопкой выбора игры
+  mods/shm-orbital-logistics/src/gui/modal/modal.lua: "корневой компонент модалки — заголовок, viewport, список строк платформ"
+  mods/shm-orbital-logistics/src/gui/modal/feat/platform_row.lua: "строка платформы — toggle, статус, петля маршрута, detail"
+  mods/shm-orbital-logistics/src/gui/modal/feat/platform_detail.lua: "детальная часть — предупреждения, секции, отдача, исключения"
+  mods/shm-orbital-logistics/src/gui/modal/widget/route_bar.lua: "петля расписания — планеты, кольцо, стрелки"
+  mods/shm-orbital-logistics/src/gui/btn-modal-open/button.lua: "кнопка открытия в рамке mod-gui"
+  mods/shm-orbital-logistics/src/gui/legacy/lines.lua: "замороженное окно линий — не подключается"
   mods/shm-orbital-logistics/logic/depot.lua: чистая политика направления, качества, конфликтов и защиты доноров
   mods/shm-orbital-logistics/runtime/depot.lua: владение исходниками, private mirrors, настоящие капсулы и очистка
   mods/shm-orbital-logistics/runtime/controller.lua: снимки, кеш силы/группы и порядок legacy/managed фаз
@@ -280,14 +283,14 @@ groups: |
   даже если `[cargo]` уже есть. У строки «Свой запас» нет пикера мест;
   при смене её назначения на «Склад» пустой список мест даёт направленный
   склад на любой орбите, up/proxy=true. Источник — статическое чтение `runtime/groups.lua`
-  (`name_for`, `rename`) и `src/gui/overview.lua` (`apply_purpose`),
+  (`name_for`, `rename`) и `src/gui/modal/feat/apply.lua` (`apply.purpose`),
   2026-11-14; это не приёмка всех полей назначения в игре.
 
 overview_button: |
   Штатная кнопка обзора живёт в общей рамке mod-gui, как кнопка Helmod.
   Сохраняется собственный значок; зависимость от Helmod не нужна.
   Канон размеров/отступов и идемпотентный перенос старой кнопки из gui.top —
-  overview.ensure_button в src/gui/overview.lua, оформление ванильными
+  open_button.ensure в src/gui/btn-modal-open/button.lua, оформление ванильными
   графическими наборами — shm_ol_mod_button в data.lua.
   ensure_button вызывается и при секундном refresh_all для подключённых
   игроков: рабочая копия до релиза сохраняет номер, поэтому одной миграции
@@ -326,7 +329,7 @@ overview_route: |
   определения неактивных interrupts не разворачиваются в маршрут.
 
   Канон модели — logic/overview_route.lua; геометрии — logic/overview_layout.lua.
-  src/gui/overview.lua отделяет состав от подсветки: при прежних остановках
+  widget/route_bar.lua отделяет состав от подсветки: при прежних остановках
   и числе колонок сохраняются те же элементы. На стоянке одна планета имеет
   видимое оранжевое кольцо, в полёте одна стрелка активна, планеты не выделены.
   Круговая стрелка — utility/reset_white с явным масштабом и растяжением
@@ -342,7 +345,7 @@ overview_route: |
   Стиль активной кнопки убирает квадратный фон через *_graphical_set.
   Размер планеты и геометрия цепочки сохраняются; внешнее кольцо масштабируется
   вместе с GUI. Канон размеров — logic/overview_layout.lua, размещения —
-  fill_route в src/gui/overview.lua. Версия структуры в signature
+  fill_route в src/gui/modal/widget/route_bar.lua. Версия структуры в signature
   обновляет открытый GUI с прежним маленьким дочерним кольцом при refresh,
   даже когда номер пакета остался прежним. Визуальный контракт и его
   единственный игровой владелец — orbital-planet-ring-scales-with-gui.
@@ -368,7 +371,7 @@ overview_route: |
 
 panel: |
   В `1ed26a3` относительную панель заменило модальное окно
-  `src/gui/overview.lua`. Следующее описание прежней раскладки —
+  `runtime/overview_gui.lua` (файл разобран в раунде gui-engine). Следующее описание прежней раскладки —
   историческое, не гарантия нынешнего GUI; сохраняющиеся свойства текущего
   окна перечислены в конце поля.
   Панель у окна хаба (`runtime/panel.lua`). Положение — настройка игрока
@@ -446,16 +449,16 @@ panel: |
   это не снимает отдельного
   ограничения на сброс при импорте с планеты под ним. Источник — статическое
   чтение `fill_warnings`, `depot_source_problems`, `refresh_all` в
-  `src/gui/overview.lua`, `source_problems` в `logic/tags.lua` и
+  `fill_warnings` в `src/gui/modal/feat/detail_model.lua`, `source_problems` в `logic/tags.lua` и
   обработчика `on_nth_tick(60)` в `control.lua`, 2026-11-12.
   Длинные тултипы исключений собираются вложенными `LocalisedString`,
   чтобы каждый узел укладывался в лимит 20 параметров: `items_tooltip`
   группирует листья и рекурсивно объединяет их. Это статически сверено
-  по `src/gui/overview.lua` 2026-11-12, не новый тест лимита в игре.
+  по `runtime/overview_gui.lua` 2026-11-12 (файл разобран в раунде gui-engine), не новый тест лимита в игре.
   В старом отчёте `1ed26a3:.ops/ol-panel-item-details/reports/1.md`
   для Factorio 2.1.17 отмечены отсутствие категории `planet` в LuaPrototypes
   и риск буквального показа `[planet=…]` для непланеты вроде
-  `solar-system-edge`. В нынешнем `src/gui/overview.lua:place_link`
+  `solar-system-edge`. В нынешнем `src/gui/modal/feat/detail_model.lua` (`place_link`)
   тег по-прежнему строится для любого известного `space_location`;
   визуальный fallback непланет после смены интерфейса не перепроверен.
 
@@ -530,17 +533,27 @@ ui_test_adapter: |
   вызывает production-handler. Это нужно обычной world-приёмке очистки.
 
 places_picker: |
-  Выбор мест (`src/gui/places_picker.lua`) — без ввода имён и без ряда всех
+  Выбор мест — компонент `src/gui/modal/widget/picker.lua`: без ввода имён и
+  без ряда всех
   планет, которых у модов планет бывает очень много: выбранные места
   иконками (нажатие убирает) и кнопка «+» — стандартное окно выбора места
   игры с поиском (`choose-elem-button`, `elem_type = 'space-location'`).
-  Одиночный выбор («откуда» в окне линий) — одна такая кнопка, пустая —
-  «любое место». Выбор хранится в `tags` контейнера. Первая версия —
+  Одиночный выбор — одна такая кнопка, пустая —
+  «любое место». Выбор живёт в состоянии компонента, каждое изменение
+  уходит владельцу строки на авто-применение. Прежний императивный
+  `runtime/places_picker.lua` разобран в раунде gui-engine; окно линий с
+  одиночным выбором заморожено (см. `lines`). Первая версия —
   ряд переключателей всех открытых планет — отвергнута владельцем.
 
 lines: |
-  Линии снабжения (`logic/lines.lua`, `runtime/lines.lua`, окно
-  `src/gui/lines.lua`, команда `/shm-orbital-lines`). Линия — шапка из
+  [FROZEN 2026-11-19] Линии снабжения заморожены целиком решением владельца:
+  `lines.sync` больше не вызывается рантаймом, окно убрано (парк —
+  `src/gui/legacy/lines.lua`), команда `/shm-orbital-lines` снята, группы
+  старых сохранений не зачищаются. Возможные остаточные группы из старых
+  сохранений после заморозки ведут себя как обычные ручные секции: ни одна
+  строка секций не считается принадлежащей линии. Знания сохранены ниже и в
+  behavior orbital-supply-line-syncs-participants (verified: false).
+  Историческое описание (до заморозки): линия — шапка из
   предметов с качеством и количеством и участники: хабы и грузовые
   площадки. У хаба — роль (получатель, склад, груз, свой запас), места,
   «откуда», источник и множитель; у площадки — только множитель.
@@ -607,6 +620,12 @@ testing: |
   качеством и множителем секции.
 
 gui_test_status: |
+  [FROZEN 2026-11-19] Набор tests/ingame/gui.lua (FactorioTest, тег gui) выведен
+  из стенда при переходе GUI на модалку gui-engine и заморозке линий; показатели
+  ниже — исторические, к текущему коду не применяются. Актуальная приёмка GUI —
+  нативные профили ui-test-engine (orbital / orbital-ring / orbital-depot) и
+  behaviors orbital-row-expands-by-native-input, orbital-detail-sets-purpose,
+  orbital-planet-ring-scales-with-gui.
   На Factorio 2.1.24 mac-arm64 2026-11-14 после исправления раскладки полный
   GUI-набор дал 24 PASS / 4 FAIL; три проверки геометрии и шесть маршрута прошли.
   На исходной версии до правок кнопки и демо (20ec00ce) независимый изолированный
@@ -623,24 +642,29 @@ gui_test_status: |
   исправления кнопки, демо, раскладки и маршрута.
 
 native_ui_testing: |
-  npm run test:ui:orbital из корня или npm run test:ui -w shm-orbital-logistics
+  npm run test:ui из корня или npm run test:ui -w shm-orbital-logistics
   запускает настоящий мод со Space Age в изолированном ui-test-engine.
-  Три native клика открывают overview, разворачивают и сворачивают одну
-  карточку платформы. Проверяются исходные GUI-цели и get_mod(), expanded,
-  наличие контента, tooltip, native-координаты кнопки имени до/после раскрытия,
-  стабильные настройки viewport и PNG. Отрицательная проба с --negative отключает
-  только финальный переключатель и должна вернуть код 1.
-  Нативное покрытие текущей карточки — behaviors orbital-card-collapses-by-native-input
+  Три native клика открывают модалку, раскрывают и сворачивают одну
+  строку платформы. Проверяются исходные GUI-цели и get_mod(), раскрытость,
+  наличие детальной части, tooltip, native-координаты кнопки имени до/после
+  раскрытия, стабильные настройки viewport и PNG. Отрицательная проба с
+  --negative отключает только финальный переключатель и должна вернуть код 1.
+  Нативное покрытие строки — behaviors orbital-row-expands-by-native-input
   и orbital-overview-layout-stays-stable;
   устройство engine, локатора и image oracle — entity ui-test-engine.
-  Старую относительную панель и весь набор GUI-тестов эта проверка не принимает.
+  Старую относительную панель, карточки прежнего обзора и весь набор
+  GUI-тестов FactorioTest эта проверка не принимает (набор выведен при
+  переходе GUI на модалку).
   В той же сцене задан приостановленный цикл из трёх остановок: проверяются
   порядок, замыкающая стрелка, одна активная планета и сохранность элементов
-  при настоящих кликах/обновлении как целостность fixture, не приёмка динамики.
+  при настоящих кликах/обновлении как целостность fixture, не приёмка динамики
+  (динамика маршрута — behavior orbital-route-shows-schedule-loop, verified:
+  false до нового игрового владельца).
   Профиль npm run test:ui:orbital-ring отдельно принимает внешний контур,
-  масштабирование и ремонт старого открытого GUI; его матрица и ограничения —
+  масштабирование 100–200% и восстановление внешне повреждённого кольца;
+  его матрица и ограничения —
   behavior orbital-planet-ring-scales-with-gui. Реальные полёты, повторы,
-  ручной пропуск и многозвенное плечо остаются у FactorioTest по
+  ручной пропуск и многозвенное плечо остаются без игрового владельца по
   orbital-route-shows-schedule-loop. Правило владения — game-test-ownership.
   Профиль orbital-depot отдельно проверяет направление и proxy всего блока,
   общую группу на двух хабах, неизменность фильтров/множителей и честные managed
@@ -727,9 +751,9 @@ remote_interface: |
 behaviors:
   - orbital-depot-direction-controls
   - orbital-section-purpose-from-group-tag
-  - orbital-hub-panel-sets-purpose
+  - orbital-detail-sets-purpose
   - orbital-panel-collapses-to-button
-  - orbital-card-collapses-by-native-input
+  - orbital-row-expands-by-native-input
   - orbital-overview-button-matches-mod-gui
   - orbital-overview-layout-stays-stable
   - orbital-route-shows-schedule-loop

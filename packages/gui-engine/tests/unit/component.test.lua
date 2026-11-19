@@ -338,4 +338,109 @@ describe("gui-engine components", function()
     assert_eq(engine:context(id):get("amount"), 5)
     assert_eq(creates, 1)
   end)
+
+  it("window api mounts per player, toggles and links the drag target", function()
+    local Root = {
+      view = {
+        type = "frame", name = "shm_win", direction = "vertical",
+        children = {
+          { type = "empty-widget", name = "shm_win_drag", style = "draggable_space_header" },
+          { type = "label", caption = "body" },
+        },
+      },
+    }
+    local engine, _, adapter, host = fixture({Root = Root})
+    local args = { player_index = 1, host = host, name = "Root", key = "win",
+      props = { width = 400 }, center = false, drag = "shm_win_drag" }
+    engine:open_window(args)
+    assert_eq(#host.children, 1)
+    assert_true(engine:window_open("win"))
+    local frame = engine:window_element("win")
+    assert_true(frame.children[1].drag_target == frame)
+    engine:close_window("win")
+    assert_false(engine:window_open("win"))
+    engine:toggle_window(args)
+    assert_true(engine:window_open("win"))
+    assert_eq(#host.children, 1)
+    -- Windows are isolated per key; the key embeds the player index.
+    assert_false(engine:window_open("other"))
+  end)
+
+  it("window location save and restore keeps the shift policy honest", function()
+    local Root = { view = { type = "flow", name = "shm_shift_win", children = {
+      { type = "label", caption = "body" },
+    } } }
+    local engine, _, adapter, host = fixture({Root = Root})
+    local args = { player_index = 1, host = host, name = "Root", key = "shift", props = {} }
+    engine:open_window(args)
+    local frame = engine:window_element("shift")
+    frame.location = { x = 0, y = 0 }
+    assert_false(engine:window_location_saved("shift"))
+    engine:window_location_save("shift")
+    frame.location = { x = 200, y = 200 }
+    assert_true(engine:window_location_saved("shift"))
+    engine:window_location_restore("shift")
+    assert_false(engine:window_location_saved("shift"))
+    assert_true(frame.location.x == 0 and frame.location.y == 0)
+  end)
+
+  it("a failed style patch is cleaned up so the next pass recreates the node", function()
+    local engine, _, adapter, host = fixture({Broken = {
+      view = {type = "flow", direction = "vertical", style_mods = {horizontal_spacing = 4}},
+    }})
+    -- Factorio rejects a spacing property on the wrong flow direction; the
+    -- patch dies after adapter.create already attached the element.
+    local real_patch = adapter.patch
+    local patch_calls = 0
+    adapter.patch = function(...)
+      patch_calls = patch_calls + 1
+      if patch_calls == 1 then
+        error("Expected Table or Flow or HorizontalFlow style type but was VerticalFlow")
+      end
+      return real_patch(...)
+    end
+    local mount_ok = pcall(function() engine:mount(host, "Broken", {key = "root"}) end)
+    assert_false(mount_ok)
+    -- The half-built element must not linger in the host: the next pass
+    -- recreates the node instead of colliding with its name.
+    assert_eq(#host.children, 0)
+    engine:refresh()
+    assert_eq(#host.children, 1)
+    assert_eq(adapter.creates, 2)
+  end)
+
+  it("a renamed keyed child is disposed before its replacement is created", function()
+    local Parent = {
+      state = {next = false},
+      render = function(ctx)
+        local key = ctx:get("next") and "replaced" or "original"
+        return {type = "flow", children = {
+          {component = "Named", key = key},
+        }}
+      end,
+    }
+    local engine, _, adapter, host = fixture({Parent = Parent, Named = {
+      view = {type = "label", name = "shm_fixed_name", caption = "instance"},
+    }})
+    local sequence = {}
+    local real_create = adapter.create
+    adapter.create = function(host_element, options)
+      sequence[#sequence + 1] = "create:" .. tostring(options.name)
+      return real_create(host_element, options)
+    end
+    local real_destroy = adapter.destroy
+    adapter.destroy = function(element)
+      if element and element.valid then sequence[#sequence + 1] = "destroy:" .. tostring(element.name) end
+      return real_destroy(element)
+    end
+    local id = engine:mount(host, "Parent", {key = "root"})
+    assert_eq(#host.children, 1)
+    sequence = {}
+    engine:context(id):set("next", true)
+    -- The replacement keeps the same explicit element name: creating it
+    -- before disposing the predecessor would collide in Factorio.
+    assert_eq(sequence[1], "destroy:shm_fixed_name")
+    assert_eq(sequence[2], "create:shm_fixed_name")
+    assert_eq(#host.children, 1)
+  end)
 end)

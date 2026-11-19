@@ -286,5 +286,5 @@ limitations:
 engine_evidence: docs/entities/engine-ui-simulations.yml
 features_enabled: [native-simulation-input, outer-game-screenshots, isolated-profile, json-report, semantic-png-checks, real-mod-gui, native-sprite-targets, title-image-oracle, ring-image-oracle, depot-image-oracle, ordinary-world-depot]
 features_disabled: [desktop-automation, mcp, direct-handler-invocation, golden-image-regression]
-behaviors: [ui-test-engine-native-poc, native-e2e-spec-api, ui-artifacts-cleanup, orbital-card-collapses-by-native-input, orbital-planet-ring-scales-with-gui, orbital-depot-direction-controls, gui-engine-native-examples]
+behaviors: [ui-test-engine-native-poc, native-e2e-spec-api, ui-artifacts-cleanup, orbital-row-expands-by-native-input, orbital-planet-ring-scales-with-gui, orbital-depot-direction-controls, gui-engine-native-examples]
 conventions: [testing, game-test-ownership, package-layout, verification, secrets, engine-facts]

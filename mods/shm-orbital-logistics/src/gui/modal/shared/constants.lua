@@ -1,8 +1,8 @@
--- Shared constants of the platform modal. gui-engine library sources live in
--- gui-engine/ and are required by its own directory name.
+-- Shared constants of the platform modal. Locale prefix has no trailing dot:
+-- it is concatenated with a key at the call site.
 local constants = {}
 
-constants.L = 'shm-orbital-logistics.'
+constants.PREFIX = 'shm-orbital-logistics'
 
 -- The modal window element name in player.gui.screen; the open button name
 -- belongs to btn-modal-open.

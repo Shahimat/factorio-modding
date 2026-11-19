@@ -21,32 +21,39 @@
 событиям платформ, точечно, выбор игрока не сбрасывается. Кнопка
 открытия — в общей рамке mod-gui.
 
-## Целевая карта компонентов
+## Карта компонентов (файлы `*_gui.lua` — правила в skill `gui-lua`)
 
 Реализация — на [gui-engine](../../../packages/gui-engine) (реактивные
-компоненты). Переходный период: рядом с целевой структурой живут
-унаследованные императивные файлы (`overview.lua`, `lines.lua`,
-`places_picker.lua`) и разбираются по ходу раунда.
+компоненты). Файл `*_gui.lua` содержит один явный компонент (имя с
+заглавной), регистрирует и возвращает его; дочерние — обычными require.
 
 ```
 src/gui/
   README.md            концепция + карта компонентов
-  init.lua             фасад для control.lua: mount/dispatch/refresh/open/close + реестр
-  modal/               всё, из чего состоит модалка
-    modal.lua          общий рендер модалки (root): список строк платформ
-    shared/constants.lua  общие константы модалки
+  model.lua            снапшоты живых платформ в хранилище движка
+  model_route.lua      построение модели петли расписания
+  modal/
+    modal_gui.lua      общий рендер модалки (root): список строк платформ
+    shared/constants.lua  общие константы модалки (префикс локали — без точки)
+    shared/detail_model.lua  доменные вычисления детальной части
+    shared/apply.lua   применение назначений и direction/proxy
     components/        чистые примитивы, div/Box-уровень
-      box.lua          контейнер/выравнивание
-      icon_button.lua  кнопка-иконка
-      label.lua        подпись/тултип
+      box_gui.lua            контейнер display-only фрагментов
+      icon_button_gui.lua    кнопка-иконка, emits pressed
+      label_gui.lua          подпись/тултип
     widget/            чистые сложные виджеты — ноль доменной логики
-      collapsible.lua  expand/collapse блок
-      picker.lua       пикер мест (иконки + choose-elem-button), данные — props
-      route_bar.lua    петля расписания: планеты/стрелки/кольцо, данные — props
+      collapsible_gui.lua    expand/collapse блок
+      places_picker_gui.lua  пикер мест (иконки + choose-elem-button)
+      route_bar_gui.lua      петля расписания: планеты/стрелки/кольцо
     feat/              фича-компоненты с доменной логикой
-      platform_list.lua       список строк платформ
-      platform_row.lua        строка: статус + петля + toggle
-      platform_detail.lua     детализированная часть под раскрытой строкой
+      platform_list_gui.lua     список строк платформ
+      platform_row_gui.lua      строка: статус + петля + toggle
+      platform_detail_gui.lua   детализированная часть под раскрытой строкой
   btn-modal-open/      не часть модалки
     button.lua         ensure_button + миграция старой кнопки (mod-gui, императивно)
 ```
+
+Управление окном (открыть/закрыть/сдвиг при открытом хабе) — доменная
+декларация в `control.lua` поверх оконного API движка (`open_window`,
+`toggle_window`, `window_*`); отдельного gui-файла фасада нет.
+

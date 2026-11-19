@@ -33,4 +33,19 @@ function button.ensure(player)
   return open
 end
 
+function button.ensure_all()
+  for _, player in pairs(game.players) do
+    button.ensure(player)
+  end
+end
+
+--- Dev-игра и тестовый test player не получают кнопку обычным lifecycle —
+--- Factorio создаёт её только в on_created.
+function button.on_player_created(event)
+  local player = game.get_player(event.player_index)
+  if player then
+    button.ensure(player)
+  end
+end
+
 return button

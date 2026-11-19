@@ -6,7 +6,9 @@
 
 local constants = require('src.gui.modal.shared.constants')
 local model_route = require('src.gui.model_route')
+local detail_model = require('src.gui.modal.shared.detail_model')
 local controller = require('runtime.controller')
+local engine_api = require('src.gui.engine')
 
 local model = {}
 
@@ -14,19 +16,14 @@ local function platform_snapshot(platform, history)
   local location = platform.space_location
   local prototype = location and prototypes.space_location[location.name]
   local snap = controller.snapshot(platform.hub)
-  local sections = {}
-  for _, section in ipairs(snap.sections) do
-    if section.group ~= '' then
-      sections[#sections + 1] = { index = section.index, group = section.group }
-    end
-  end
+  local saved = storage.platforms and storage.platforms[platform.index]
   return {
     index = platform.index,
     name = platform.name,
     status = location and 'orbit' or 'flight',
     location_label = (prototype and prototype.localised_name) or (location and location.name) or nil,
     route = model_route.build(platform, history, platform.index),
-    sections = sections,
+    detail = detail_model.build(platform, snap, saved),
   }
 end
 
@@ -41,38 +38,59 @@ local function live(force)
   return list
 end
 
---- Rebuild the platform snapshots of one force. `data` is storage.model;
+--- Rebuild the platform snapshots of one force. `force_name` — имя силы;
 --- departure history per platform is kept next to the snapshots.
-function model.refresh_force(store, data, force)
-  local root = data.forces[force.name] or {}
+function model.refresh_force(force_name)
+  local force = game.forces[force_name]
+  if not force then
+    return
+  end
+  local root = storage.model.forces[force_name] or {}
   local history = root.departures or {}
   local platforms = {}
   for _, platform in ipairs(live(force)) do
     platforms[#platforms + 1] = platform_snapshot(platform, history)
   end
-  store:set({ constants.MODEL_FORCES, force.name, 'platforms' }, platforms)
-  store:set({ constants.MODEL_FORCES, force.name, 'departures' }, history)
+  engine_api.store():set({ constants.MODEL_FORCES, force_name, 'platforms' }, platforms)
+  engine_api.store():set({ constants.MODEL_FORCES, force.name, 'departures' }, history)
 end
 
 --- Every second: refresh the forces of all connected players once each.
-function model.refresh_all(store, data)
+function model.refresh_all()
   local done = {}
   for _, player in pairs(game.connected_players) do
     local force = player.force.name
     if not done[force] then
       done[force] = true
-      model.refresh_force(store, data, player.force)
+      model.refresh_force(force)
     end
   end
 end
 
---- A platform changed state (arrival, departure): refresh only its force.
-function model.on_platform_changed(store, data, event)
+--- Секундный такт модели: пересобрать снапшоты всех сил соединённых
+--- игроков. Гейт по game.tick: в Factoriopedia-симуляциях on_nth_tick
+--- не тикает, а on_tick — тикает.
+function model.on_tick()
+  if game.tick % 60 ~= 0 then
+    return
+  end
+  model.refresh_all()
+end
+
+--- Регистрация модели в singleton движка (engine.lua зовёт её per-tick в
+--- симуляциях; engine.lua требует этот файл в конце своего файла).
+engine_api.model = model
+
+--- A platform changed state (arrival, departure): refresh the controller
+--- decisions and the gui model snapshot for this platform's force.
+--- Registered by control.lua as a single declarative line.
+function model.on_platform_changed_state(event)
+  controller.on_platform_changed(event)
   local platform = event.platform
   if not (platform and platform.valid and platform.force) then
     return
   end
-  model.refresh_force(store, data, platform.force)
+  model.refresh_force(platform.force)
 end
 
 return model

@@ -113,6 +113,17 @@ end
 -- The dedicated ring profile shares the real setup/open action, not a GUI copy.
 function scenario.ring_before(player, hide_ring)
   route_elements = route_parts(player)
+  log('RING-DEBUG route=' .. tostring(route_elements.planets and #route_elements.planets or '?')
+    .. ' rings=' .. tostring(route_elements.rings and #route_elements.rings or '?')
+    .. ' arrows=' .. tostring(route_elements.arrows and #route_elements.arrows or '?'))
+  local walk_names = {}
+  local function dump(root, depth)
+    if not (root and root.valid) or depth > 6 then return end
+    walk_names[#walk_names + 1] = string.rep(' ', depth) .. root.name .. ':' .. root.type
+    for _, child in ipairs(root.children) do dump(child, depth + 1) end
+  end
+  dump(find(row(player), 'shm_ol_route'), 0)
+  log('RING-DEBUG tree:\n' .. table.concat(walk_names, '\n'))
   if hide_ring then route_elements.rings[1].visible = false end
   return route_checks(player)
 end

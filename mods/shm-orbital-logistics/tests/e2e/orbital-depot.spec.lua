@@ -45,7 +45,11 @@ local function find(root, name)
 end
 
 local function card(player)
-  return assert(find(player.gui.screen.shm_ol_overview, "shm_ol_card_" .. platform.index), "Production platform card is missing")
+  return assert(find(player.gui.screen.shm_ol_overview, "shm_ol_row_" .. platform.index), "Production platform row is missing")
+end
+
+local function section_row(player, section)
+  return assert(find(card(player), "shm_ol_section_" .. platform.index .. "_" .. section.index), "Production section row is missing")
 end
 
 local function element(player, prefix, section)
@@ -126,7 +130,7 @@ local function preserved(list, stage)
 end
 
 local function managed_gui(list, player, stage, proxy)
-  local row = element(player, "shm_ol_row_", primary)
+  local row = section_row(player, primary)
   local direction = element(player, "shm_ol_depot_direction_", primary)
   local toggle = element(player, "shm_ol_depot_proxy_", primary)
   check(list, stage .. " direction is rendered as platform to generic planet", true,
@@ -232,7 +236,7 @@ scenario.actions = {
     check(interim, "opening overview does not migrate the peer", LEGACY, peer.group)
   end},
   {id = "expand", locate_at = 75, click_at = 90, element = function(player)
-    return assert(find(card(player), "shm_ol_card_toggle"), "Production card toggle is missing")
+    return assert(find(card(player), "shm_ol_row_toggle"), "Production row toggle is missing")
   end},
   {id = "direction", locate_at = 300, click_at = 330, element = function(player)
     check(interim, "idle refresh preserves the legacy controls and selection", true, same_controls(player, initial_controls))
@@ -263,7 +267,7 @@ scenario.actions = {
   end},
   {id = "details", locate_at = 690, click_at = 720, element = function(player)
     final_controls = remember_controls(player)
-    return assert(find(element(player, "shm_ol_row_", primary), "shm_ol_expand"), "Production details toggle is missing")
+    return assert(find(section_row(player, primary), "shm_ol_expand"), "Production details toggle is missing")
   end}
 }
 
@@ -284,8 +288,8 @@ function scenario.before(player)
   for _, probe in pairs(button_calibration) do if probe.valid then probe.destroy() end end
   initial_controls = remember_controls(player)
   check(checks, "production mod is loaded", true, script.active_mods[OWNER] ~= nil)
-  check(checks, "expanded card belongs to the production mod", OWNER, card(player).get_mod())
-  check(checks, "card is expanded by native input", true, card(player).tags.expanded == true)
+  check(checks, "expanded platform row belongs to the production mod", OWNER, card(player).get_mod())
+  check(checks, "platform row is expanded by native input", true, find(card(player), "shm_ol_row_detail") ~= nil)
   check(checks, "opening and expanding do not migrate the legacy block", LEGACY, primary.group)
   check(checks, "opening and expanding preserve the native legacy checkbox", true, primary.active)
   check(checks, "legacy direction defaults to the generic up icon", true, has(initial_controls.direction.caption, "[img=utility/left_arrow]"))
@@ -311,7 +315,7 @@ function scenario.checks(player, observed)
     owned = owned and event.owner == OWNER
   end
   check(checks, "all native clicks hit real production targets", table.concat({
-    "shm_ol_overview_button", "shm_ol_card_toggle",
+    "shm_ol_overview_button", "shm_ol_row_toggle",
     "shm_ol_depot_direction_" .. platform.index .. "_" .. primary.index,
     "shm_ol_depot_proxy_" .. platform.index .. "_" .. primary.index,
     "shm_ol_depot_proxy_" .. platform.index .. "_" .. proxy_legacy.index,
@@ -323,13 +327,13 @@ function scenario.checks(player, observed)
   check(checks, "final shared-group peer tag", DOWN, peer.group)
   check(checks, "final first-click legacy Proxy policy", PROXY_UP, proxy_legacy.group)
   check(checks, "new up section is locally off under mod control", false, proxy_legacy.active)
-  local up_row = element(player, "shm_ol_row_", proxy_legacy)
+  local up_row = section_row(player, proxy_legacy)
   check(checks, "managed up has its own honest production status", true, caption_has(up_row, L .. "depot-up"))
   check(checks, "managed up is not labelled player-off or cargo-held", false,
     caption_has(up_row, L .. "now-inactive") or caption_has(up_row, L .. "now-released"))
   check(checks, "iron remains in its original slot", "iron-plate", primary.get_slot(2).value.name)
   check(checks, "copper remains in its original slot", "copper-plate", primary.get_slot(5).value.name)
-  local details = element(player, "shm_ol_row_", primary)
+  local details = section_row(player, primary)
   check(checks, "expanded details explain mod ownership", true, caption_has(details, L .. "details-depot-controlled"))
   check(checks, "expanded details do not use the legacy depot phrase", false, caption_has(details, L .. "details-depot-here"))
   managed_gui(checks, player, "final", false)

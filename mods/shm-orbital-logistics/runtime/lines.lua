@@ -1,3 +1,7 @@
+-- [FROZEN 2026-11-19] Supply-lines domain is frozen by the owner: nothing
+-- calls sync/attach/create anymore, `storage.lines` data of old saves is
+-- left untouched and the knowledge stays in the orbital-logistics entity.
+-- Revival is a separate round; keep this module self-contained.
 -- Линии снабжения в игре: хранение, участники и синхронизация ванильных групп.
 -- Линия — мастер-запись; по ней мод держит группу на каждое сочетание роли и
 -- источников, подключает её секцией к участникам с их множителем и пишет в

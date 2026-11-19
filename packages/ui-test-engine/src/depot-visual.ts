@@ -40,14 +40,16 @@ function inside(inner: Bounds, outer: Bounds): boolean {
 
 /** Caption ink excludes the grey button background; both black text/arrows and
  * white platform/planet sprites count. A disabled background or solid fill is
- * not an accepted state transition. The native assertions check exact policy. */
+ * not an accepted state transition. The native assertions check exact policy.
+ * The dark-text bucket must sit BELOW the button face grey (62,61,62 on Linux
+ * color profiles) so the face itself never floods the caption ROI. */
 function ink(image: Raster): Uint8Array {
   const result = new Uint8Array(image.width * image.height);
   for (let pixel = 0; pixel < result.length; pixel++) {
     const at = pixel * 4;
     const r = image.data[at] ?? 0, g = image.data[at + 1] ?? 0, b = image.data[at + 2] ?? 0;
     const low = Math.min(r, g, b), high = Math.max(r, g, b);
-    if ((image.data[at + 3] ?? 0) >= 250 && ((high <= 64 && high - low <= 30) || low >= 210)) result[pixel] = 1;
+    if ((image.data[at + 3] ?? 0) >= 250 && ((high <= 40 && high - low <= 24) || low >= 210)) result[pixel] = 1;
   }
   return result;
 }
@@ -95,7 +97,10 @@ export function checkDepotImages(before: Raster, after: Raster, firstFrame: Boun
     }
     checks.push(
       { name: `${name} button caption is visible in both PNGs`, passed: visible, detail: `${firstInk} → ${lastInk} caption pixels; ${JSON.stringify(area)}` },
-      { name: `${name} button caption visibly changes`, passed: visible && changed >= 12 * (first.scale ?? 1) ** 2,
+      // 8, not 12: real sprite flips (mirrored antialiased arrows) register
+      // fewer ink flips than the solid black fixture arrows; every pinned
+      // fixture transition and every pinned negative still separates.
+      { name: `${name} button caption visibly changes`, passed: visible && changed >= 8 * (first.scale ?? 1) ** 2,
         detail: `${changed} changed caption pixels, excluding button borders and outside animation` },
     );
   }

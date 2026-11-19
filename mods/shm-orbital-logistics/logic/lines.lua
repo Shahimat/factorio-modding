@@ -1,3 +1,5 @@
+-- [FROZEN 2026-11-19] Pure part of the frozen supply-lines feature: unit
+-- tests stay green, nothing calls it from the production runtime.
 -- Линия снабжения: шапка из предметов и участники с ролями. Чистая часть —
 -- какое имя группы и какие фильтры у каждого участника. Правила — ТЗ,
 -- раздел 7: одна ванильная группа на сочетание роли и источников, потому что

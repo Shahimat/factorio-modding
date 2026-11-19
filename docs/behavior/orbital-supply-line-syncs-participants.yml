@@ -40,9 +40,14 @@ scenarios:
 verified: false
 verified_at: null
 verified_note: >-
+  [FROZEN 2026-11-19] Фича заморожена целиком решением владельца: домен sync
+  отключён от рантайма, окно и команда `/shm-orbital-lines` убраны, код
+  паркуется (`src/gui/legacy/lines.lua`, `runtime/lines.lua`,
+  `logic/lines.lua`), данные `storage.lines` старых сохранений не тронуты.
+  Сценарии остаются договором на возмездный отдельный раунд.
   Семантика изменилась: strip сносит только точные имена групп линии,
   удаление группы блокируют чужие живые члены (тикет ol-lines-safety) —
-  прежний verified относился к старой редакции. Сценарии 8–9 покрыты
+  прежний verified относился к старой редакции. Сценарии 8–9 были покрыты
   тестами в игре (`tests/ingame/lines.lua`, прогон раунда orbital-02 —
-  44 passed, вердикт ol-lines-safety run 2); ручная сверка на живой
-  карте — manual `test-orbital-manually` перед 1.0.0.
+  44 passed, вердикт ol-lines-safety run 2; файлы выведены из набора при
+  заморозке).

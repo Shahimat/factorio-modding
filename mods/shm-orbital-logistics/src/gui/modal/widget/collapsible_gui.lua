@@ -8,7 +8,8 @@ local gui = require('gui-engine.init')
 local layout = require('logic.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
 
-gui.define('Collapsible', {
+local Collapsible = {
+  name = 'Collapsible',
   state = { expanded = false },
   props = {
     title = '',
@@ -31,7 +32,7 @@ gui.define('Collapsible', {
           type = 'flow', name = 'shm_ol_collapse_header', direction = 'horizontal',
           children = {
             { type = 'sprite-button', name = 'shm_ol_collapse_toggle', sprite = 'utility/collapse',
-              tooltip = { constants.L .. 'collapse' }, on_click = 'toggle',
+              tooltip = { constants.PREFIX .. '.collapse' }, on_click = 'toggle',
               style_mods = { size = layout.TOGGLE } },
             { type = 'label', caption = gui.prop('title'), style = 'caption_label',
               style_mods = { single_line = false } },
@@ -54,4 +55,7 @@ gui.define('Collapsible', {
     end
     return { type = 'flow', direction = 'vertical', children = children }
   end,
-})
+}
+
+gui.define(Collapsible.name, Collapsible)
+return Collapsible

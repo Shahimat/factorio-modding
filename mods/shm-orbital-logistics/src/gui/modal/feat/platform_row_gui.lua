@@ -5,10 +5,13 @@
 
 local gui = require('gui-engine.init')
 local layout = require('logic.overview_layout')
-local icon_button = require('src.gui.modal.components.icon_button')
 local constants = require('src.gui.modal.shared.constants')
+local IconButton = require('src.gui.modal.components.icon_button_gui')
+local RouteBar = require('src.gui.modal.widget.route_bar_gui')
+local PlatformDetail = require('src.gui.modal.feat.platform_detail_gui')
 
-gui.define('PlatformRow', {
+local PlatformRow = {
+  name = 'PlatformRow',
   state = { expanded = false },
   props = {
     platform = {},
@@ -38,27 +41,31 @@ gui.define('PlatformRow', {
     local toggle_sprite = expanded and 'utility/collapse' or 'utility/expand'
     local toggle_key = expanded and 'collapse' or 'expand'
     local status_caption = platform.status == 'orbit'
-      and { constants.L .. 'status-orbit', platform.location_label }
-      or { constants.L .. 'status-flight' }
+      and { constants.PREFIX .. '.status-orbit', platform.location_label }
+      or { constants.PREFIX .. '.status-flight' }
     local header = {
       type = 'flow', name = 'shm_ol_row_header', direction = 'horizontal',
       style_mods = { horizontal_spacing = layout.GAP, vertical_align = 'center' },
       children = {
         {
           type = 'sprite-button', name = 'shm_ol_row_toggle', sprite = toggle_sprite,
-          tooltip = { constants.L .. toggle_key }, on_click = 'toggle',
+          tooltip = { constants.PREFIX .. '.' .. toggle_key }, on_click = 'toggle',
           style_mods = { size = layout.TOGGLE },
         },
-        icon_button.build('shm_ol_row_icon', 'item/space-platform-hub', layout.CARD_ICON, {
-          tooltip = { constants.L .. 'card-open', platform.name },
-          on_click = 'open_hub',
-        }),
+        {
+          component = IconButton.name, key = 'icon',
+          props = {
+            sprite = 'item/space-platform-hub', size = layout.CARD_ICON,
+            tooltip = { constants.PREFIX .. '.card-open', platform.name },
+          },
+          on = { pressed = 'open_hub' },
+        },
         {
           type = 'button', name = 'shm_ol_row_name', caption = platform.name,
-          tooltip = { constants.L .. 'card-open', platform.name }, on_click = 'open_hub',
+          tooltip = { constants.PREFIX .. '.card-open', platform.name }, on_click = 'open_hub',
           style_mods = { width = layout.NAME, horizontal_align = 'left' },
         },
-        { component = 'RouteBar', key = 'route', props = { route = platform.route, width = ctx.props.width } },
+        { component = RouteBar.name, key = 'route', props = { route = platform.route, width = ctx.props.width } },
         {
           type = 'label', name = 'shm_ol_row_status', caption = status_caption,
           style_mods = { single_line = false },
@@ -68,7 +75,7 @@ gui.define('PlatformRow', {
     local children = { header }
     if expanded then
       children[2] = {
-        component = 'PlatformDetail', key = 'detail',
+        component = PlatformDetail.name, key = 'detail',
         props = { platform = platform, width = ctx.props.width },
       }
     end
@@ -79,4 +86,7 @@ gui.define('PlatformRow', {
       children = children,
     }
   end,
-})
+}
+
+gui.define(PlatformRow.name, PlatformRow)
+return PlatformRow

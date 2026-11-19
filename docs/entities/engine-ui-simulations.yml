@@ -133,6 +133,17 @@ facts:
       обратного канала. Прозрачная zero-size метка и PNG этой пробой не проверялись.
     checked_on: "2.1.24 Linux x64, 2026-11-18 — изолированная Factoriopedia composition, 12,454 секунды наблюдения после старта INNER, положительные и отрицательные контроли"
 
+  - claim: |
+      Lua-ошибка внутри мода, работающего в Factoriopedia simulation, убивает
+      simulation молча: ни записи в лог игры, ни error-события в протокол
+      драйвера; simulation перестаёт тикаться, PNG фикстуры замирают, а
+      внешний host продолжает работу. Ошибку обнаружил только xpcall- guard
+      в собственных on_gui_click/on_nth_tick обработчиках мода с log()
+      сообщения. Для отладки GUI-модов в simulation оборачивайте обработчики
+      и защищайте half-created-состояние: частично созданный элемент после
+      такой ошибки воспроизводит коллизию имени на каждом следующем проходе.
+    checked_on: "2.1.24 Linux x64, 2026-11-19 — бисекция зависания orbital-профиля при переносе GUI на gui-engine; ошибка стиля VerticalFlow surfaced только собственным guard-логом мода"
+
 sources:
   simulation: https://lua-api.factorio.com/2.1.24/classes/LuaSimulation.html
   definition: https://lua-api.factorio.com/2.1.24/types/SimulationDefinition.html

@@ -159,6 +159,15 @@ GUI-действия дополнительно проверяют сохран�
 `destroy(id)`, `set_props(id, props)`, `dispatch(name, event)`, `refresh()`.
 `context(id)` и `element(id)` дают контекст и корневой GUI-элемент экземпляра.
 
+Оконная книжка per player+key — управление окном без ручных словарей в моде:
+`find_window(player, key) → id`, `window_open(player, key) → bool`,
+`window_element(player, key)`, `window_set_props(player, key, props)`,
+`close_window(player, key)`, `toggle_window(args)`, `open_window(args)`.
+`open_window`/`toggle_window` принимают `{player_index, host, name, key,
+props, center, drag}`: mount-or-reopen, опционально `force_auto_center` и
+привязка именованного drag-виджета к корневому фрейму. Политика (какой
+компонент, размеры, когда) остаётся в моде.
+
 Исходники `packages/gui-engine/` должны находиться в `gui-engine/` внутри пакета использующего мода:
 Factorio не разрешает `require` из соседней папки репозитория.
 Для `tools/pack.ts` подключение задаётся в `package.json` мода:
@@ -170,6 +179,21 @@ Factorio не разрешает `require` из соседней папки ре
 Копирование происходит только в staging. В runtime не попадает `tests/`.
 Компоненты-примеры принадлежат только E2E-фикстуре. Разработка через прямой
 симлинк только каталога мода пока не подготавливает общую библиотеку автоматически.
+
+### Игра напрямую с рабочей копией мода (dev-play)
+
+Staging делает только pack и ui-test-engine-профили; при запуске игры
+напрямую с рабочей копией библиотеки в моде нет. Для dev-прогона создайте
+симлинк из каталога мода на исходники библиотеки (репозиторий игнорирует
+эти пути):
+
+```sh
+ln -s ../../packages/gui-engine mods/shm-orbital-logistics/gui-engine
+```
+
+Симлинк правки движка подхватывает сразу; альтернатива — разовая копия
+каталога, но она устаревает после изменений библиотеки. В release-архив
+библиотеку кладёт pack, ручной каталог на это не влияет.
 
 ## Стили
 

@@ -24,3 +24,7 @@ secrets/
 *.key
 *.pem
 player-data.json
+
+# Dev-симлинки Lua-библиотек в рабочие копии модов (игра напрямую с рабочей
+# копией); в staging библиотеку кладёт pack по factorioLibraries.
+mods/*/gui-engine

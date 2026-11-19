@@ -8,7 +8,8 @@ local gui = require('gui-engine.init')
 local layout = require('logic.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
 
-gui.define('RouteBar', {
+local RouteBar = {
+  name = 'RouteBar',
   props = {
     route = { stops = {}, loop = false },
     width = 0,
@@ -22,7 +23,7 @@ gui.define('RouteBar', {
         type = 'flow', name = 'shm_ol_route', direction = 'horizontal',
         children = {
           { type = 'sprite', name = 'shm_ol_route_none', sprite = 'utility/questionmark',
-            tooltip = { constants.L .. 'route-none' }, style_mods = { size = layout.ROUTE_PLANET } },
+            tooltip = { constants.PREFIX .. '.route-none' }, style_mods = { size = layout.ROUTE_PLANET } },
         },
       }
     end
@@ -38,7 +39,7 @@ gui.define('RouteBar', {
               type = 'sprite-button', name = 'shm_ol_route_planet', sprite = stop.sprite,
               style = here and 'shm_ol_route_planet_active' or 'slot_button',
               tags = { route_stop = index },
-              tooltip = here and { '', stop.label, '\n', { constants.L .. 'route-here' } } or stop.label,
+              tooltip = here and { '', stop.label, '\n', { constants.PREFIX .. '.route-here' } } or stop.label,
               style_mods = { size = layout.ROUTE_PLANET, padding = 0 },
             },
             {
@@ -63,7 +64,7 @@ gui.define('RouteBar', {
         parts[#parts + 1] = {
           type = 'sprite', name = 'shm_ol_route_arrow', sprite = sprite,
           tags = { route_leg = index, route_loop = leg }, resize_to_sprite = false,
-          tooltip = active and { constants.L .. 'route-flying', stop.link, route.stops[index % #route.stops + 1].link }
+          tooltip = active and { constants.PREFIX .. '.route-flying', stop.link, route.stops[index % #route.stops + 1].link }
             or { '', stop.link, ' → ', route.stops[index % #route.stops + 1].link },
           style_mods = {
             width = layout.ROUTE_ARROW,
@@ -89,4 +90,7 @@ gui.define('RouteBar', {
       children = cells,
     }
   end,
-})
+}
+
+gui.define(RouteBar.name, RouteBar)
+return RouteBar

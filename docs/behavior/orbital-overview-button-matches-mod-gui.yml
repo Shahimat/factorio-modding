@@ -18,17 +18,19 @@ scenarios:
       повторные вызовы не создают дублей, соседние элементы общей рамки сохранены
   - given: кнопка уже перенесена в mod-gui
     when: выполняется нативный UI-сценарий orbital
-    then: настоящий клик исходной кнопки открывает обзор и дальнейшие клики по карточке работают
+    then: настоящий клик исходной кнопки открывает модалку и дальнейшие клики по строке работают
 check: npm run test:ui:orbital
 verified: true
-verified_at: 2026-11-14
+verified_at: 2026-11-19
 verified_note: >-
-  Factorio 2.1.24 mac-arm64: native orbital PASS, проверены родитель,
-  собственный стиль, размеры 37×37, отсутствие старой кнопки и три реальных
-  production-owned GUI-события. Crop кнопки с рамкой просмотрен.
-  FactorioTest-проверки открытия/закрытия окна, переноса старой кнопки,
-  ремонта размеров и сохранности соседа — PASS. Один native-прогон отклонён
-  из-за пустого кадра всей simulation, повтор без правок — PASS;
-  ограничение описано в entity ui-test-engine. Образец размеров и ванильных
-  графических наборов сверён с локально установленным Helmod 2.3.6;
-  его runtime или ассеты в мод не включены.
+  Factorio 2.1.24 Linux x64, мод на gui-engine: native orbital PASS —
+  родитель mod_gui_inner_frame, собственный стиль shm_ol_mod_button,
+  размеры 37×37, отсутствие старой кнопки в gui.top и три реальных
+  production-owned GUI-события. Пруф —
+  .work/ui-test-engine/run-ee8xOm/report.json. Кнопка вынесена в
+  src/gui/btn-modal-open/button.lua (ensure вызывается фасадом при
+  on_init/on_configuration_changed/on_player_created и ежесекундно);
+  перенос и ремонт размеров на месте сохранены. Историческая проверка
+  FactorioTest (открытие/закрытие, перенос, ремонт, сохранность соседа) —
+  раунд orbital-02, набор tests/ingame/gui.lua выведен из стенда при
+  переходе GUI на модалку.

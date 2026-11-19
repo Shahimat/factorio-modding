@@ -747,4 +747,21 @@ function controller.release_all()
   storage.orbit = nil
 end
 
+--- Доменная декларация: инициализация хранилища домена на новой игре.
+function controller.on_init()
+  storage.platforms = {}
+end
+
+--- Доменная декларация: реакция на смену runtime-настройки включения.
+function controller.on_setting_changed(event)
+  if event.setting ~= controller.SETTING then
+    return
+  end
+  if settings.global[controller.SETTING].value then
+    controller.pass()
+  else
+    controller.release_all()
+  end
+end
+
 return controller

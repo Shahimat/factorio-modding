@@ -63,7 +63,19 @@ local function with_scale_check(checks)
   return checks
 end
 
+local sim_tick_consumers = {}
+
 remote.add_interface("shm-ui-test-engine", {
+  --- Generic per-tick hook for consumer mods inside the simulation: Factorio
+  --- does not fire mod on_tick/on_nth_tick in Factoriopedia simulations, so
+  --- consumers register a remote function and the driver calls it per tick.
+  register_sim_tick = function(mod_name, function_name)
+    assert(type(mod_name) == "string" and type(function_name) == "string", "[driver] sim tick registration requires names")
+    sim_tick_consumers[mod_name .. "/" .. function_name] = {mod = mod_name, fn = function_name}
+  end,
+  unregister_sim_tick = function(mod_name, function_name)
+    sim_tick_consumers[mod_name .. "/" .. function_name] = nil
+  end,
   host_start = function(player_index)
     safely("host", function()
       assert(not game.simulation, "Screenshot host must be an ordinary game")
@@ -126,6 +138,12 @@ remote.add_interface("shm-ui-test-engine", {
     if finished then return end
     safely("simulation", function()
       age = age + 1
+      for _, hook in pairs(sim_tick_consumers) do
+        local ok, err = pcall(remote.call, hook.mod, hook.fn)
+        if not ok then
+          log('SIM-TICK consumer ' .. hook.mod .. ' failed: ' .. tostring(err))
+        end
+      end
       for index, action in ipairs(actions) do
         if age == action.locate_at then
           if action.before then action.before(player) end

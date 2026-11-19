@@ -240,10 +240,31 @@ function component.new(state, data, adapter, definitions)
       node.element, node.default_style = adapter.create(host, options)
       node.options, node.style_mods = {}, {}
     end
-    adapter.patch(node.element, node.options, options, node.style_mods, mods, node.default_style)
+    local patch_ok, patch_message = pcall(adapter.patch, node.element, node.options, options, node.style_mods, mods, node.default_style)
+    if not patch_ok then
+      -- A failed property/style application must not leave a half-built
+      -- element attached to the host: the next pass recreates this node
+      -- from scratch instead of colliding with its name.
+      adapter.destroy(node.element)
+      node.element = nil
+      error(patch_message, 0)
+    end
     node.options, node.style_mods, node.actions = options, mods, actions
     local previous = {}
     for _, child in ipairs(node.children) do previous[child.key] = child end
+    -- Stale keyed children must be disposed BEFORE new ones are created:
+    -- a renamed key that keeps an explicit element name would collide with
+    -- its not-yet-disposed predecessor.
+    local kept = {}
+    for index, child_specification in ipairs(specification.children or {}) do
+      kept[node_key(child_specification, index)] = true
+    end
+    for key, stale in pairs(previous) do
+      if not kept[key] then
+        dispose_node(stale)
+        previous[key] = nil
+      end
+    end
     local children, elements, keys = {}, {}, {}
     for index, child_specification in ipairs(specification.children or {}) do
       local key = node_key(child_specification, index)
@@ -255,7 +276,6 @@ function component.new(state, data, adapter, definitions)
       elements[#elements + 1] = assert(element_of(child), "[gui-engine] child GUI missing")
       previous[key] = nil
     end
-    for _, key in ipairs(VALUE.keys(previous)) do dispose_node(previous[key]) end
     node.children = children
     adapter.reorder(node.element, elements)
     return node
@@ -397,6 +417,104 @@ function component.new(state, data, adapter, definitions)
   end
 
   function engine:element(id) return element_of(get(id).view) end
+
+  local function find_named_node(node, name)
+    if not node or node.kind ~= "element" then return nil end
+    if node.options.name == name then return node.element end
+    for _, child in ipairs(node.children) do
+      local found = find_named_node(child, name)
+      if found then return found end
+    end
+    return nil
+  end
+
+  --- Per key lookup over mounted roots: the bookkeeping behind mod-side
+  --- window managers. Window keys are unique per window.
+  function engine:find_window(key)
+    for _, id in ipairs(VALUE.keys(state.instances)) do
+      local record = state.instances[id]
+      if record.root == id and record.key == key then
+        return id
+      end
+    end
+    return nil
+  end
+
+  function engine:window_open(key)
+    local id = self:find_window(key)
+    return id ~= nil and state.instances[id].open == true
+  end
+
+  function engine:window_element(key)
+    local id = self:find_window(key)
+    return id and element_of(get(id).view) or nil
+  end
+
+  function engine:window_set_props(key, props)
+    local id = self:find_window(key)
+    if id then self:set_props(id, props) end
+    return id
+  end
+
+  function engine:close_window(key)
+    local id = self:find_window(key)
+    if id then self:close(id) end
+    return id
+  end
+
+  --- Mount-or-reopen a window and optionally center it and link a named
+  --- drag widget to the root frame. The mod keeps the policy (which
+  --- component, sizes, when); the engine keeps the bookkeeping.
+  function engine:open_window(args)
+    assert(type(args) == "table", "[gui-engine] open_window expects an args table")
+    local id = self:mount(args.host, args.name, { key = args.key, props = args.props })
+    local frame = element_of(get(id).view)
+    if frame and frame.valid then
+      if args.center then frame.force_auto_center() end
+      if args.drag then
+        local drag = find_named_node(get(id).view, args.drag)
+        if drag and drag.valid then drag.drag_target = frame end
+      end
+    end
+    return id
+  end
+
+  function engine:toggle_window(args)
+    if self:window_open(args.key) then
+      self:close_window(args.key)
+      return nil
+    end
+    return self:open_window(args)
+  end
+
+  local saved_locations = {}
+
+  --- Remember the current location of a window (mod-side shift policies).
+  function engine:window_location_save(key)
+    local id = self:find_window(key)
+    if not id then return end
+    local frame = element_of(get(id).view)
+    if frame and frame.valid then
+      local location = frame.location
+      saved_locations[key] = { x = location.x, y = location.y }
+    end
+  end
+
+  function engine:window_location_saved(key)
+    return saved_locations[key] ~= nil
+  end
+
+  --- Restore the remembered location and clear the memory.
+  function engine:window_location_restore(key)
+    local saved = saved_locations[key]
+    if not saved then return end
+    saved_locations[key] = nil
+    local id = self:find_window(key)
+    local frame = id and element_of(get(id).view)
+    if frame and frame.valid then
+      frame.location = { x = saved.x, y = saved.y }
+    end
+  end
 
   local function action_node(node, element)
     if not node or node.kind == "component" then return nil end

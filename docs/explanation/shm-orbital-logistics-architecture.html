@@ -72,15 +72,16 @@
         <p><code>info.json</code> требует <code>base &gt;= 2.1.0</code> и включает <code>space_travel_required</code>; жёсткой зависимости от мода <code>space-age</code> нет. Сценарии проекта при этом используют Space Age для нужных планет и платформ.</p>
         <p><code>settings.lua</code> объявляет runtime-global настройку включения мода. Startup debug появляется только при наличии <code>tests/debug.lua</code>, проверяемом через <code>pcall(require, ...)</code>. Упаковка исключает <code>tests/</code>, поэтому release-пакет не зависит от отладочных файлов.</p>
         <p><code>data.lua</code> не объявляет новые логистические здания: здесь советы, спрайты и оформление GUI. <code>data-final-fixes.lua</code> проверяет наличие маршрута <code>nauvis-vulcanus</code>, прежде чем добавить его значок к совету. <code>data-updates.lua</code> и двух дополнительных settings-входов в этом моде нет.</p>
-        <p><strong>Не перепутать поколения интерфейса.</strong> В текущем дереве нет прежнего <code>runtime/panel.lua</code> и настройки положения относительной панели. Настоящий интерфейс — <code>src/gui/overview.lua</code>. Историческое описание панели и кнопки «Применить» в проектных материалах не является картой нынешнего GUI.</p>
+        <p><strong>Не перепутать поколения интерфейса.</strong> В текущем дереве нет прежнего <code>runtime/panel.lua</code> и настройки положения относительной панели. Настоящий интерфейс — модалка на gui-engine в <code>src/gui/modal/</code>. Историческое описание панели и кнопки «Применить» в проектных материалах не является картой нынешнего GUI.</p>
       </section>
       <section id="module-map">
         <h2>3. control → runtime → logic</h2>
         <p>Начало настоящего <code>control.lua</code>:</p>
         <pre><code class="language-lua" data-example="real-requires">local controller = require('runtime.controller')
-local overview = require('src.gui.overview')
-local lines_gui = require('src.gui.lines')
-local picker = require('runtime.places_picker')</code></pre>
+local gui_engine = require('gui-engine.init')
+local gui_api = require('src.gui.init')
+local open_button = require('src.gui.btn-modal-open.button')
+local model = require('src.gui.model')</code></pre>
         <p>Это не четыре параллельных приложения. Файлы загружаются, возвращают таблицы функций, затем <code>control.lua</code> связывает их с событиями движка. Синтаксис такого модуля разобран в <a href="lua-for-factorio.html#functions">объяснении Lua</a>.</p>
         <div class="overflow-auto">
           <table id="module-responsibilities">
@@ -96,8 +97,10 @@ local picker = require('runtime.places_picker')</code></pre>
               <tr><th scope="row"><code>runtime/controller.lua</code></th><td>Получить снимки API, вести учёт и кеши, организовать фазы и применить legacy-решения.</td></tr>
               <tr><th scope="row"><code>runtime/depot.lua</code></th><td>Владеть захваченными секциями направленных складов, private mirrors, отправлениями и очисткой.</td></tr>
               <tr><th scope="row"><code>runtime/groups.lua</code>, <code>runtime/lines.lua</code></th><td>Менять native-группы секций и синхронизировать участников линий снабжения.</td></tr>
-              <tr><th scope="row"><code>src/gui/overview.lua</code></th><td>Построить обзор, распознать действия пользователя и показать актуальный снимок состояния.</td></tr>
-              <tr><th scope="row"><code>src/gui/lines.lua</code>, <code>src/gui/places_picker.lua</code></th><td>Редактирование линий и переиспользуемый выбор мест.</td></tr>
+              <tr><th scope="row"><code>src/gui/model.lua</code>, <code>control.lua</code></th><td>Снапшоты живых платформ в хранилище движка и управление окном модалки (открыть/закрыть/сдвиг) как доменная декларация.</td></tr>
+              <tr><th scope="row"><code>src/gui/modal/</code></th><td>Модалка на gui-engine: корень и строка платформы со статусом и петлёй маршрута, детальная часть управления потоком предметов; слои components/widget/feat.</td></tr>
+              <tr><th scope="row"><code>src/gui/btn-modal-open/button.lua</code></th><td>Кнопка открытия в общей рамке mod-gui (императивно, вне реактивной модалки).</td></tr>
+              <tr><th scope="row"><code>src/gui/legacy/lines.lua</code></th><td>Замороженное окно линий снабжения — не подключается, хранит знания до отдельного раунда.</td></tr>
               <tr><th scope="row"><code>logic/overview_layout.lua</code>, <code>logic/overview_route.lua</code></th><td>Геометрия обзора и модель отображаемого маршрута, отдельно от создания GUI-элементов.</td></tr>
             </tbody>
           </table>
@@ -198,7 +201,7 @@ end)</code></pre>
           <p><code>on_gui_selection_state_changed → overview.on_selection → apply_purpose → apply_tag</code>. Выбор применяется сразу, без старой обязательной кнопки «Применить», и не просит отложенную перестройку. Выбор мест приходит своим событием; «Груз» без мест — отдельный no-op.</p>
         </div>
         <p><strong>Почему здесь нельзя остановиться на новой подписи.</strong> Чтобы изменить логистику, данные должны пройти от GUI через метку и native-группу к контроллеру. И наоборот: обновить логистику недостаточно для честного окна — обзор обязан перечитать состояние и показать результат, включая конфликты.</p>
-        <p>По коду: <code>src/gui/overview.lua → on_click, apply_depot_setting, apply_purpose, apply_tag, refresh_all</code>; <code>runtime/groups.lua → rename</code>; <code>runtime/depot.lua → prepare, dispatch, send</code>. <code>send</code> — локальная функция внутри файла, не экспортированный метод таблицы depot.</p>
+        <p>По коду: <code>src/gui/modal/shared/apply.lua → apply.purpose, apply.depot_setting</code>; <code>src/gui/modal/feat/platform_row_gui.lua → toggle, open_hub</code>; <code>runtime/groups.lua → rename</code>; <code>runtime/depot.lua → prepare, dispatch, send</code>. <code>send</code> — локальная функция внутри файла, не экспортированный метод таблицы depot.</p>
       </section>
       <section id="change-map">
         <h2>8. Где искать будущую доработку</h2>
@@ -213,7 +216,7 @@ end)</code></pre>
               <tr><th scope="row">Защиту, транзит или отпускание legacy-груза</th><td><code>logic/resolver.lua</code> и применение в <code>runtime/controller.lua</code>.</td></tr>
               <tr><th scope="row">Правила направленного склада</th><td><code>logic/depot.lua</code>, затем <code>runtime/depot.lua</code>: владение, подготовка, отправка, очистка.</td></tr>
               <tr><th scope="row">Настройки общей группы или линии</th><td><code>runtime/groups.lua</code>, <code>logic/lines.lua</code>, <code>runtime/lines.lua</code> и соответствующий GUI-путь.</td></tr>
-              <tr><th scope="row">Кнопку, карточку или маршрут</th><td><code>src/gui/overview.lua</code>, <code>logic/overview_layout.lua</code>, <code>logic/overview_route.lua</code>; при необходимости стили в <code>data.lua</code> и локаль.</td></tr>
+              <tr><th scope="row">Кнопку, строку или маршрут</th><td><code>src/gui/modal/</code> (feat/widget), <code>logic/overview_layout.lua</code>, <code>logic/overview_route.lua</code>; при необходимости стили в <code>data.lua</code> и локаль.</td></tr>
               <tr><th scope="row">Сохраняемые поля или миграцию</th><td>Владельца состояния, lifecycle-регистрации в <code>control.lua</code> и его путь <code>migrate</code>.</td></tr>
               <tr><th scope="row">Стоимость и скорость реакции</th><td>Порции, снимки, кеши и их инвалидирование; отдельно сохранить немедленные реакции на события.</td></tr>
             </tbody>
@@ -241,7 +244,7 @@ end)</code></pre>
       <section id="sources">
         <h2>10. Источники и путь к исходникам</h2>
         <ul>
-          <li><a href="https://github.com/Shahimat/factorio-modding/tree/main/mods/shm-orbital-logistics">Публичный каталог shm-orbital-logistics</a>, <a href="https://github.com/Shahimat/factorio-modding/blob/main/mods/shm-orbital-logistics/control.lua">control.lua</a> и <a href="https://github.com/Shahimat/factorio-modding/blob/main/mods/shm-orbital-logistics/src/gui/overview.lua">src/gui/overview.lua</a>.</li>
+          <li><a href="https://github.com/Shahimat/factorio-modding/tree/main/mods/shm-orbital-logistics">Публичный каталог shm-orbital-logistics</a>, <a href="https://github.com/Shahimat/factorio-modding/blob/main/mods/shm-orbital-logistics/control.lua">control.lua</a> и <a href="https://github.com/Shahimat/factorio-modding/blob/main/mods/shm-orbital-logistics/src/gui/modal/modal_gui.lua">src/gui/modal/modal_gui.lua</a>.</li>
           <li><a href="https://github.com/Shahimat/factorio-modding/blob/main/mods/shm-orbital-logistics/logic/tags.lua">logic/tags.lua</a> и <a href="https://github.com/Shahimat/factorio-modding/blob/main/mods/shm-orbital-logistics/runtime/groups.lua">runtime/groups.lua</a> — язык меток и запись группы.</li>
           <li><code>docs/entities/orbital-logistics.yml</code>, <code>docs/entities/mod-package.yml</code> и названные behaviors — канон устройства пакета и проверок проекта. Существенные значения и структуры определяются владельцами в коде, а не этой учебной картой.</li>
           <li><a href="https://lua-api.factorio.com/2.1.24/auxiliary/data-lifecycle.html">Официальный lifecycle Factorio 2.1.24</a> и <a href="https://lua-api.factorio.com/2.1.24/classes/LuaGuiElement.html">LuaGuiElement</a> — правила движка, на которые опираются эти проектные решения.</li>
