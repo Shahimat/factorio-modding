@@ -747,6 +747,12 @@ function controller.release_all()
   storage.orbit = nil
 end
 
+--- Доменная декларация жизненного цикла домена: миграции при смене
+--- конфигурации/версий модов.
+function controller.on_configuration_changed()
+  controller.migrate()
+end
+
 --- Доменная декларация: инициализация хранилища домена на новой игре.
 function controller.on_init()
   storage.platforms = {}

@@ -101,6 +101,12 @@ local function window_args_shifted(player)
 end
 
 function engine_api.toggle_modal(player)
+  -- Окно открывается на свежих данных: на медленных (большими модами)
+  -- сейвах первый секундный refresh после загрузки мог ещё не пройти,
+  -- и окно показало бы empty-state до первого такта модели.
+  if engine_api.model then
+    engine_api.model.refresh_force(player.force.name)
+  end
   engine:toggle_window(engine_api.window_args(player))
 end
 

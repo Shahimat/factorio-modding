@@ -32,7 +32,9 @@ script.on_nth_tick(controller.SLICE_TICKS, controller.slice)
 
 -- Домен: прилёт/отлёт платформы обновляет решения контроллера и gui-модель.
 script.on_event(defines.events.on_space_platform_changed_state, function(event)
-  local ok, err = pcall(model.on_platform_changed_state, event)
+  local ok, err = xpcall(model.on_platform_changed_state, function(message)
+    return message .. '\n' .. debug.traceback(message, 2)
+  end, event)
   if not ok then
     log('OL-MODEL-ERROR on_space_platform_changed_state: ' .. tostring(err))
   end
@@ -69,7 +71,9 @@ end)
 -- on_nth_tick не тикает, а on_tick — тикает. Демо — только в отладочной
 -- сборке.
 script.on_event(defines.events.on_tick, function()
-  local ok, err = pcall(model.on_tick)
+  local ok, err = xpcall(model.on_tick, function(message)
+    return message .. '\n' .. debug.traceback(message, 2)
+  end)
   if not ok then
     game.write_file('ol-err-model.txt', 'tick ' .. game.tick .. ': ' .. tostring(err))
     log('OL-MODEL-ERROR on_tick: ' .. tostring(err))

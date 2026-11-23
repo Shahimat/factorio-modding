@@ -90,7 +90,7 @@ function model.on_platform_changed_state(event)
   if not (platform and platform.valid and platform.force) then
     return
   end
-  model.refresh_force(platform.force)
+  model.refresh_force(platform.force.name)
 end
 
 return model
