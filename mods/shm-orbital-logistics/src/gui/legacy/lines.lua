@@ -8,12 +8,13 @@
 -- from the fields on "Apply" and go to `runtime.lines.sync`. Spec,
 -- section 7.
 --
--- [FROZEN] require paths below refer to pre-freeze layout and are kept as-is.
-local logic = require('logic.lines')
-local lines = require('runtime.lines')
-local controller = require('runtime.controller')
+-- [FROZEN] require paths follow the current layout; the parked window is
+-- never loaded.
+local logic = require('prototypes.lines')
+local lines = logic
+local controller = require('prototypes.controller')
 local picker = require('src.gui.places_picker')
-local tags = require('logic.tags')
+local tags = require('prototypes.tags')
 
 local window = {}
 

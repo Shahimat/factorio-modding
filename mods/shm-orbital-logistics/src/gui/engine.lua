@@ -4,7 +4,7 @@
 -- Factorio events to these functions declaratively.
 
 local gui_engine = require('gui-engine.init')
-local layout = require('logic.overview_layout')
+local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
 local Modal = require('src.gui.modal.modal_gui')
 

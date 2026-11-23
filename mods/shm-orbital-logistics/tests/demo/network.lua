@@ -3,7 +3,7 @@
 -- Предметы груза не добавляются в хабы/площадки и не удаляются из них скриптом.
 local spec = require('tests.demo.network_spec')
 local cells = require('tests.demo.planet_cell')
-local controller = require('runtime.controller')
+local controller = require('prototypes.controller')
 local network = {}
 
 local function book(force)

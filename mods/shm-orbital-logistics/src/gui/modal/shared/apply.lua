@@ -2,9 +2,9 @@
 -- Game-coupled on purpose: feat layer owns domain actions; components call
 -- these from their action handlers, never from render.
 
-local tags = require('logic.tags')
-local groups = require('runtime.groups')
-local controller = require('runtime.controller')
+local tags = require('prototypes.tags')
+local groups = require('prototypes.groups')
+local controller = require('prototypes.controller')
 local constants = require('src.gui.modal.shared.constants')
 local detail_model = require('src.gui.modal.shared.detail_model')
 

@@ -2,8 +2,8 @@
 -- хабов группы, чужое имя не затирается.
 
 local f = require('tests.ingame.fixture')
-local groups = require('runtime.groups')
-local tags = require('logic.tags')
+local groups = require('prototypes.groups')
+local tags = require('prototypes.tags')
 
 local function slot_of(section)
   local slot = section.get_slot(1)

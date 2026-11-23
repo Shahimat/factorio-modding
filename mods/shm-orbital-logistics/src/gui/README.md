@@ -30,8 +30,16 @@
 ```
 src/gui/
   README.md            концепция + карта компонентов
+  sprites.lua          спрайты отображения (стадия data; грузит data.lua)
+  styles.lua           стили отображения (стадия data; грузит data.lua)
+  tips.lua             страница «Советов и подсказок» (стадия data; грузит data.lua)
+  engine.lua           адаптер gui-engine: singleton, on_tick/on_sim_tick
   model.lua            снапшоты живых платформ в хранилище движка
   model_route.lua      построение модели петли расписания
+  overview_layout.lua  геометрия и бюджет ширины обзора
+  overview_route.lua   модель петли расписания для отображения
+  events/              обработчики gui-событий (проводит control.lua)
+  legacy/              замороженное окно линий — не подключается
   modal/
     modal_gui.lua      общий рендер модалки (root): список строк платформ
     shared/constants.lua  общие константы модалки (префикс локали — без точки)

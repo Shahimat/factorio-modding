@@ -1,4 +1,4 @@
-local tags = require('logic.tags')
+local tags = require('prototypes.tags')
 
 describe('tags in the group name', function()
   it('no tag and no group — nil', function()

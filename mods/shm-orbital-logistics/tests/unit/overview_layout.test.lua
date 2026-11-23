@@ -1,4 +1,4 @@
-local layout = require('logic.overview_layout')
+local layout = require('src.gui.overview_layout')
 
 describe('overview window geometry', function()
   it('card width accounts for the frame and the reserved gutter, columns for dividers and spacing', function()

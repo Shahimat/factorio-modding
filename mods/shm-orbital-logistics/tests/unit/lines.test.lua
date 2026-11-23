@@ -1,4 +1,4 @@
-local lines = require('logic.lines')
+local lines = require('prototypes.lines')
 
 local LINE = {
   name = 'Aquilo supply',

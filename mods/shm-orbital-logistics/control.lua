@@ -1,8 +1,11 @@
 -- Декларативная точка входа мода: только регистрации событий, интерфейсов
--- и команд. Логика живёт в модулях — домен в runtime/controller.lua, GUI в
--- src/gui (модалка на gui-engine, обработчики в src/gui/events).
+-- и команд. Сущности внутренней логики — prototypes/ (чистые правила и
+-- игровые сущности крупными блоками), отображение — src/gui/ (модалка на
+-- gui-engine, обработчики в src/gui/events). Рантайм инициализируется и
+-- подключается к событиям здесь и только здесь.
 
-local controller = require('runtime.controller')
+local controller = require('prototypes.controller')
+local cache = require('prototypes.cache')
 local gui = require('src.gui.engine')
 local model = require('src.gui.model')
 local open_button = require('src.gui.btn-modal-open.button')
@@ -30,18 +33,22 @@ script.on_event(defines.events.on_player_created, open_button.on_player_created)
 -- Домен: контроллер обходит платформы порциями — полный круг раз в секунду.
 script.on_nth_tick(controller.SLICE_TICKS, controller.slice)
 
--- Домен: прилёт/отлёт платформы обновляет решения контроллера и gui-модель.
+-- Домен: прилёт/отлёт платформы — сначала решения контроллера этой
+-- платформы, затем снапшот gui-модели её силы.
 script.on_event(defines.events.on_space_platform_changed_state, function(event)
-  local ok, err = xpcall(model.on_platform_changed_state, function(message)
+  local ok, err = xpcall(function()
+    controller.on_platform_changed(event)
+    model.on_platform_changed_state(event)
+  end, function(message)
     return message .. '\n' .. debug.traceback(message, 2)
-  end, event)
+  end)
   if not ok then
     log('OL-MODEL-ERROR on_space_platform_changed_state: ' .. tostring(err))
   end
 end)
 
--- Домен: смена фильтра секции сбрасывает кеши контроллера.
-script.on_event(defines.events.on_entity_logistic_slot_changed, controller.on_slot_changed)
+-- Домен: смена фильтра секции сбрасывает кеш этой секции или её группы.
+script.on_event(defines.events.on_entity_logistic_slot_changed, cache.on_slot_changed)
 
 -- Настройка включения мода.
 script.on_event(defines.events.on_runtime_mod_setting_changed, controller.on_setting_changed)

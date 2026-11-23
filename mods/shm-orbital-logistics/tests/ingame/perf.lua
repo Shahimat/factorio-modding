@@ -4,7 +4,7 @@
 -- бюджета.
 
 local f = require('tests.ingame.fixture')
-local controller = require('runtime.controller')
+local controller = require('prototypes.controller')
 
 local PLATFORMS = 40
 local SECTIONS = 4

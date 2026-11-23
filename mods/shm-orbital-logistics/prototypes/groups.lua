@@ -3,7 +3,7 @@
 -- старая группа удаляется. Назначение меняется сразу у всех хабов группы —
 -- как и положено метке в общем имени.
 
-local tags = require('logic.tags')
+local tags = require('prototypes.tags')
 
 local groups = {}
 

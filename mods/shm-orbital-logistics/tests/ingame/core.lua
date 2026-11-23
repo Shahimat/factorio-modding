@@ -4,7 +4,8 @@
 -- B запрашивает с платформ, и смотрим, кто что отдал.
 
 local f = require('tests.ingame.fixture')
-local controller = require('runtime.controller')
+local controller = require('prototypes.controller')
+local own_sections = require('prototypes.own_sections')
 local scene = require('tests.demo.scene')
 local live = require('tests.demo.live')
 local demo = require('tests.demo.commands')
@@ -61,7 +62,7 @@ local function own_filters(hub)
   local sections = hub.get_logistic_sections()
   for index = 1, sections.sections_count do
     local section = sections.get_section(index)
-    if section.is_manual and controller.is_service(section.group) then
+    if section.is_manual and own_sections.is_service(section.group) then
       local filters = {}
       for slot = 1, section.filters_count do
         local s = section.get_slot(slot)
@@ -729,7 +730,7 @@ describe('служебная группа', function()
     local reserve = f.request(a, 100, { group = 'Test fuel [reserve]', from = 'planet', import_from = f.PLANET })
     controller.pass()
     local _, own = own_filters(a)
-    assert(own and own.group == controller.service_name(platform), 'нет служебной группы с именем платформы')
+    assert(own and own.group == own_sections.name_for(platform), 'нет служебной группы с именем платформы')
     local _, b = f.platform('b')
     b.get_logistic_sections().add_section(own.group)
     controller.pass()
@@ -737,7 +738,7 @@ describe('служебная группа', function()
     reserve.group = 'Test fuel'
     controller.pass()
     assert(own_filters(a) == nil, 'служебная группа осталась без замков')
-    assert(force.get_logistic_group(controller.service_name(platform)) == nil, 'служебная группа осталась в списке групп')
+    assert(force.get_logistic_group(own_sections.name_for(platform)) == nil, 'служебная группа осталась в списке групп')
     force.delete_logistic_group('Test fuel [reserve]')
     force.delete_logistic_group('Test fuel')
   end)
@@ -773,7 +774,7 @@ describe('зачистка storage', function()
     f.request(depot_hub, 5, { group = 'Test depot [depot]' })
     local index = platform.index
     local unit = hub.unit_number
-    local service = controller.service_name(platform)
+    local service = own_sections.name_for(platform)
     local group_prefix = force.index .. ':'
     controller.pass()
     assert(storage.platforms[index], 'нет записи платформы до удаления')

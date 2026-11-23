@@ -63,7 +63,7 @@ tags:
     Регистр и пробелы не важны, имена мест — внутренние (`nauvis`,
     `aquilo`). Чужие скобки вроде `[item=iron-plate]` пропускаются. Метка
     общая для всех хабов группы, потому что группа общая. Разбор —
-    `logic/tags.lua`.
+    `prototypes/tags.lua`.
 
 controller:
   pass: |
@@ -86,7 +86,8 @@ controller:
     `storage.orbit[индекс платформы] = { where, offered, depot }` —
     последнее известное по хабу, нужное соседям по орбите: где стоит, какой
     груз отдаёт и есть ли склад. Порция видит соседей не из своей порции по
-    этой записи — с запаздыванием не больше секунды.
+    этой записи — с запаздыванием не больше секунды. Канон сущности —
+    prototypes/orbit.lua.
   cache: |
     Фильтры секций кешируются в `storage.cache`: секции с группой — по силе
     и имени группы (хабы одной группы внутри силы делят фильтры), без группы — по хабу и индексу
@@ -95,7 +96,7 @@ controller:
     каждая запись перечитывается раз в 10 проходов, вразнобой. Кеш в
     `storage`, а не в локальной переменной, — чтобы в мультиплеере он был у
     всех одинаковым. Канон составного ключа и признака формата force_scoped —
-    runtime/controller.lua; прежний производный кеш очищается при первом чтении.
+    prototypes/cache.lua; прежний производный кеш очищается при первом чтении.
     Одноимённые группы разных сил не разделяют фильтры, сброс и очистку.
   budget: |
     Замер V-10 (`tests/ingame/perf.lua`, Factorio 2.1.23, машина владельца):
@@ -146,7 +147,7 @@ controller:
     включая снятые игроком. Тот же fallback действует при снятии уже
     записанного `released` из старого сохранения без `owned_off`; отдельной
     миграции для этого нет. Источник — статическое чтение `write_release`
-    в `runtime/controller.lua`, 2026-11-12, без нового игрового прогона.
+    в `prototypes/platform_state.lua`, 2026-11-12, без нового игрового прогона.
   cleanup: |
     Зачистка storage от мёртвых записей: `sweep()` оставляет в
     `storage.orbit`, `storage.platforms` и `storage.cache.hubs` только
@@ -195,7 +196,7 @@ directed_depots:
     up/proxy=false. Линии снабжения сохраняют прежние настройки и readonly
     поля в обзоре; редактор direction/proxy в окно линий не добавлен.
   mirrors: |
-    runtime/depot.lua локально выключает исходные активные блоки, не меняя
+    prototypes/depot.lua локально выключает исходные активные блоки, не меняя
     их фильтры. На блок создаётся один private mirror: min исходника и
     all/current-orbit для рабочего up; min=0, all и пустой import_from —
     для down, чужой орбиты и управляемого конфликта. Слоты, множитель,
@@ -240,7 +241,7 @@ directed_depots:
     не захватываются. Снятие направления восстанавливает свои выключения до
     legacy-решения; выключение мода удаляет private секции и возвращает только
     свои active. Ранее назначенные pod при очистке не уничтожаются.
-    Канон владения, cleanup и возврата стеков при отказе назначения — runtime/depot.lua.
+    Канон владения, cleanup и возврата стеков при отказе назначения — prototypes/depot.lua.
   rationale: |
     PoC в poc/shm-orbital-logistics-probe/depot/ показал четыре режима гибрида.
     Temporal native-вариант с одним active на многопредметный блок связал
@@ -256,21 +257,70 @@ directed_depots:
     управляемых секций, уничтожение pods, произвольная правка настроек в полёте
     и нагрузочный бюджет нового пути отдельными живыми сценариями не приняты.
 
+v2_scheme: |
+  Тумблерная схема v2 согласована владельцем в отдельной сессии; канон —
+  `specs/orbital-toggle-design.md` (в index — spec `orbital-toggle`). Суть:
+  мод один раз генерирует статические фильтры на всех платформах, рантайм
+  только переворачивает `active` мод-секций трёх видов (планетный запрос,
+  платформенный запрос, замок) по событиям позиции; реестр написанного —
+  в `storage` с `migrate()` и `sweep()`. Числа статичны (`min` — квота),
+  шаблоны — ванильные группы с префиксом `⚙ OL v2`. Рефактор 2026-11-23
+  подготовил структуру под схему: внутренняя логика — сущности крупными
+  блоками в `prototypes/`, всё, что видит пользователь, — в `src/gui/`,
+  инициализация только в `control.lua`. Реализация схемы — отдельный раунд
+  со своим планом и приёмкой.
+
+architecture: |
+  Разделение по правилу владельца (2026-11-23): GUI — всё, что видит
+  пользователь, включая модели данных отображения; `prototypes/` —
+  внутренняя логика мода, независимая от отображения, сущности крупными
+  блоками. `src/gui/` — отображение: страница советов, спрайты и стили
+  (стадия data), модель снапшотов model.lua и model_route.lua, геометрия
+  и петля маршрута overview_layout.lua / overview_route.lua, модалка на
+  gui-engine по слоям modal/components/widget/feat с detail_model,
+  кнопка открытия и обработчики events. `prototypes/` — внутренняя
+  логика: чистые правила (item — ключ предмета, tags — метки, resolver —
+  решение, own_section — фильтры служебной секции) и игровые сущности
+  (cache — кеш фильтров и меток, platform_state — реестр платформ с
+  владением выключениями, orbit — орбитальный след, own_sections —
+  служебные секции, snapshot — снимки хабов, depot — направленный склад
+  одним блоком: политика + зеркала + отправка, lines — линии снабжения
+  одним блоком [FROZEN], groups, controller — оркестратор порций и
+  жизненного цикла). `control.lua` — единственное место регистрации
+  событий и инициализации; `src/gui/model.lua` читает только
+  `prototypes/snapshot.lua`, доменные решения на смену состояния
+  платформы проводит `control.lua` до модели.
+
 paths:
-  mods/shm-orbital-logistics/src/gui/modal/modal.lua: "корневой компонент модалки — заголовок, viewport, список строк платформ"
-  mods/shm-orbital-logistics/src/gui/modal/feat/platform_row.lua: "строка платформы — toggle, статус, петля маршрута, detail"
-  mods/shm-orbital-logistics/src/gui/modal/feat/platform_detail.lua: "детальная часть — предупреждения, секции, отдача, исключения"
-  mods/shm-orbital-logistics/src/gui/modal/widget/route_bar.lua: "петля расписания — планеты, кольцо, стрелки"
+  mods/shm-orbital-logistics/src/gui/modal/modal_gui.lua: "корневой компонент модалки — заголовок, viewport, список строк платформ"
+  mods/shm-orbital-logistics/src/gui/modal/feat/platform_row_gui.lua: "строка платформы — toggle, статус, петля маршрута, detail"
+  mods/shm-orbital-logistics/src/gui/modal/feat/platform_detail_gui.lua: "детальная часть — предупреждения, секции, отдача, исключения"
+  mods/shm-orbital-logistics/src/gui/modal/widget/route_bar_gui.lua: "петля расписания — планеты, кольцо, стрелки"
   mods/shm-orbital-logistics/src/gui/btn-modal-open/button.lua: "кнопка открытия в рамке mod-gui"
   mods/shm-orbital-logistics/src/gui/legacy/lines.lua: "замороженное окно линий — не подключается"
-  mods/shm-orbital-logistics/logic/depot.lua: чистая политика направления, качества, конфликтов и защиты доноров
-  mods/shm-orbital-logistics/runtime/depot.lua: владение исходниками, private mirrors, настоящие капсулы и очистка
-  mods/shm-orbital-logistics/runtime/controller.lua: снимки, кеш силы/группы и порядок legacy/managed фаз
+  mods/shm-orbital-logistics/src/gui/sprites.lua: "спрайты отображения — кнопка, стрелки маршрута, кольцо"
+  mods/shm-orbital-logistics/src/gui/styles.lua: "стили отображения — кнопка mod-gui и активный слот планеты"
+  mods/shm-orbital-logistics/src/gui/tips.lua: "страница «Советов и подсказок»"
+  mods/shm-orbital-logistics/src/gui/overview_layout.lua: "геометрия и бюджет ширины обзора"
+  mods/shm-orbital-logistics/src/gui/overview_route.lua: "модель петли расписания для отображения"
+  mods/shm-orbital-logistics/prototypes/tags.lua: "язык меток групп: разбор, формат, выбор из панели"
+  mods/shm-orbital-logistics/prototypes/item.lua: "ключ предмета: имя и качество в одной строке"
+  mods/shm-orbital-logistics/prototypes/resolver.lua: "чистое legacy-решение: замки, транзит, отпускание груза"
+  mods/shm-orbital-logistics/prototypes/own_section.lua: "решение в списке фильтров служебной секции"
+  mods/shm-orbital-logistics/prototypes/cache.lua: "кеш фильтров и разборов меток, инвалидация и зачистка групп"
+  mods/shm-orbital-logistics/prototypes/platform_state.lua: "реестр платформ: след мода, владение выключениями, миграции"
+  mods/shm-orbital-logistics/prototypes/orbit.lua: "орбитальный след: где стоит, что отдаёт, есть ли склад"
+  mods/shm-orbital-logistics/prototypes/own_sections.lua: "служебные секции: имя, поиск, запись замков и транзита"
+  mods/shm-orbital-logistics/prototypes/snapshot.lua: "снимки хабов: survey/fill для решателя, of_hub для GUI и склада"
+  mods/shm-orbital-logistics/prototypes/depot.lua: "направленный склад одним блоком: политика, владение исходниками, private mirrors, настоящие капсулы и очистка"
+  mods/shm-orbital-logistics/prototypes/lines.lua: "линии снабжения одним блоком [FROZEN]: правила имён и синхронизация"
+  mods/shm-orbital-logistics/prototypes/groups.lua: "перевод секций на новое имя группы"
+  mods/shm-orbital-logistics/prototypes/controller.lua: "оркестратор: порции, порядок legacy/managed фаз, жизненный цикл"
   mods/shm-orbital-logistics/tests/ui/depot-world.lua: production-перевозки и инварианты обычной карты
   mods/shm-orbital-logistics/tests/ui/depot-run.ts: изолированный запуск через process/protocol ui-test-engine
 
 groups: |
-  Смена метки — перевод секции на новое имя группы (`runtime/groups.lua`):
+  Смена метки — перевод секции на новое имя группы (`prototypes/groups.lua`):
   API не умеет переименовывать группу, поэтому все её участники получают
   новое имя, а старая группа удаляется. Фильтры и множители сохраняются,
   метка меняется у всех хабов группы. Секция без группы получает имя
@@ -282,7 +332,7 @@ groups: |
   В текущем модальном окне выбор «Груз» без мест — no-op: имя не меняется,
   даже если `[cargo]` уже есть. У строки «Свой запас» нет пикера мест;
   при смене её назначения на «Склад» пустой список мест даёт направленный
-  склад на любой орбите, up/proxy=true. Источник — статическое чтение `runtime/groups.lua`
+  склад на любой орбите, up/proxy=true. Источник — статическое чтение `prototypes/groups.lua`
   (`name_for`, `rename`) и `src/gui/modal/feat/apply.lua` (`apply.purpose`),
   2026-11-14; это не приёмка всех полей назначения в игре.
 
@@ -470,7 +520,8 @@ terms: |
   проекта остаётся «секция».
 
 tips: |
-  Раздел «Orbital Logistics» в меню «Советы и подсказки» (`data.lua`) —
+  Раздел «Orbital Logistics» в меню «Советы и подсказки» (`src/gui/tips.lua`,
+  отображение; собирается в `data.lua`) —
   одна страница, без подстраниц: описание мода и разделы с крупными
   жирными заголовками — назначение групп (со значками статуса), склады и
   транзит, груз и сбор, линии снабжения, служебная группа мода и удаление
@@ -481,7 +532,7 @@ tips: |
   `[entity=cargo-landing-pad]` — при первом упоминании. В списке подсказок
   слева от названия — иконка ванильного маршрута Наувис — Вулкан
   (`tag = '[img=space-connection/nauvis-vulcanus]'`); маршрут объявляет
-  Space Age, поэтому тег ставит `data.lua` только при наличии
+  Space Age, поэтому тег ставит `src/gui/tips.lua` только при наличии
   маршрута. Открыта сразу (`starting_status = unlocked`). Шесть отдельных
   подсказок владелец счёл бесполезной россыпью.
 
@@ -575,7 +626,7 @@ lines: |
   чужие; защита не гарантирует сохранение имени группы у такой ручной
   секции при удалении группы. Источник — статическое чтение
   `owns_entity` / `has_foreign_members` / `delete_groups` в
-  `runtime/lines.lua`, 2026-11-12; новый игровой прогон не проводился.
+  `prototypes/lines.lua`, 2026-11-12; новый игровой прогон не проводился.
 
 settings:
   - "`shm-orbital-logistics-enabled`, runtime-global, по умолчанию да: выключение снимает свои секции и включает секции груза — путь перед удалением мода"

@@ -1,7 +1,7 @@
 -- Clean route building for the modal: the full schedule loop model from a
 -- live platform. Game-coupled on purpose; stays out of components.
 
-local route_logic = require('logic.overview_route')
+local route_logic = require('src.gui.overview_route')
 
 local model_route = {}
 

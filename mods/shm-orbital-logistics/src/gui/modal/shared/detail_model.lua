@@ -2,10 +2,10 @@
 -- snapshot plus storage facts into plain display data for the components.
 -- Game data reads (prototypes, storage.orbit) happen here, never in render.
 
-local tags = require('logic.tags')
-local controller = require('runtime.controller')
-local own_section = require('logic.own_section')
-local resolver = require('logic.resolver')
+local tags = require('prototypes.tags')
+local own_sections = require('prototypes.own_sections')
+local item = require('prototypes.item')
+local resolver = require('prototypes.resolver')
 local constants = require('src.gui.modal.shared.constants')
 
 local detail_model = {}
@@ -57,7 +57,7 @@ end
 local function snap_items(section)
   local list = {}
   for _, filter in ipairs(section.filters) do
-    local name, quality = own_section.split(filter.key)
+    local name, quality = item.split(filter.key)
     list[#list + 1] = {
       name = name,
       quality = quality,
@@ -419,7 +419,7 @@ local function build_details(snap, saved, cargo_here)
       entry.collapsed = { icon = icon(kind), caption = caption }
       entry.items = {}
       for _, filter in ipairs(section.filters) do
-        local name, quality = own_section.split(filter.key)
+        local name, quality = item.split(filter.key)
         local item_kind, status = item_status(snap, result, filter.key, giving, cargo_here)
         local can_give = not (result.locks[filter.key] or result.transit[filter.key])
         if managed_depot(section.tag) then
@@ -479,7 +479,7 @@ local function build_details(snap, saved, cargo_here)
         entry.collapsed = { icon = '', caption = { constants.PREFIX .. '.details-none' } }
       end
       for _, filter in ipairs(section.filters) do
-        local name, quality = own_section.split(filter.key)
+        local name, quality = item.split(filter.key)
         local source = filter.request_from or 'planet'
         local item_kind, status
         if result.locks[filter.key] then
@@ -565,9 +565,9 @@ local function build_now(snap, saved)
       rows[#rows + 1] = { group = section.group, icon = icon(kind), caption = caption, anchor = items[1] }
       if not disabled then
         local on_duty = tag.kind == 'depot' and tags.depot_active_at(tag, location)
-        for _, item in ipairs(items) do
-          local key = own_section.key(item.name, item.quality)
-          first_item[key] = first_item[key] or item
+        for _, entry in ipairs(items) do
+          local key = item.key(entry.name, entry.quality)
+          first_item[key] = first_item[key] or entry
           if managed_depot(tag) then
             managed[key] = true
           end
@@ -578,7 +578,7 @@ local function build_now(snap, saved)
             row_covered[key] = true
           end
           if on_duty and not managed_depot(tag) then
-            local give, drop = tags.source_problems(item, location)
+            local give, drop = tags.source_problems(entry, location)
             blocked_give[key] = blocked_give[key] or give
             blocked_drop[key] = blocked_drop[key] or drop
           end
@@ -722,7 +722,7 @@ local function depot_source_problems(hub, location)
   local sections = hub.get_logistic_sections()
   for index = 1, sections.sections_count do
     local section = sections.get_section(index)
-    if section.is_manual and not controller.is_service(section.group) then
+    if section.is_manual and not own_sections.is_service(section.group) then
       local tag = tags.parse(section.group)
       if tag and tag.kind == 'depot' and not managed_depot(tag) then
         for _, item in ipairs(item_filters(section)) do
@@ -757,7 +757,7 @@ local function build_warnings(hub, snap)
   for key in pairs(conflicts) do keys[#keys + 1] = key end
   table.sort(keys)
   for _, key in ipairs(keys) do
-    local name, quality = own_section.split(key)
+    local name, quality = item.split(key)
     local item = '[item=' .. name .. (quality and (',quality=' .. quality) or '') .. ']'
     out[#out + 1] = {
       name = 'shm_ol_warning_depot_conflict_' .. key,

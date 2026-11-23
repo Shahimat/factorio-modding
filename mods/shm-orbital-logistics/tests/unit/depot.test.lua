@@ -1,6 +1,6 @@
-local model = require('logic.depot')
-local tags = require('logic.tags')
-local resolver = require('logic.resolver')
+local model = require('prototypes.depot')
+local tags = require('prototypes.tags')
+local resolver = require('prototypes.resolver')
 local levels = { normal = 0, uncommon = 1, rare = 2, epic = 3, legendary = 5 }
 local iron, copper = 'iron-plate|normal', 'copper-plate|normal'
 

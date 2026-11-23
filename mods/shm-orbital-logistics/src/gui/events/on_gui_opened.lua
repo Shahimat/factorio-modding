@@ -2,7 +2,7 @@
 -- it does not cover the vanilla window — mod screen windows draw above game
 -- windows. The position is remembered in the engine; the restore lives in
 -- on_gui_closed.
-local layout = require('logic.overview_layout')
+local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
 local gui_engine = require('gui-engine.init')
 local engine_api = require('src.gui.engine')

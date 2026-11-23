@@ -1,0 +1,10 @@
+local item = require('prototypes.item')
+
+describe('item key', function()
+  it('key and back, "*" is any quality', function()
+    assert_eq(item.key('iron-plate', 'rare'), 'iron-plate|rare')
+    assert_eq(item.key('iron-plate', nil), 'iron-plate|*')
+    assert_eq({ item.split('iron-plate|rare') }, { 'iron-plate', 'rare' })
+    assert_eq({ item.split('iron-plate|*') }, { 'iron-plate' })
+  end)
+end)

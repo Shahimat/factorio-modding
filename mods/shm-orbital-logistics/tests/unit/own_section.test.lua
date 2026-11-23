@@ -1,13 +1,6 @@
-local own_section = require('logic.own_section')
+local own_section = require('prototypes.own_section')
 
 describe("the mod's own section", function()
-  it('key and back, "*" is any quality', function()
-    assert_eq(own_section.key('iron-plate', 'rare'), 'iron-plate|rare')
-    assert_eq(own_section.key('iron-plate', nil), 'iron-plate|*')
-    assert_eq({ own_section.split('iron-plate|rare') }, { 'iron-plate', 'rare' })
-    assert_eq({ own_section.split('iron-plate|*') }, { 'iron-plate' })
-  end)
-
   it('filters: locks first, then transit, ordered by key', function()
     local result = { locks = { ['b|normal'] = true, ['a|normal'] = true }, transit = { ['c|normal'] = true }, release = {} }
     assert_eq(own_section.filters(result, 'nauvis'), {

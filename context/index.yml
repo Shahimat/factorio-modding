@@ -179,3 +179,8 @@ specs:
     mod_key: orbital-logistics
     mod_name: shm-orbital-logistics
     one_liner: Склады и грузы космических платформ.
+  orbital-toggle:
+    path: specs/orbital-toggle-design.md
+    mod_key: orbital-logistics
+    mod_name: shm-orbital-logistics
+    one_liner: Тумблерная схема v2 — статические фильтры и рантайм-перевороты active.

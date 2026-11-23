@@ -4,7 +4,7 @@
 -- action is Modal's), so they are built inline instead of shared components.
 
 local gui = require('gui-engine.init')
-local layout = require('logic.overview_layout')
+local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
 local PlatformList = require('src.gui.modal.feat.platform_list_gui')
 

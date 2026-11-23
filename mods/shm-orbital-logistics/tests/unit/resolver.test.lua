@@ -1,5 +1,5 @@
-local resolver = require('logic.resolver')
-local tags = require('logic.tags')
+local resolver = require('prototypes.resolver')
+local tags = require('prototypes.tags')
 
 local PLATE = 'iron-plate|normal'
 

@@ -1,4 +1,4 @@
-local route = require('logic.overview_route')
+local route = require('src.gui.overview_route')
 local stops = { 'nauvis', 'vulcanus', 'fulgora' }
 
 describe('overview route loop', function()

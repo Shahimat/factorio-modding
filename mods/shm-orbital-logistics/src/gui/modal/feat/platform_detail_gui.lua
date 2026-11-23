@@ -9,7 +9,7 @@
 -- one throws mid-render.
 
 local gui = require('gui-engine.init')
-local layout = require('logic.overview_layout')
+local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
 local Label = require('src.gui.modal.components.label_gui')
 local Box = require('src.gui.modal.components.box_gui')

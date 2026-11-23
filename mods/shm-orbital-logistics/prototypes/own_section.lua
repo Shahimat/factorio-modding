@@ -1,22 +1,9 @@
 -- Своя секция мода на хабе: замки и транзит. Чистая логика — из решения
 -- решателя в список фильтров и обратно, без обращений к API игры.
 
+local item = require('prototypes.item')
+
 local own_section = {}
-
-local ANY_QUALITY = '*'
-
---- Ключ предмета: имя и качество; `*` — любое качество.
-function own_section.key(name, quality)
-  return name .. '|' .. (quality or ANY_QUALITY)
-end
-
-function own_section.split(key)
-  local name, quality = string.match(key, '^(.*)|([^|]*)$')
-  if quality == ANY_QUALITY then
-    quality = nil
-  end
-  return name, quality
-end
 
 local function sorted_keys(map)
   local keys = {}

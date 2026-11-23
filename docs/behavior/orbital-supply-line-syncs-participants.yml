@@ -42,8 +42,8 @@ verified_at: null
 verified_note: >-
   [FROZEN 2026-11-19] Фича заморожена целиком решением владельца: домен sync
   отключён от рантайма, окно и команда `/shm-orbital-lines` убраны, код
-  паркуется (`src/gui/legacy/lines.lua`, `runtime/lines.lua`,
-  `logic/lines.lua`), данные `storage.lines` старых сохранений не тронуты.
+  паркуется (`src/gui/legacy/lines.lua`, `prototypes/lines.lua`),
+  данные `storage.lines` старых сохранений не тронуты.
   Сценарии остаются договором на возмездный отдельный раунд.
   Семантика изменилась: strip сносит только точные имена групп линии,
   удаление группы блокируют чужие живые члены (тикет ol-lines-safety) —

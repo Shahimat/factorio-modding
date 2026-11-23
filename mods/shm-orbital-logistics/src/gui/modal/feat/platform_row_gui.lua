@@ -4,7 +4,7 @@
 -- is component state and survives save/load with the engine storage.
 
 local gui = require('gui-engine.init')
-local layout = require('logic.overview_layout')
+local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
 local IconButton = require('src.gui.modal.components.icon_button_gui')
 local RouteBar = require('src.gui.modal.widget.route_bar_gui')

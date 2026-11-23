@@ -1,6 +1,6 @@
 -- The hub or landing pad window closed — the modal regains its remembered
 -- size and position.
-local layout = require('logic.overview_layout')
+local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
 local gui_engine = require('gui-engine.init')
 local engine_api = require('src.gui.engine')

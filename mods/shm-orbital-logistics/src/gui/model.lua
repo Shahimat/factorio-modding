@@ -1,13 +1,15 @@
--- Builds storage.model snapshots for the modal from live platforms. This is
--- the only new place that reads game state for the gui: components stay
--- clean consumers of plain snapshots. Called once per second and on
--- platform state changes; writes go through the engine store so its root
--- subscription refreshes the gui automatically.
+-- Builds storage.model snapshots for the modal from live platforms. Game
+-- state reads for the gui live here and in the runtime snapshot entity;
+-- components stay clean consumers of plain snapshots. Called once per
+-- second and on platform state changes; writes go through the engine store
+-- so its root subscription refreshes the gui automatically. Domain
+-- decisions on platform state changes are wired in control.lua before this
+-- model refreshes.
 
 local constants = require('src.gui.modal.shared.constants')
 local model_route = require('src.gui.model_route')
 local detail_model = require('src.gui.modal.shared.detail_model')
-local controller = require('runtime.controller')
+local snapshot = require('prototypes.snapshot')
 local engine_api = require('src.gui.engine')
 
 local model = {}
@@ -15,7 +17,7 @@ local model = {}
 local function platform_snapshot(platform, history)
   local location = platform.space_location
   local prototype = location and prototypes.space_location[location.name]
-  local snap = controller.snapshot(platform.hub)
+  local snap = snapshot.of_hub(platform.hub)
   local saved = storage.platforms and storage.platforms[platform.index]
   return {
     index = platform.index,
@@ -81,11 +83,10 @@ end
 --- симуляциях; engine.lua требует этот файл в конце своего файла).
 engine_api.model = model
 
---- A platform changed state (arrival, departure): refresh the controller
---- decisions and the gui model snapshot for this platform's force.
---- Registered by control.lua as a single declarative line.
+--- A platform changed state (arrival, departure): refresh the gui model
+--- snapshot for this platform's force. The domain controller has already
+--- handled the same event — control.lua wires both in order.
 function model.on_platform_changed_state(event)
-  controller.on_platform_changed(event)
   local platform = event.platform
   if not (platform and platform.valid and platform.force) then
     return

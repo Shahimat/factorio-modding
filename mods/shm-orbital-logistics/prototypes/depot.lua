@@ -1,15 +1,164 @@
--- Гибрид только для явно направленных складов. Оригинальные фильтры не
--- переписываются: локальное active принадлежит модулю до снятия направления.
-local tags = require('logic.tags')
-local own = require('logic.own_section')
-local model = require('logic.depot')
+-- Направленный склад — одна сущность крупным блоком. Политика (чистая,
+-- покрыта юнит-тестами): направление и proxy принадлежат целому блоку,
+-- item/quality — только ключ общего физического инвентаря; конфликт,
+-- пересечение с чужими запросами и защита доноров считаются по снимку.
+-- Исполнение (игровое): владение исходными секциями, private mirrors,
+-- настоящие капсулы и очистка. Оригинальные фильтры не переписываются:
+-- локальное active принадлежит сущности до снятия направления.
+
+local tags = require('prototypes.tags')
+local item = require('prototypes.item')
+
 local depot = {}
+
 depot.PREFIX = '⚙ Orbital Logistics — depot #'
 local MAX_PODS = 24
 
 local function name_of(value)
   return type(value) == 'string' and value or value and value.name
 end
+
+-- === Политика (чистая) ===
+
+function depot.amount(value, multiplier)
+  return math.floor((value or 0) * (multiplier or 1) + 0.5)
+end
+
+function depot.missing(target, on_hand, incoming)
+  return math.max(0, (target or 0) - (on_hand or 0) - (incoming or 0))
+end
+
+function depot.matches(filter, name, quality, levels)
+  local filter_name, wanted = item.split(filter.key)
+  if filter_name ~= name then return false end
+  if not wanted then return true end
+  local comparator = filter.comparator or '='
+  if comparator == '=' then return wanted == quality end
+  local a, b = levels[quality], levels[wanted]
+  if a == nil or b == nil then return false end
+  if comparator == '>' then return a > b end
+  if comparator == '<' then return a < b end
+  if comparator == '≥' or comparator == '>=' then return a >= b end
+  if comparator == '≤' or comparator == '<=' then return a <= b end
+  if comparator == '≠' or comparator == '!=' then return a ~= b end
+  return false
+end
+
+function depot.keys(filter, levels)
+  local result = {}
+  local name = item.split(filter.key)
+  for quality in pairs(levels) do
+    if depot.matches(filter, name, quality, levels) then
+      result[#result + 1] = item.key(name, quality)
+    end
+  end
+  table.sort(result)
+  return result
+end
+
+function depot.build(sections, location, levels)
+  local policies, conflicts, foreign = {}, {}, {}
+  for _, section in ipairs(sections) do
+    local tag = section.tag
+    if section.active and tag and tag.kind == 'depot' and tag.direction then
+      for _, filter in ipairs(section.filters) do
+        local keys = depot.keys(filter, levels)
+        for _, key in ipairs(keys) do
+          local p = policies[key]
+          if not p then
+            p = { direction = tag.direction, proxy = tag.proxy == true, target = 0,
+              protected = 0, working = false }
+            policies[key] = p
+          elseif p.direction ~= tag.direction or p.proxy ~= (tag.proxy == true) then
+            conflicts[key] = 'incompatible-policy'
+          end
+          -- Positive native requests are exact quality. Keep range/max
+          -- semantics in the original native predicate, not per-quality caps.
+          if #keys > 1 and (filter.min or 0) > 0 then
+            conflicts[key] = 'unsupported-filter'
+          end
+          local amount = depot.amount(filter.min, section.multiplier)
+          p.target = p.target + amount
+          if tags.depot_active_at(tag, location) then
+            p.working = true
+          else
+            p.protected = p.protected + amount
+          end
+        end
+      end
+    end
+  end
+  for _, section in ipairs(sections) do
+    local tag = section.tag
+    if section.active and not (tag and tag.kind == 'depot' and tag.direction) then
+      for _, filter in ipairs(section.filters) do
+        for _, key in ipairs(depot.keys(filter, levels)) do
+          if policies[key] then
+            conflicts[key], foreign[key] = 'overlapping-request', true
+          end
+        end
+      end
+    end
+  end
+  for key, p in pairs(policies) do
+    p.conflict = conflicts[key]
+    -- A new all0 must not widen an unrelated active quantitative request.
+    p.guard = not foreign[key]
+  end
+  return policies, conflicts
+end
+
+-- Доступный остаток донора. Свой запас и груз вне назначения защищены
+-- количественно; склад не снабжает другой склад тем же предметом.
+function depot.provider_available(sections, location, name, quality, stock, levels)
+  local protected, blocked = 0, false
+  for _, section in ipairs(sections) do
+    if section.active then
+      for _, filter in ipairs(section.filters) do
+        if depot.matches(filter, name, quality, levels) then
+          local tag = section.tag
+          if tag and tag.kind == 'depot' then return 0 end
+          if tag and (tag.kind == 'reserve' or (tag.kind == 'cargo' and not tags.cargo_open_at(tag, location))) then
+            protected = protected + depot.amount(filter.min, section.multiplier)
+          elseif not (tag and tag.kind == 'cargo' and tag.dests) then
+            local from = filter.request_from or 'planet'
+            if from == 'platforms' or from == 'all' then blocked = true end
+          end
+        end
+      end
+    end
+  end
+  return blocked and 0 or math.max(0, stock - protected)
+end
+
+function depot.cargo_available(sections, location, name, quality, levels)
+  for _, section in ipairs(sections) do
+    if section.active then
+      for _, filter in ipairs(section.filters) do
+        if depot.matches(filter, name, quality, levels) then
+          local tag = section.tag
+          if tag and tag.kind == 'cargo' and tag.dests and tags.cargo_open_at(tag, location) then return true end
+          if not tag and filter.import_from and filter.import_from ~= location
+            and (filter.request_from == nil or filter.request_from == 'planet') then return true end
+        end
+      end
+    end
+  end
+  return false
+end
+
+function depot.has_depot(sections, name, quality, levels)
+  for _, section in ipairs(sections) do
+    if section.active and section.tag and section.tag.kind == 'depot' then
+      for _, filter in ipairs(section.filters) do
+        if depot.matches(filter, name, quality, levels) then return true end
+      end
+    end
+  end
+  return false
+end
+
+-- === Исполнение (игровое) ===
 
 function depot.is_service(group)
   return group and string.sub(group, 1, #depot.PREFIX) == depot.PREFIX
@@ -94,7 +243,7 @@ local function ordered_keys(map)
 end
 
 local function raw_filter(filter, location, quantitative)
-  local name, quality = own.split(filter.key)
+  local name, quality = item.split(filter.key)
   return {
     value = { type = 'item', name = name, quality = quality, comparator = filter.comparator or (quality and '=' or nil) },
     min = quantitative and filter.min or 0, max = filter.max, minimum_delivery_count = filter.minimum_delivery_count,
@@ -111,7 +260,9 @@ local function restore(state)
 end
 
 -- Prepare precedes the legacy resolver: retagging must restore active before
--- that resolver protects a newly selected reserve/cargo role.
+-- that resolver protects a newly selected reserve/cargo role. `snapshot` is
+-- the hub snapshot entity (prototypes.snapshot.of_hub), injected by the caller
+-- to keep this entity free of snapshot wiring.
 function depot.prepare(platforms, snapshot)
   local levels, contexts, alive = quality_levels(), {}, {}
   local had_state, seen_service = next(states()) ~= nil, false
@@ -154,8 +305,8 @@ function depot.prepare(platforms, snapshot)
           state.entries[#state.entries + 1] = { section = section, id = state.next_id }
         end
       end
-      local snap = snapshot(hub)
-      local policies, conflicts = model.build(snap.sections, snap.location, levels)
+      local snap = snapshot(hub, true)
+      local policies, conflicts = depot.build(snap.sections, snap.location, levels)
       state.conflicts = conflicts
       -- One private mirror per whole block retains the original slot layout,
       -- multiplier, quality predicate, max and minimum-delivery fields.
@@ -172,7 +323,7 @@ function depot.prepare(platforms, snapshot)
         for _, saved in ipairs(snap.sections) do
           if saved.section == section then
             for _, filter in ipairs(saved.filters) do
-              local keys, allowed, quantitative = model.keys(filter, levels), true,
+              local keys, allowed, quantitative = depot.keys(filter, levels), true,
                 tag.direction == 'up' and tags.depot_active_at(tag, snap.location)
               for _, key in ipairs(keys) do
                 if not policies[key].guard then allowed = false end
@@ -245,7 +396,7 @@ function depot.prepare(platforms, snapshot)
     for _, context in ipairs(contexts) do
       if platform.force == context.snap.hub.force and platform.space_location
         and platform.space_location.name == context.snap.location then
-        peers[#peers + 1] = snapshot(platform.hub)
+        peers[#peers + 1] = snapshot(platform.hub, true)
         break
       end
     end
@@ -289,22 +440,22 @@ local function capacity(entity, name, quality)
   for index = 1, #inv do
     local stack = inv[index]
     if stack.valid_for_read then
-      local key = own.key(stack.name, stack.quality.name)
+      local key = item.key(stack.name, stack.quality.name)
       partial[key] = (partial[key] or 0) + math.max(0, stack.prototype.stack_size - stack.count)
     end
   end
   local requester = point(entity)
   for _, stack in pairs(requester and requester.targeted_items_deliver or {}) do
-    local key = own.key(stack.name, name_of(stack.quality))
+    local key = item.key(stack.name, name_of(stack.quality))
     pending[key] = (pending[key] or 0) + stack.count
   end
   local reserved = 0
   for key, amount in pairs(pending) do
-    local item = own.split(key)
-    local size = prototypes.item[item].stack_size
+    local item_name = item.split(key)
+    local size = prototypes.item[item_name].stack_size
     reserved = reserved + math.ceil(math.max(0, amount - (partial[key] or 0)) / size)
   end
-  local key, size = own.key(name, quality), prototypes.item[name].stack_size
+  local key, size = item.key(name, quality), prototypes.item[name].stack_size
   local space = math.max(0, (partial[key] or 0) - (pending[key] or 0))
     + math.max(0, inv.count_empty_stacks() - reserved) * size
   return math.min(space, inv.get_insertable_count{name = name, quality = quality})
@@ -365,11 +516,11 @@ local function settle_pending()
 end
 
 local function accepts_platforms(snap, name, quality, levels)
-  if model.has_depot(snap.sections, name, quality, levels) then return false end
+  if depot.has_depot(snap.sections, name, quality, levels) then return false end
   for _, section in ipairs(snap.sections) do
     if section.active then
       for _, filter in ipairs(section.filters) do
-        if model.matches(filter, name, quality, levels) then
+        if depot.matches(filter, name, quality, levels) then
           local source = filter.request_from or 'planet'
           if (source == 'all' or source == 'platforms')
             and (not filter.import_from or filter.import_from == snap.location) then return true end
@@ -384,11 +535,11 @@ local function wanted(entity, name, quality, levels)
   local target, requester = 0, point(entity)
   for _, filter in pairs(requester and requester.filters or {}) do
     if filter.name then
-      local normalized = { key = own.key(filter.name, filter.quality), comparator = filter.comparator }
-      if model.matches(normalized, name, quality, levels) then target = target + math.max(0, filter.count) end
+      local normalized = { key = item.key(filter.name, filter.quality), comparator = filter.comparator }
+      if depot.matches(normalized, name, quality, levels) then target = target + math.max(0, filter.count) end
     end
   end
-  return model.missing(target, count(entity, name, quality), incoming(entity, name, quality))
+  return depot.missing(target, count(entity, name, quality), incoming(entity, name, quality))
 end
 
 local function peers_of(context, peers)
@@ -417,13 +568,13 @@ function depot.dispatch(prepared)
     context.state.cursor = context.state.cursor + 1
     for offset = 1, #keys do
       local key = keys[(start + offset - 1) % #keys + 1]
-      local p, name, quality = policies[key], own.split(key)
+      local p, name, quality = policies[key], item.split(key)
       if hub.valid and p.working and not p.conflict then
         if p.direction == 'down' then
-          local need = model.missing(p.target, count(hub, name, quality), incoming(hub, name, quality))
+          local need = depot.missing(p.target, count(hub, name, quality), incoming(hub, name, quality))
           for _, peer in ipairs(peers) do
             if need > 0 and peer.hub.providing_to_other_platforms then
-              local available = model.provider_available(peer.sections, peer.location, name, quality, count(peer.hub, name, quality), levels)
+              local available = depot.provider_available(peer.sections, peer.location, name, quality, count(peer.hub, name, quality), levels)
               local amount = math.min(need, available)
               if amount > 0 then
                 need = need - send(peer.hub, hub, name, quality, amount, budget)
@@ -434,8 +585,8 @@ function depot.dispatch(prepared)
         local available = math.max(0, count(hub, name, quality) - p.protected)
         local cargo_here = false
         for _, peer in ipairs(peers) do
-          if peer.hub.providing_to_other_platforms and model.cargo_available(peer.sections, peer.location, name, quality, levels)
-            and model.provider_available(peer.sections, peer.location, name, quality, count(peer.hub, name, quality), levels) > 0 then cargo_here = true end
+          if peer.hub.providing_to_other_platforms and depot.cargo_available(peer.sections, peer.location, name, quality, levels)
+            and depot.provider_available(peer.sections, peer.location, name, quality, count(peer.hub, name, quality), levels) > 0 then cargo_here = true end
         end
         if not cargo_here then
           local platform_need = 0

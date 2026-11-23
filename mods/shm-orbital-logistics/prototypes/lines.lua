@@ -1,16 +1,82 @@
--- [FROZEN 2026-11-19] Supply-lines domain is frozen by the owner: nothing
+-- [FROZEN 2026-11-19] Supply-lines entity is frozen by the owner: nothing
 -- calls sync/attach/create anymore, `storage.lines` data of old saves is
 -- left untouched and the knowledge stays in the orbital-logistics entity.
--- Revival is a separate round; keep this module self-contained.
--- Линии снабжения в игре: хранение, участники и синхронизация ванильных групп.
--- Линия — мастер-запись; по ней мод держит группу на каждое сочетание роли и
--- источников, подключает её секцией к участникам с их множителем и пишет в
--- неё фильтры шапки. Одна запись в секцию группы расходится по всем её
--- участникам — это ванильная механика групп.
+-- Revival is a separate round; keep this entity self-contained.
+-- Линия снабжения — одна сущность крупным блоком. Правила (чистая, покрыта
+-- юнит-тестами): шапка из предметов и участники с ролями, имя группы на
+-- каждое сочетание роли и источников. Синхронизация (игровая): хранение,
+-- участники и перевод ванильных групп — линия держит группу на каждое
+-- сочетание, подключает её секцией к участникам с их множителем и пишет
+-- фильтры шапки; одна запись в секцию группы расходится по всем участникам.
 
-local logic = require('logic.lines')
+local tags = require('prototypes.tags')
 
 local lines = {}
+
+-- === Правила (чистая) ===
+
+lines.SEPARATOR = ' · '
+lines.ROLES = { 'receive', 'depot', 'cargo', 'reserve' }
+lines.SOURCES = { 'planet', 'platforms', 'all' }
+
+--- Метка роли участника; у получателя метки нет — это обычный запрос.
+function lines.tag_of(participant)
+  if participant.role == 'receive' then
+    return nil
+  end
+  return tags.from_choice(participant.role, participant.places)
+end
+
+function lines.prefix(line_name)
+  return line_name .. lines.SEPARATOR
+end
+
+function lines.owns(line_name, group)
+  local prefix = lines.prefix(line_name)
+  return string.sub(group or '', 1, #prefix) == prefix
+end
+
+--- Имя группы участника: линия, откуда и с какого источника, метка роли.
+--- Площадке источники не нужны — у неё одна группа на линию.
+function lines.group_name(line_name, participant)
+  if participant.kind == 'pad' then
+    return lines.prefix(line_name) .. 'pad'
+  end
+  local name = lines.prefix(line_name) .. (participant.import_from or 'any') .. '/' .. (participant.request_from or 'planet')
+  local text = tags.format(lines.tag_of(participant))
+  if text then
+    name = name .. ' ' .. text
+  end
+  return name
+end
+
+--- Фильтры группы участника по шапке линии. Пустые и нулевые строки шапки
+--- пропускаются.
+function lines.filters(line, participant)
+  local filters = {}
+  for _, item in ipairs(line.items) do
+    if item.name and (item.count or 0) > 0 then
+      local filter = { name = item.name, quality = item.quality or 'normal', min = item.count }
+      if participant.kind ~= 'pad' then
+        filter.import_from = participant.import_from
+        filter.request_from = participant.request_from or 'planet'
+      end
+      filters[#filters + 1] = filter
+    end
+  end
+  return filters
+end
+
+--- Множитель из текста поля: положительное число, иначе nil.
+function lines.multiplier(text)
+  local value = tonumber(text)
+  if value == nil or value <= 0 then
+    return nil
+  end
+  return value
+end
+
+-- === Синхронизация (игровая) ===
 
 --- storage.lines[индекс силы] = { next_id, by_id = { [id] = линия } }
 --- линия = { id, name, items = { { name, quality, count } },
@@ -51,7 +117,7 @@ local function name_taken(force, name, except)
 end
 
 local function valid_name(name)
-  return name ~= nil and name ~= '' and not string.find(name, logic.SEPARATOR, 1, true)
+  return name ~= nil and name ~= '' and not string.find(name, lines.SEPARATOR, 1, true)
 end
 
 function lines.create(force, name)
@@ -82,7 +148,7 @@ local function known_groups(line)
     known[name] = true
   end
   for _, participant in ipairs(line.participants) do
-    known[logic.group_name(line.name, participant)] = true
+    known[lines.group_name(line.name, participant)] = true
   end
   return known
 end
@@ -101,7 +167,7 @@ local function strip(entity, line_name, keep, known)
     if section.is_manual
         and section.group ~= keep
         and known[section.group]
-        and logic.owns(line_name, section.group) then
+        and lines.owns(line_name, section.group) then
       sections.remove_section(index)
     end
   end
@@ -137,7 +203,7 @@ end
 --- членами.
 local function delete_groups(force, line, keep, known)
   for _, group in pairs(force.get_logistic_groups()) do
-    if logic.owns(line.name, group) and known[group] and not (keep and keep[group])
+    if lines.owns(line.name, group) and known[group] and not (keep and keep[group])
         and not has_foreign_members(force, line, group) then
       force.delete_logistic_group(group)
     end
@@ -239,7 +305,7 @@ function lines.sync(force, line)
   local known = known_groups(line)
   local written = {}
   for _, participant in ipairs(line.participants) do
-    local name = logic.group_name(line.name, participant)
+    local name = lines.group_name(line.name, participant)
     strip(participant.entity, line.name, name, known)
     local sections = sections_of(participant.entity)
     local section = nil
@@ -256,7 +322,7 @@ function lines.sync(force, line)
     if section then
       section.multiplier = participant.multiplier or 1
       if not written[name] then
-        write_filters(section, logic.filters(line, participant))
+        write_filters(section, lines.filters(line, participant))
         written[name] = true
       end
     end

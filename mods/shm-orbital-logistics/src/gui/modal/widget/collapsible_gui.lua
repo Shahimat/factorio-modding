@@ -5,7 +5,7 @@
 -- Toggling emits `toggled` with the new expanded flag for the owner.
 
 local gui = require('gui-engine.init')
-local layout = require('logic.overview_layout')
+local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
 
 local Collapsible = {

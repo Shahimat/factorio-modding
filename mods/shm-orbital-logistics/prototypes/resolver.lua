@@ -4,7 +4,7 @@
 -- игры: на входе снимок, на выходе желаемое состояние. Правила — ТЗ,
 -- разделы 3–5, факты ванили — entity `engine-space-platforms`.
 
-local tags = require('logic.tags')
+local tags = require('prototypes.tags')
 
 local resolver = {}
 

@@ -2,7 +2,7 @@
 -- normal lifecycle. Preparation calls the real renderer in the mod's
 -- sandbox, not input handlers.
 local open_button = require('src.gui.btn-modal-open.button')
-local controller = require('runtime.controller')
+local controller = require('prototypes.controller')
 local adapter = {}
 
 function adapter.register()
