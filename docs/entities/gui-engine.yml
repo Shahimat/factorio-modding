@@ -82,7 +82,7 @@ paths:
   tools/lib/lua-library.ts: включение единственного источника Lua-библиотеки в staging
 features_enabled: [lua-components, named-local-state, explicit-store-refs, keyed-children, snapshot-cache, component-hooks, component-events, window-management, production-orbital-gui]
 features_disabled: [inheritance, jsx, tsx, dirty-queue, css, automatic-deep-observation]
-behaviors: [gui-engine-reactive-components, gui-engine-native-examples, orbital-row-expands-by-native-input]
+behaviors: [gui-engine-reactive-components, gui-engine-native-examples, orbital-row-expands-by-native-input, orbital-overview-layout-stays-stable]
 entities: [orbital-logistics]
 manuals: []
 conventions: [testing, game-test-ownership, package-layout, localization, project-knowledge]

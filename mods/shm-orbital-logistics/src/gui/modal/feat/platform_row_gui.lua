@@ -45,7 +45,7 @@ local PlatformRow = {
       or { constants.PREFIX .. '.status-flight' }
     local header = {
       type = 'flow', name = 'shm_ol_row_header', direction = 'horizontal',
-      style_mods = { horizontal_spacing = layout.GAP, vertical_align = 'center' },
+      style_mods = { horizontal_spacing = layout.HEADER_GAP, vertical_align = 'center' },
       children = {
         {
           type = 'sprite-button', name = 'shm_ol_row_toggle', sprite = toggle_sprite,
@@ -79,11 +79,19 @@ local PlatformRow = {
         props = { platform = platform, width = ctx.props.width },
       }
     end
+    -- A frame style takes no spacing: the gap between the header and the
+    -- detail lives on a flow inside the frame.
     return {
       type = 'frame', name = 'shm_ol_row_' .. platform.index,
       style = 'inside_shallow_frame_with_padding', direction = 'vertical',
       style_mods = { width = ctx.props.width, padding = layout.CARD_PADDING },
-      children = children,
+      children = {
+        {
+          type = 'flow', name = 'shm_ol_row_body', direction = 'vertical',
+          style_mods = { vertical_spacing = layout.HEADER_GAP },
+          children = children,
+        },
+      },
     }
   end,
 }

@@ -43,18 +43,38 @@ describe('overview window geometry', function()
       local route = layout.route(layout.widths(window).cards)
       assert(route.columns >= 1)
       assert(route.cell * route.columns + layout.GAP * (route.columns - 1) <= route.width)
-      assert(layout.TOGGLE + layout.CARD_ICON + layout.NAME + 3 * layout.GAP + route.width == layout.widths(window).content)
+      assert(layout.TOGGLE + layout.CARD_ICON + layout.NAME + 3 * layout.HEADER_GAP + route.width == layout.widths(window).content)
     end
   end)
 
-  it('the outer ring keeps the planet slot center and width at every scale', function()
-    local outset = (layout.ROUTE_RING - layout.ROUTE_PLANET) / 2
-    local left, right = -layout.ROUTE_PLANET - outset, -outset
-    assert(layout.ROUTE_PLANET == 32 and layout.ROUTE_RING == 40)
-    assert(outset > 0 and left + layout.ROUTE_RING + right == 0)
-    for _, scale in ipairs({ 1, 1.25, 1.5, 2 }) do
-      assert((layout.ROUTE_PLANET + left + layout.ROUTE_RING / 2) * scale == layout.ROUTE_PLANET / 2 * scale)
-      assert(layout.route(560).cell == layout.ROUTE_PLANET + layout.GAP + layout.ROUTE_ARROW)
+  it('route cells fit whole columns inside the header remainder', function()
+    assert(layout.ROUTE_PLANET == 32 and layout.ROUTE_ARROW == 20)
+    for window = 560, 1200 do
+      local route = layout.route(layout.widths(window).cards)
+      assert(route.columns >= 1)
+      assert(route.cell == layout.ROUTE_PLANET + layout.GAP + layout.ROUTE_ARROW)
+    end
+  end)
+
+  it('detail cards stack on a narrowed window and share the row above the threshold', function()
+    -- The modal narrowed next to a hub window is 560 wide, a normal one at
+    -- least 760: cards 532 and 732 inside the frame.
+    local narrow = layout.detail_columns(532)
+    assert(narrow.below == true and narrow.list == 532 and narrow.pane == 532)
+    local normal = layout.detail_columns(732)
+    assert(normal.below == nil and normal.list + layout.SECTION_GAP + normal.pane == 732)
+    assert(normal.list >= 240 and normal.list <= layout.DETAIL_LIST)
+  end)
+
+  it('a supply button fits its longest caption at every detail width', function()
+    -- The segment always shares its line with the proxy checkbox; the
+    -- threshold above keeps the row layout out of the widths where the two
+    -- buttons would get too narrow.
+    for width = 532, 1200 do
+      local columns = layout.detail_columns(width)
+      local inner = columns.pane - 2 * layout.CARD_PADDING
+      local button = math.floor((inner - layout.PURPOSE - layout.SECTION_GAP) / 2)
+      assert(button >= layout.SUPPLY_BUTTON, 'supply button too narrow at detail width ' .. width)
     end
   end)
 

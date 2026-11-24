@@ -9,6 +9,7 @@
 local constants = require('src.gui.modal.shared.constants')
 local model_route = require('src.gui.model_route')
 local detail_model = require('src.gui.modal.shared.detail_model')
+local apply = require('src.gui.modal.shared.apply')
 local snapshot = require('prototypes.snapshot')
 local engine_api = require('src.gui.engine')
 
@@ -18,14 +19,13 @@ local function platform_snapshot(platform, history)
   local location = platform.space_location
   local prototype = location and prototypes.space_location[location.name]
   local snap = snapshot.of_hub(platform.hub)
-  local saved = storage.platforms and storage.platforms[platform.index]
   return {
     index = platform.index,
     name = platform.name,
     status = location and 'orbit' or 'flight',
     location_label = (prototype and prototype.localised_name) or (location and location.name) or nil,
     route = model_route.build(platform, history, platform.index),
-    detail = detail_model.build(platform, snap, saved),
+    detail = detail_model.build(platform, snap),
   }
 end
 
@@ -71,7 +71,8 @@ end
 
 --- Секундный такт модели: пересобрать снапшоты всех сил соединённых
 --- игроков. Гейт по game.tick: в Factoriopedia-симуляциях on_nth_tick
---- не тикает, а on_tick — тикает.
+--- не тикает, а on_tick — тикает. Правки фильтра модель пересобирает
+--- сразу, из обработчика (apply.refresh_force).
 function model.on_tick()
   if game.tick % 60 ~= 0 then
     return
@@ -82,6 +83,12 @@ end
 --- Регистрация модели в singleton движка (engine.lua зовёт её per-tick в
 --- симуляциях; engine.lua требует этот файл в конце своего файла).
 engine_api.model = model
+
+--- Правка фильтра из модалки пересобирает снимок силы в том же тике.
+apply.refresh_force = model.refresh_force
+
+--- Фокус в поле имени ищет элемент в окне игрока через движок.
+apply.find_element = engine_api.find_in_window
 
 --- A platform changed state (arrival, departure): refresh the gui model
 --- snapshot for this platform's force. The domain controller has already

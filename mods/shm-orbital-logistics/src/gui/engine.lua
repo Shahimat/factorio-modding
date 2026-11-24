@@ -20,7 +20,7 @@ local SHIFT_WIDTH = 560
 engine_api.model_refresh_all = nil
 engine_api.model = nil
 
-local function screen_width(player)
+function engine_api.screen_width(player)
   local resolution = player.display_resolution
   local scale = player.display_scale
   if not resolution or not scale or scale <= 0 then
@@ -29,13 +29,29 @@ local function screen_width(player)
   return resolution.width / scale
 end
 
-local function screen_height(player)
+function engine_api.screen_height(player)
   local resolution = player.display_resolution
   local scale = player.display_scale
   if not resolution or not scale or scale <= 0 then
     return nil
   end
   return resolution.height / scale
+end
+
+local function find_named(element, name)
+  if not (element and element.valid) then
+    return nil
+  end
+  if element.name == name then
+    return element
+  end
+  for _, child in pairs(element.children) do
+    local found = find_named(child, name)
+    if found then
+      return found
+    end
+  end
+  return nil
 end
 
 --- Create the engine on a fresh game.
@@ -76,7 +92,7 @@ end
 
 --- Доменная декларация модалки: компонент, источник данных, размеры.
 function engine_api.window_args(player)
-  local size = layout.window(screen_width(player), screen_height(player))
+  local size = layout.window(engine_api.screen_width(player), engine_api.screen_height(player))
   return {
     player_index = player.index,
     host = player.gui.screen,
@@ -94,7 +110,7 @@ end
 
 local function window_args_shifted(player)
   local args = engine_api.window_args(player)
-  local height = screen_height(player)
+  local height = engine_api.screen_height(player)
   args.props.width = SHIFT_WIDTH
   args.props.height = height and math.floor(height * 0.8) or nil
   return args, height
@@ -113,6 +129,8 @@ end
 --- Сузить модалку под открытое окно хаба и выставить левее.
 function engine_api.window_shift_for_hub(player)
   local args, height = window_args_shifted(player)
+  -- Положение запоминается до сдвига: его вернёт on_gui_closed.
+  engine:window_location_save(args.key)
   engine:window_set_props(args.key, args.props)
   local frame = engine:window_element(args.key)
   if frame and frame.valid then
@@ -122,6 +140,34 @@ function engine_api.window_shift_for_hub(player)
       frame.location = { x = 0, y = 0 }
     end
   end
+end
+
+--- Оконные запросы обработчиков событий — обёртки над методом движка:
+--- окно закрыто или движок ещё не создан дают false, а не ошибку.
+function engine_api.window_open(key)
+  return engine ~= nil and engine:window_open(key) or false
+end
+
+function engine_api.window_location_saved(key)
+  return engine ~= nil and engine:window_location_saved(key) or false
+end
+
+function engine_api.window_set_props(key, props)
+  if engine then
+    engine:window_set_props(key, props)
+  end
+end
+
+function engine_api.window_location_restore(key)
+  if engine then
+    engine:window_location_restore(key)
+  end
+end
+
+--- Элемент по имени внутри модалки игрока.
+function engine_api.find_in_window(player, name)
+  local frame = engine and engine:window_element(constants.ROOT_KEY .. player.index) or nil
+  return find_named(frame, name)
 end
 
 --- Доменная декларация жизненного цикла gui: новая игра.

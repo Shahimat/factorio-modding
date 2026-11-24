@@ -229,8 +229,11 @@ function overlaps(a: Bounds, b: Bounds): boolean {
 }
 
 /** The edge markers locate the real window, they do not encode its state.
- * State is checked in Lua; this independently checks its actual rendered area. */
-export function checkWindowImages(before: Raster, after: Raster, firstFrame: Bounds, lastFrame: Bounds, viewport: Viewport, reference: Bounds): {
+ * State is checked in Lua; this independently checks its actual rendered area.
+ * `expectCleared` — the after-frame is a collapse: the content area must be
+ * back to the GUI background. Editing profiles keep their content and opt out;
+ * same-size frames alone do not tell a collapse from an editing pane. */
+export function checkWindowImages(before: Raster, after: Raster, firstFrame: Bounds, lastFrame: Bounds, viewport: Viewport, reference: Bounds, expectCleared = true): {
   checks: Check[]; before: WindowProof; after: WindowProof;
 } {
   const first = projectWindow(before, firstFrame, viewport);
@@ -274,10 +277,15 @@ export function checkWindowImages(before: Raster, after: Raster, firstFrame: Bou
   checks.push({ name: 'production title is rendered in both PNGs', passed: titleVisible, detail: 'native font-calibration mask matched inside the original mod window, not at the reference pane' });
   checks.push({ name: 'window title area stays stable', passed: stable && headerChanged < 0.02, detail: `header changed ${(headerChanged * 100).toFixed(2)}%` });
   checks.push({ name: 'card content visibly changes', passed: contentChanged >= 5000, detail: `${contentChanged} changed content pixels (not the toggle or viewport markers)` });
-  checks.push({ name: 'collapsed content area is cleared to GUI background', passed: clearedBackground >= 0.98, detail: `${(clearedBackground * 100).toFixed(2)}% neutral dark GUI pixels` });
+  if (expectCleared) {
+    checks.push({ name: 'collapsed content area is cleared to GUI background', passed: clearedBackground >= 0.98, detail: `${(clearedBackground * 100).toFixed(2)}% neutral dark GUI pixels` });
+  }
   return { checks, before: first, after: last };
 }
 
+/** @deprecated No profile selects the ring check since the orbital-ring
+ * profile was retired on 2026-11-24; removal is queued as the low ticket
+ * ui-engine-deprecated. */
 export interface RingProof extends WindowProof {
   readonly planet: Bounds | undefined;
   readonly ring: Bounds | undefined;
@@ -299,7 +307,10 @@ function pointBounds(points: readonly Point[]): Bounds | undefined {
 }
 
 /** Orbital's stationary Nauvis fixture: only the real planet/title ROI is
- * accepted here. This does NOT prove the entire enlarged window is unclipped. */
+ * accepted here. This does NOT prove the entire enlarged window is unclipped.
+ * @deprecated No profile selects the ring check since the orbital-ring
+ * profile was retired on 2026-11-24; removal is queued as the low ticket
+ * ui-engine-deprecated. */
 export function checkRingImages(before: Raster, after: Raster, firstFrame: Bounds, lastFrame: Bounds,
   reference: Bounds, displayScale: number, markers: readonly [Point, Point]): {
   checks: Check[]; before: RingProof; after: RingProof;

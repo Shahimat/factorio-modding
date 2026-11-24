@@ -27,6 +27,14 @@ function orbit.reset()
   storage.orbit = nil
 end
 
+--- След одной платформы больше не нужен: хаб перехватила схема v2, и
+--- устаревшая запись не должна вводить легаси-соседей в заблуждение.
+function orbit.drop(index)
+  if storage.orbit then
+    storage.orbit[index] = nil
+  end
+end
+
 --- Ключ места «сила/место»: платформы разных сил на одной орбите — не
 --- соседи.
 function orbit.where_of(platform, location)

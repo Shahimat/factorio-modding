@@ -14,7 +14,7 @@ goals:
     one_liner: Вернуть игровое покрытие динамики маршрута (перелёты, короткие стоянки, ручной пропуск) после вывода FactorioTest gui-набора.
   - key: orbital-v2-toggle
     file: goal--orbital-v2-toggle.yaml
-    status: planned
+    status: active
     one_liner: Тумблерная схема v2 Orbital Logistics — статические фильтры и рантайм-перевороты active (specs/orbital-toggle-design.md).
   - key: toolchain
     file: goal--toolchain.yaml

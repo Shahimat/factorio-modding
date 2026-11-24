@@ -11,6 +11,8 @@ npm run test:ui:poc
 npm run test:ui:poc -- --negative
 npm run test:ui:orbital
 npm run test:ui:orbital -- --negative
+npm run test:ui:orbital-v2
+npm run test:ui:orbital-v2 -- --negative
 ```
 
 Обычный запуск должен вернуть `PASS` и код `0`; `--negative` намеренно отключает

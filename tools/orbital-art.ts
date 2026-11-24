@@ -1,16 +1,15 @@
 #!/usr/bin/env node
 /**
- * Порождает картинки `shm-orbital-logistics` из иконок установленной игры:
- * `thumbnail.png` — три платформы по кругу со стрелками по дуге, и
- * `graphics/tips-route.png` — челнок между складами-прокси на орбитах
- * Наувиса и Вулкана для «Советов и подсказок», а также собственное кольцо
- * `graphics/route-slot-active.png` для маршрута. Запуск: `npm run orbital-art`.
- * Только кольцо, без установленной игры: `npm run orbital-art -- --route-slot-only`.
- * Путь к бинарю игры
+ * Порождает картинки `shm-orbital-logistics`: `thumbnail.png` — три платформы
+ * по кругу со стрелками по дуге, `graphics/tips-route.png` — челнок между
+ * складами-прокси на орбитах Наувиса и Вулкана для «Советов и подсказок»
+ * (обе из иконок установленной игры), и `graphics/kind-*.png` — глифы типов
+ * фильтра. Запуск: `npm run orbital-art`. Только глифы, без установленной
+ * игры: `npm run orbital-art -- --glyphs-only`. Путь к бинарю игры
  * переопределяется переменной `FACTORIO_BIN`, как у `npm run test:ingame`.
  *
  * Картинки из иконок — производные от ассетов Wube, оговорка в `LICENSE`
- * мода, convention `licensing`. Кольцо рисуется без чужих ассетов.
+ * мода, convention `licensing`. Глифы рисуются без чужих ассетов.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -18,7 +17,7 @@ import { dirname, join } from 'node:path';
 import { PNG } from 'pngjs';
 
 import { gameDataDir } from './lib/game-install.ts';
-import { route, routeSlotActive, thumbnail } from './lib/orbital-art.ts';
+import { kindDepot, kindReserve, kindTransport, route, thumbnail } from './lib/orbital-art.ts';
 import { REPO_ROOT } from './lib/packages.ts';
 import { crop, type Image } from './lib/recolor.ts';
 
@@ -36,9 +35,15 @@ async function writePng(path: string, image: Image): Promise<void> {
   await writeFile(path, PNG.sync.write(png));
 }
 
+/** Глифы типов фильтра — собственные рисунки, без ассетов игры. */
+const KIND_GLYPHS: readonly (readonly [string, () => Image])[] = [
+  ['kind-reserve.png', kindReserve],
+  ['kind-transport.png', kindTransport],
+  ['kind-depot.png', kindDepot],
+];
+
 async function main(): Promise<void> {
-  const slotOnly = process.argv.includes('--route-slot-only');
-  if (!slotOnly) {
+  if (!process.argv.includes('--glyphs-only')) {
     const data = gameDataDir();
     // Иконки игры — 64 px с уменьшенными копиями справа: берём первые 64×64.
     const hub = crop(await readPng(join(data, 'space-age', 'graphics', 'icons', 'space-platform-hub.png')), 0, 0, 64, 64);
@@ -49,9 +54,12 @@ async function main(): Promise<void> {
 
     await writePng(join(MOD_DIR, 'thumbnail.png'), thumbnail(hub));
     await writePng(join(MOD_DIR, 'graphics', 'tips-route.png'), route(nauvis, vulcanus, hub, bay));
+    console.log('orbital-art: thumbnail.png, graphics/tips-route.png');
   }
-  await writePng(join(MOD_DIR, 'graphics', 'route-slot-active.png'), routeSlotActive());
-  console.log('orbital-art: ' + (slotOnly ? '' : 'thumbnail.png, graphics/tips-route.png, ') + 'graphics/route-slot-active.png');
+  for (const [name, glyph] of KIND_GLYPHS) {
+    await writePng(join(MOD_DIR, 'graphics', name), glyph());
+  }
+  console.log('orbital-art: ' + KIND_GLYPHS.map(([name]) => 'graphics/' + name).join(', '));
 }
 
 await main();

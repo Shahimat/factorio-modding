@@ -12,8 +12,12 @@ local open_button = require('src.gui.btn-modal-open.button')
 local on_gui_click = require('src.gui.events.on_gui_click')
 local on_gui_selection_changed = require('src.gui.events.on_gui_selection_changed')
 local on_gui_elem_changed = require('src.gui.events.on_gui_elem_changed')
+local on_gui_text_changed = require('src.gui.events.on_gui_text_changed')
+local on_gui_checked_state_changed = require('src.gui.events.on_gui_checked_state_changed')
+local on_gui_confirmed = require('src.gui.events.on_gui_confirmed')
 local on_gui_opened = require('src.gui.events.on_gui_opened')
 local on_gui_closed = require('src.gui.events.on_gui_closed')
+local apply = require('src.gui.modal.shared.apply')
 local debug_events = require('tests.demo.debug_events')
 
 local debug_build = settings.startup['shm-orbital-logistics-debug'] ~= nil
@@ -24,6 +28,9 @@ local demo = nil
 script.on_event(defines.events.on_gui_click, on_gui_click.handle)
 script.on_event(defines.events.on_gui_selection_state_changed, on_gui_selection_changed.handle)
 script.on_event(defines.events.on_gui_elem_changed, on_gui_elem_changed.handle)
+script.on_event(defines.events.on_gui_text_changed, on_gui_text_changed.handle)
+script.on_event(defines.events.on_gui_checked_state_changed, on_gui_checked_state_changed.handle)
+script.on_event(defines.events.on_gui_confirmed, on_gui_confirmed.handle)
 script.on_event(defines.events.on_gui_opened, on_gui_opened.handle)
 script.on_event(defines.events.on_gui_closed, on_gui_closed.handle)
 
@@ -61,6 +68,7 @@ script.on_init(function()
   -- ui-test-engine раздаёт per-tick хук зарегистрированным модам.
   local ok, err = pcall(remote.call, 'shm-ui-test-engine', 'register_sim_tick', 'shm-orbital-logistics', 'on_sim_tick')
   log('SIM-REGISTER ok=' .. tostring(ok) .. ' err=' .. tostring(err))
+  pcall(remote.call, 'shm-ui-test-engine', 'register_sim_tick', 'shm-orbital-logistics', 'on_sim_tick_apply')
 end)
 
 script.on_load(function()
@@ -93,6 +101,8 @@ script.on_event(defines.events.on_tick, function()
   end
 end)
 script.on_event(defines.events.on_tick, open_button.ensure_all)
+-- Фокус в поле имени, появившееся после клика по карандашу, — на следующем тике.
+script.on_event(defines.events.on_tick, apply.on_tick)
 if debug_build then
   -- Наблюдатели считают настоящие отправления/доставки демо-сети.
   debug_events.register_debug_events()
@@ -110,6 +120,7 @@ end
 remote.add_interface('shm-orbital-logistics', {
   pass = controller.pass,
   on_sim_tick = gui.on_sim_tick,
+  on_sim_tick_apply = apply.on_tick,
 })
 
 -- Настройка «Режим отладки» и демо-команда — только в отладочной сборке.

@@ -3,21 +3,57 @@
 local layout = {
   VERSION = 1,
   FRAME_PADDING = 8,
-  CARD_PADDING = 12,
   SCROLLBAR = 12,
   BLOCK_PADDING = 8,
   GAP = 4,
+  -- Между секциями детали одинаковый небольшой отступ; внутри секции
+  -- подпись и поле разделены меньшим GAP.
+  SECTION_GAP = 8,
+  CARD_PADDING = 8,
+  -- Заголовок строки: тот же отступ между его элементами и до детали.
+  HEADER_GAP = 8,
+  -- Квадратная кнопка-иконка в строке списка фильтров (тип, карандаш).
+  KIND_BUTTON = 36,
   DIVIDER = 1,
   TOGGLE = 24,
   PURPOSE = 116,
+  -- Кнопка сегмента снабжения: самая длинная подпись «Supplying platforms»
+  -- с полями занимает около 139 px.
+  SUPPLY_BUTTON = 140,
   PLACE = 28,
   ITEM = 32,
+  -- Слот доски предметов — как в окне хаба (40 px), поле минимума в нижней
+  -- части слота.
+  SLOT = 40,
+  SLOT_GAP = 2,
+  SLOT_COUNT = 18,
   NAME = 220,
   CARD_ICON = 28,
   ROUTE_PLANET = 32,
-  ROUTE_RING = 40,
   ROUTE_ARROW = 20,
+  DETAIL_LIST = 300,
+  -- Ниже этой ширины детальной части карточки идут друг под другом: в ряд
+  -- кнопке снабжения рядом с «Прокси» не хватает ширины. Суженная под окно
+  -- хаба модалка (560) попадает сюда, обычная (от 760) — нет.
+  DETAIL_ROW = 728,
 }
+
+--- Колонки детальной части: карточка списка фильтров слева, карточка панели
+--- справа, между ними тот же отступ, что между секциями. На узкой детали
+--- (below) обе карточки одной ширины идут друг под другом.
+function layout.detail_columns(width)
+  if width < layout.DETAIL_ROW then
+    return { below = true, list = width, pane = width }
+  end
+  local list = math.max(240, math.min(layout.DETAIL_LIST, width - 320))
+  return { list = list, pane = width - list - layout.SECTION_GAP }
+end
+
+--- Колонки доски предметов: плотная сетка, как в окне хаба, не шире десяти
+--- слотов; в узкой панели — меньше.
+function layout.board_columns(width)
+  return math.max(4, math.min(10, math.floor((width + layout.SLOT_GAP) / (layout.SLOT + layout.SLOT_GAP))))
+end
 
 function layout.widths(window)
   local cards = window - 2 * layout.FRAME_PADDING - layout.SCROLLBAR
@@ -48,7 +84,7 @@ function layout.exceptions(width, max_items)
 end
 
 function layout.route(card)
-  local width = card - 2 * layout.CARD_PADDING - layout.TOGGLE - layout.CARD_ICON - layout.NAME - 3 * layout.GAP
+  local width = card - 2 * layout.CARD_PADDING - layout.TOGGLE - layout.CARD_ICON - layout.NAME - 3 * layout.HEADER_GAP
   local cell = layout.ROUTE_PLANET + layout.GAP + layout.ROUTE_ARROW
   local columns = math.max(1, math.floor((width + layout.GAP) / (cell + layout.GAP)))
   return { width = width, cell = cell, columns = columns }

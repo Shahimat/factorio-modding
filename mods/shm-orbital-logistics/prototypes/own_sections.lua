@@ -11,6 +11,7 @@ local item = require('prototypes.item')
 local own_section = require('prototypes.own_section')
 local cache = require('prototypes.cache')
 local depot = require('prototypes.depot')
+local filters = require('prototypes.filters')
 
 local own_sections = {}
 
@@ -20,10 +21,11 @@ function own_sections.name_for(platform)
   return own_sections.PREFIX .. platform.index
 end
 
---- Служебная ли группа: авто-группа мода или блок направленного склада.
+--- Служебная ли группа: авто-группа мода, блок направленного склада или
+--- фильтр v2 — легаси-слои такие группы не читают и не пишут.
 function own_sections.is_service(group)
   local prefix = own_sections.PREFIX
-  return group ~= nil and (string.sub(group, 1, #prefix) == prefix or depot.is_service(group))
+  return group ~= nil and (string.sub(group, 1, #prefix) == prefix or depot.is_service(group) or filters.is_service(group))
 end
 
 --- Своя секция — по имени служебной группы этой платформы.
@@ -59,6 +61,16 @@ local function delete_group(force, name)
   local group = force.get_logistic_group(name)
   if group and #group.members == 0 then
     force.delete_logistic_group(name)
+  end
+end
+
+--- Убирает с хаба свою служебную секцию легаси — замки и транзит старого
+--- решателя — когда хаб перехватывает схема v2. Секции фильтров v2 остаются.
+function own_sections.drop_own(sections, platform)
+  local own = own_sections.find(sections, platform)
+  if own then
+    sections.remove_section(own.index)
+    delete_group(platform.force, own_sections.name_for(platform))
   end
 end
 

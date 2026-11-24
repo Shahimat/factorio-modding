@@ -16,6 +16,7 @@ local orbit = require('prototypes.orbit')
 local own_sections = require('prototypes.own_sections')
 local snapshot = require('prototypes.snapshot')
 local depot = require('prototypes.depot')
+local filters = require('prototypes.filters')
 
 local controller = {}
 
@@ -42,6 +43,11 @@ local function platforms()
   end
   return list
 end
+
+--- Совместимость с легаси: хабы под фильтрами v2 обслуживает сущность
+--- фильтров (разделение по хабу — решение по умолчанию раунда v2);
+--- prepare получает все платформы и поддерживает спящее направленное
+--- состояние смешанных хабов.
 
 --- Зачистка storage от записей удалённых платформ и хабов: орбитальный
 --- след, состояние платформы и кеш фильтров по unit_number хаба. Возвращает
@@ -72,6 +78,33 @@ local function depot_here(snap)
   return false
 end
 
+--- Перехват хаба схемой v2 — полный переход платформы от легаси-слоёв:
+--- снимается направленное состояние, включаются выключенные модом секции,
+--- уходят служебная секция легаси и орбитальный след. Идемпотентно: зовётся
+--- созданием первого фильтра и каждой порцией контроллера. Группы игрока со
+--- старыми метками остаются на хабе обычными секциями — решение владельца
+--- 2026-11-24, переноса в фильтры v2 нет.
+function controller.take_over(platform)
+  if not filters.managed(platform) then
+    return
+  end
+  local hub = platform.hub
+  if not (hub and hub.valid) then
+    return
+  end
+  if storage.depot_hubs and storage.depot_hubs[hub.unit_number] then
+    depot.drop_legacy_state(hub)
+  end
+  local state = storage.platforms and storage.platforms[platform.index]
+  if state then
+    state.released = state.released or {}
+    platform_state.write_release(hub, state, {})
+    own_sections.drop_own(hub.get_logistic_sections(), platform)
+    platform_state.clear(platform.index)
+  end
+  orbit.drop(platform.index)
+end
+
 --- Обрабатывает переданные платформы. Соседей по орбите, не попавших в
 --- список, видит по их последнему известному состоянию.
 local function process(list)
@@ -82,7 +115,18 @@ local function process(list)
   local orbit_state = orbit.state()
 
   local surveyed = {}
+  local legacy = {}
   for _, platform in ipairs(list) do
+    if filters.managed(platform) then
+      -- Хаб под фильтрами v2: легаси-состояние снимается перехватом (один
+      -- раз), легаси-решение не выполняется — только фазы.
+      controller.take_over(platform)
+      filters.apply(platform)
+    else
+      legacy[#legacy + 1] = platform
+    end
+  end
+  for _, platform in ipairs(legacy) do
     local snap = snapshot.survey(platform)
     surveyed[#surveyed + 1] = snap
     local known = orbit_state[platform.index]
@@ -140,9 +184,10 @@ end
 --- Полный проход по всем хабам всех сил: для тестов, `remote` и смены
 --- настройки.
 function controller.pass()
-  local list = sweep()
-  local prepared = enabled() and depot.prepare(list, snapshot.of_hub)
-  process(list)
+  local all = sweep()
+  filters.migrate()
+  local prepared = enabled() and depot.prepare(all, snapshot.of_hub)
+  process(all)
   if prepared then depot.dispatch(prepared) end
   cache.prune_groups()
 end
@@ -156,14 +201,23 @@ function controller.slice(event)
     sweep()
     cache.prune_groups()
   end
-  local list = {}
   local all = platforms()
-  local prepared = slice == 0 and enabled() and depot.prepare(all, snapshot.of_hub)
+  local list = {}
   for _, platform in ipairs(all) do
-    if platform.index % controller.SLICES == slice then
+    if platform.index % controller.SLICES ~= slice then
+      -- не своя порция
+    elseif filters.managed(platform) then
+      -- Хаб под фильтрами v2: перехват и фазы применяются порционно, как
+      -- легаси-решение.
+      controller.take_over(platform)
+      filters.apply(platform)
+    else
       list[#list + 1] = platform
     end
   end
+  -- Prepare получает все платформы: карта живых хабов должна покрывать
+  -- каждую порцию, иначе зачистка стирает состояние чужих порций.
+  local prepared = slice == 0 and enabled() and depot.prepare(all, snapshot.of_hub)
   if #list > 0 then
     process(list)
   end
@@ -180,9 +234,11 @@ function controller.on_platform_changed(event)
   end
 end
 
---- Снимает всё, что мод поставил на хабы: свои секции и выключения секций
---- груза. Вызывается выключением настройки — путь перед удалением мода.
+--- Снимает всё, что мод поставил на хабы: свои секции, выключения секций
+--- груза и фильтры v2. Вызывается выключением настройки — путь перед
+--- удалением мода.
 function controller.release_all()
+  filters.release_all()
   depot.release_all()
   for _, platform in ipairs(platforms()) do
     local state = platform_state.of(platform)
@@ -214,6 +270,7 @@ function controller.migrate()
   platform_state.prune(by_index)
   cache.prune_hubs(hubs)
   platform_state.migrate(by_index)
+  filters.migrate()
 end
 
 --- Жизненный цикл домена: смена конфигурации/версий модов.

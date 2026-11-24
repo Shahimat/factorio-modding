@@ -61,12 +61,18 @@ test('the simulation setup adapter and debug marker stay outside the release arc
   assert.equal(isExcludedFromPack('control.lua'), false);
 });
 
-test('the ring profile uses the same production mod and checks only its visible local ROI', () => {
-  const profile = profileFor('orbital-ring');
-  assert.equal(isScenarioName('orbital-ring'), true);
-  assert.deepEqual(profile.mods, profileFor('orbital').mods);
-  assert.equal(profile.imageCheck, 'ring');
-  assert.deepEqual(profile.markers, [{ x: 64, y: 0 }, { x: 768, y: 24 }]);
-  assert.match(runOptions(profile, 'run-ring', false, 2), /\{x=768, y=24\}/);
-  assert.ok(profile.order.indexOf('result') < profile.order.indexOf('capture:before'));
+test('the orbital profile keeps one event order on a fast and a slow simulation', () => {
+  const profile = profileFor('orbital');
+  // The ring profile is retired with the planet ring: the route draws every
+  // stop as the same slot button.
+  assert.equal(isScenarioName('orbital-ring'), false);
+  // The before capture waits for the checkpoint and lands before the
+  // collapse and the result on both speeds.
+  assert.ok(profile.order.indexOf('checkpoint') < profile.order.indexOf('capture:before'));
+  assert.ok(profile.order.indexOf('capture:before') < profile.order.indexOf('located:collapse'));
+  assert.ok(profile.order.indexOf('capture:before') < profile.order.indexOf('result'));
+  const v2 = profileFor('orbital-v2');
+  assert.ok(v2.order.indexOf('checkpoint') < v2.order.indexOf('capture:before'));
+  assert.ok(v2.order.indexOf('capture:before') < v2.order.indexOf('located:select-depot'));
+  assert.ok(v2.order.indexOf('result') < v2.order.indexOf('capture:after'));
 });

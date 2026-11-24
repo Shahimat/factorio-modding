@@ -2,10 +2,15 @@
 -- required here. The modal is one window of platform rows: the header keeps
 -- the toggle, name, status and the always visible route loop; expanding a
 -- row reveals its detail area.
+--
+-- The host captures by its own tick while the actions run by simulation
+-- ticks. A slow simulation (low FPS, power saving) lags behind by up to 4x,
+-- so the capture timers carry that margin and the collapse waits for the
+-- before capture at full speed too.
 local scenario = {
   name = "orbital",
-  capture = {before = 240, after = 720},
-  result_at = 360
+  capture = {before = 580, after = 3200},
+  result_at = 700
 }
 local platform_index
 local negative
@@ -43,13 +48,13 @@ local function list_scroll(player)
   return assert(parent, "Platform list scroll-pane is missing")
 end
 
+--- Planets (tagged route_stop) and legs (tagged route_leg) of the route bar.
 local function route_parts(player)
-  local parts = {planets = {}, arrows = {}, rings = {}}
+  local parts = {planets = {}, arrows = {}}
   local function walk(root)
     for _, child in ipairs(root.children) do
       if child.tags.route_stop then parts.planets[#parts.planets + 1] = child end
       if child.tags.route_leg then parts.arrows[#parts.arrows + 1] = child end
-      if child.name == "shm_ol_route_planet_ring" then parts.rings[#parts.rings + 1] = child end
       walk(child)
     end
   end
@@ -59,31 +64,16 @@ end
 
 local function route_checks(player)
   local parts = route_parts(player)
-  local sprites, styles, arrows, same = {}, {}, {}, true
-  local rings, ring_sprites, sizes, centered, scaled, passive, owned = {}, true, true, true, true, true, true
-  local overlay = {}
+  local sprites, styles, toggled, arrows, same = {}, {}, {}, {}, true
+  local sized = true
   for index, planet in ipairs(parts.planets) do
-    local ring = assert(planet.parent.shm_ol_route_planet_ring, "Production planet ring is missing")
     sprites[#sprites + 1] = planet.sprite
     styles[#styles + 1] = planet.style.name
-    rings[#rings + 1] = tostring(ring.visible)
-    ring_sprites = ring_sprites and ring.sprite == "shm-ol-route-planet-ring"
-    sizes = sizes and planet.style.minimal_width == 32 and planet.style.minimal_height == 32
-      and ring.style.minimal_width == 40 and ring.style.minimal_height == 40
-    centered = centered and ring.style.left_margin == -36 and ring.style.right_margin == -4
-      and ring.style.top_margin == -4 and ring.style.bottom_margin == -4
+    toggled[#toggled + 1] = tostring(planet.toggled)
+    sized = sized and planet.style.minimal_width == 32 and planet.style.minimal_height == 32
       and planet.style.left_padding == 0 and planet.style.right_padding == 0
       and planet.style.top_padding == 0 and planet.style.bottom_padding == 0
-      and planet.parent.style.minimal_width == 32 and planet.parent.style.minimal_height == 32
-    scaled = scaled and not ring.resize_to_sprite and ring.style.stretch_image_to_widget_size
-    if index == 1 then
-      overlay = {ring.style.top_margin, ring.style.right_margin, ring.style.bottom_margin, ring.style.left_margin,
-        planet.style.top_padding, planet.style.right_padding, planet.style.bottom_padding, planet.style.left_padding,
-        planet.parent.style.minimal_width, planet.parent.style.minimal_height}
-    end
-    passive = passive and ring.ignored_by_interaction
-    owned = owned and ring.get_mod() == "shm-orbital-logistics"
-    if planet ~= route_elements.planets[index] or ring ~= route_elements.rings[index] then same = false end
+    if planet ~= route_elements.planets[index] then same = false end
   end
   for index, arrow in ipairs(parts.arrows) do
     arrows[#arrows + 1] = arrow.sprite
@@ -92,15 +82,9 @@ local function route_checks(player)
   return {
     {name = "complete schedule stays in record order", expected = "space-location/nauvis,space-location/vulcanus,space-location/fulgora", actual = table.concat(sprites, ",")},
     {name = "schedule includes its closing circular arrow", expected = "shm-ol-route-arrow,shm-ol-route-arrow,shm-ol-route-loop", actual = table.concat(arrows, ",")},
-    {name = "only the occupied planet is highlighted", expected = "shm_ol_route_planet_active,slot_button,slot_button", actual = table.concat(styles, ",")},
-    {name = "only the occupied planet shows its ring", expected = "true,false,false", actual = table.concat(rings, ",")},
-    {name = "rings use the production highlight sprite", expected = true, actual = ring_sprites},
-    {name = "32x32 planets have an outer 40x40 ring", expected = true, actual = sizes},
-    {name = "outer rings keep the same center and slot size", expected = true, actual = centered},
-    {name = "ring overlay margins and planet padding", expected = "-4,-4,-4,-36,0,0,0,0,32,32", actual = table.concat(overlay, ",")},
-    {name = "ring images follow the GUI scale", expected = true, actual = scaled},
-    {name = "rings do not intercept planet tooltips", expected = true, actual = passive},
-    {name = "rings belong to the production mod", expected = true, actual = owned},
+    {name = "every planet is drawn the same way, as a slot button", expected = "slot_button,slot_button,slot_button", actual = table.concat(styles, ",")},
+    {name = "only the occupied planet is toggled", expected = "true,false,false", actual = table.concat(toggled, ",")},
+    {name = "planets keep 32x32 and zero padding", expected = true, actual = sized},
     {name = "native clicks and refresh preserve route elements", expected = true, actual = same}
   }
 end
@@ -110,42 +94,10 @@ local function with_route_checks(checks, player)
   return checks
 end
 
--- The dedicated ring profile shares the real setup/open action, not a GUI copy.
-function scenario.ring_before(player, hide_ring)
-  route_elements = route_parts(player)
-  log('RING-DEBUG route=' .. tostring(route_elements.planets and #route_elements.planets or '?')
-    .. ' rings=' .. tostring(route_elements.rings and #route_elements.rings or '?')
-    .. ' arrows=' .. tostring(route_elements.arrows and #route_elements.arrows or '?'))
-  local walk_names = {}
-  local function dump(root, depth)
-    if not (root and root.valid) or depth > 6 then return end
-    walk_names[#walk_names + 1] = string.rep(' ', depth) .. root.name .. ':' .. root.type
-    for _, child in ipairs(root.children) do dump(child, depth + 1) end
-  end
-  dump(find(row(player), 'shm_ol_route'), 0)
-  log('RING-DEBUG tree:\n' .. table.concat(walk_names, '\n'))
-  if hide_ring then route_elements.rings[1].visible = false end
-  return route_checks(player)
-end
-
-function scenario.ring_checks(player)
-  return route_checks(player)
-end
-
--- The reactive modal repairs externally damaged native elements on its
--- regular refresh. Destroying the ring simulates old/broken GUI content;
--- the fixture never calls production renderers or handlers.
-function scenario.destroy_ring(player)
-  local parts = route_parts(player)
-  local ring = assert(parts.rings[1], "Production planet ring is missing")
-  ring.destroy()
-  return ring
-end
-
 function scenario.setup(player, options)
   negative = options.negative
   local owner = remote.call("shm-orbital-ui-tests", "prepare_player", player.index)
-  assert(owner == "shm-orbital-logistics", "Setup did not create the production GUI button")
+  assert(owner == "shm-orbital-logistics", "Setup did not create the production overview button")
   player.force.research_all_technologies()
   local platform = assert(player.force.create_space_platform{
     name = "UI collapse probe", planet = "nauvis", starter_pack = "space-platform-starter-pack"
@@ -179,7 +131,7 @@ scenario.actions = {
     route_elements = route_parts(player)
     return toggle(player)
   end},
-  {id = "collapse", locate_at = 300, click_at = 330, element = function(player)
+  {id = "collapse", locate_at = 620, click_at = 650, element = function(player)
     local button = toggle(player)
     if negative then button.enabled = false end
     return button

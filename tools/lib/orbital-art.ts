@@ -1,15 +1,15 @@
 /**
  * Картинки `shm-orbital-logistics` из иконок игры: картинка мода — три
  * платформы по кругу со стрелками по дуге от одной к другой, и картинка
- * пути Наувис → Вулкан для «Советов и подсказок». Чистые функции над RGBA,
- * чтение и запись файлов — в `tools/orbital-art.ts`.
+ * пути Наувис → Вулкан для «Советов и подсказок»; глифы типов фильтра —
+ * замок, встречные стрелки и слои. Чистые функции над RGBA, чтение и запись
+ * файлов — в `tools/orbital-art.ts`.
  */
 import { type Image, place } from './recolor.ts';
 
 export type Rgba = readonly [number, number, number, number];
 
 export const THUMBNAIL_SIZE = 144;
-export const ROUTE_SLOT_SIZE = 32;
 /**
  * Окно «Советов и подсказок» растягивает картинку на всю ширину своей
  * области, сколько бы в ней ни было пикселей, а высоту берёт по пропорциям.
@@ -153,12 +153,100 @@ export function drawArc(
   }
 }
 
-/** Подсветка текущей планеты: кольцо без заливки и квадратного фона слота. */
-export function routeSlotActive(): Image {
-  const canvas = blank(ROUTE_SLOT_SIZE, ROUTE_SLOT_SIZE);
-  const center = ROUTE_SLOT_SIZE / 2;
-  drawArc(canvas, center, center, center - 1.5, -Math.PI, Math.PI, 2, ARROW);
+/** Размер холста глифов типов фильтра; на экране — вдвое меньше (scale 0.5). */
+export const KIND_SIZE = 64;
+const GLYPH: Rgba = [255, 255, 255, 255];
+
+/**
+ * Растеризация фигуры с 4×4 сглаживанием: `inside` — точечный предикат
+ * в координатах холста KIND_SIZE.
+ */
+function rasterize(inside: (x: number, y: number) => boolean): Image {
+  const canvas = blank(KIND_SIZE, KIND_SIZE);
+  const samples = 4;
+  for (let py = 0; py < KIND_SIZE; py++) {
+    for (let px = 0; px < KIND_SIZE; px++) {
+      let hits = 0;
+      for (let sy = 0; sy < samples; sy++) {
+        for (let sx = 0; sx < samples; sx++) {
+          if (inside(px + (sx + 0.5) / samples, py + (sy + 0.5) / samples)) {
+            hits++;
+          }
+        }
+      }
+      if (hits > 0) {
+        blendPixel(canvas, px, py, GLYPH, hits / (samples * samples));
+      }
+    }
+  }
   return canvas;
+}
+
+function roundedRect(x: number, y: number, x0: number, y0: number, x1: number, y1: number, radius: number): boolean {
+  if (x < x0 || x > x1 || y < y0 || y > y1) {
+    return false;
+  }
+  const cx = Math.max(x0 + radius, Math.min(x1 - radius, x));
+  const cy = Math.max(y0 + radius, Math.min(y1 - radius, y));
+  return Math.hypot(x - cx, y - cy) <= radius;
+}
+
+function ring(x: number, y: number, cx: number, cy: number, inner: number, outer: number): boolean {
+  const distance = Math.hypot(x - cx, y - cy);
+  return distance >= inner && distance <= outer;
+}
+
+/** Собственный запас — замок: дужка-полукольцо, корпус и скважина. */
+export function kindReserve(): Image {
+  return rasterize((x, y) => {
+    const shackle = ring(x, y, 32, 27, 7, 13) && y <= 28.5;
+    const body = roundedRect(x, y, 12, 27, 52, 56, 5);
+    const keyhole = Math.hypot(x - 32, y - 38) <= 4 || (x >= 29.5 && x <= 34.5 && y >= 38 && y <= 47);
+    return (shackle || body) && !keyhole;
+  });
+}
+
+const LAYER_HALF_WIDTH = 20;
+const LAYER_HALF_HEIGHT = 10;
+/** Толщина грани слоя в нормированных единицах ромба — около 4 px. */
+const LAYER_STROKE = 0.45;
+
+/** Ромб: сумма нормированных расстояний равна 1 на грани. */
+function diamond(x: number, y: number, cy: number): number {
+  return Math.abs(x - 32) / LAYER_HALF_WIDTH + Math.abs(y - cy) / LAYER_HALF_HEIGHT;
+}
+
+/** Передние две грани ромба (шеврон) — только ниже центра. */
+function chevron(x: number, y: number, cy: number): number {
+  return y < cy ? Number.POSITIVE_INFINITY : Math.abs(x - 32) / LAYER_HALF_WIDTH + (y - cy) / LAYER_HALF_HEIGHT;
+}
+
+/** Склад — слои: верхний ромб целиком и шевроны двух нижних. */
+export function kindDepot(): Image {
+  return rasterize((x, y) => {
+    const top = diamond(x, y, 17);
+    if (top >= 1 - LAYER_STROKE && top <= 1) {
+      return true;
+    }
+    for (const cy of [32, 47]) {
+      const front = chevron(x, y, cy);
+      if (front >= 1 - LAYER_STROKE && front <= 1) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
+/** Транспорт — две встречные стрелки: верхняя вправо, нижняя влево. */
+export function kindTransport(): Image {
+  return rasterize((x, y) => {
+    const right = (x >= 8 && x <= 40 && Math.abs(y - 22) <= 3)
+      || (x >= 38 && x <= 56 && Math.abs(y - 22) <= ((56 - x) / 18) * 10);
+    const left = (x >= 24 && x <= 56 && Math.abs(y - 42) <= 3)
+      || (x >= 8 && x <= 26 && Math.abs(y - 42) <= ((x - 8) / 18) * 10);
+    return right || left;
+  });
 }
 
 /** Закрашенный треугольник наконечника: остриё в `x, y`, смотрит под углом `angle`. */

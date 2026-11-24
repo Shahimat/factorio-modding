@@ -1,8 +1,9 @@
 -- Clean route-loop widget: the schedule loop of one platform row. Data comes
 -- entirely in props (the model builder resolves sprites and labels), the
--- widget holds no state and knows nothing about the domain. Geometry matches
--- the proven contract: 32px planets, a concentric 40px ring on the occupied
--- planet, arrows between stops and a closing loop arrow.
+-- widget holds no state and knows nothing about the domain. Every stop is
+-- the same slot button; the occupied one is toggled (the game's own
+-- selected slot look), arrows join the stops and a closing loop arrow ends
+-- the bar.
 
 local gui = require('gui-engine.init')
 local layout = require('src.gui.overview_layout')
@@ -17,7 +18,6 @@ local RouteBar = {
   render = function(ctx)
     local route = ctx.props.route
     local widths = layout.route(ctx.props.width)
-    local outset = (layout.ROUTE_RING - layout.ROUTE_PLANET) / 2
     if #route.stops == 0 then
       return {
         type = 'flow', name = 'shm_ol_route', direction = 'horizontal',
@@ -29,32 +29,13 @@ local RouteBar = {
     end
     local cells = {}
     for index, stop in ipairs(route.stops) do
-      local here = route.active_stop == index
       local parts = {
         {
-          type = 'flow', name = 'shm_ol_route_image', direction = 'horizontal',
-          style_mods = { size = layout.ROUTE_PLANET, horizontal_spacing = 0, vertical_align = 'top' },
-          children = {
-            {
-              type = 'sprite-button', name = 'shm_ol_route_planet', sprite = stop.sprite,
-              style = here and 'shm_ol_route_planet_active' or 'slot_button',
-              tags = { route_stop = index },
-              tooltip = here and { '', stop.label, '\n', { constants.PREFIX .. '.route-here' } } or stop.label,
-              style_mods = { size = layout.ROUTE_PLANET, padding = 0 },
-            },
-            {
-              -- A separate overlay does not change the planet's own size or
-              -- scale; its total width with margins is zero, so arrows stay.
-              type = 'sprite', name = 'shm_ol_route_planet_ring',
-              sprite = 'shm-ol-route-planet-ring', visible = here,
-              ignored_by_interaction = true, resize_to_sprite = false,
-              style_mods = {
-                size = layout.ROUTE_RING,
-                margin = { -outset, -outset, -outset, -layout.ROUTE_PLANET - outset },
-                stretch_image_to_widget_size = true,
-              },
-            },
-          },
+          type = 'sprite-button', name = 'shm_ol_route_planet', sprite = stop.sprite,
+          style = 'slot_button', toggled = route.active_stop == index,
+          tags = { route_stop = index },
+          tooltip = route.active_stop == index and { '', stop.label, '\n', { constants.PREFIX .. '.route-here' } } or stop.label,
+          style_mods = { size = layout.ROUTE_PLANET, padding = 0 },
         },
       }
       if index < #route.stops or route.loop then

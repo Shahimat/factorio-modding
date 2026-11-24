@@ -1,10 +1,15 @@
+/** @deprecated The orbital-depot profile that selected this oracle was
+ * retired on 2026-11-24; removal is queued as the low ticket
+ * ui-engine-deprecated. */
 import type { Check, NativeEvent } from './protocol.ts';
 import { markerPoints, type Point, type Viewport } from './profiles.ts';
 import { checkWindowImages, crop, type Bounds, type Raster, type WindowProof } from './visual.ts';
 
+/** @deprecated Together with the whole module. */
 export interface DepotTargets { readonly direction: Point; readonly proxy: Point }
 
-/** Use the actual native locator trace, not a guessed window offset or a test label. */
+/** Use the actual native locator trace, not a guessed window offset or a test label.
+ * @deprecated Together with the whole module. */
 export function depotTargets(events: readonly NativeEvent[], viewport: Viewport): DepotTargets {
   const target = (step: string): Point => {
     const matches = events.filter((event) => event.type === 'located' && event.step === step);
@@ -54,6 +59,7 @@ function ink(image: Raster): Uint8Array {
   return result;
 }
 
+/** @deprecated Together with the whole module. */
 export function checkDepotImages(before: Raster, after: Raster, firstFrame: Bounds, lastFrame: Bounds,
   viewport: Viewport, reference: Bounds, targets: DepotTargets): {
   checks: Check[]; before: WindowProof; after: WindowProof;

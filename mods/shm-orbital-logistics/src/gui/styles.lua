@@ -1,5 +1,5 @@
--- Стили GUI: кнопка меню в общей рамке mod-gui (как у Helmod) и стиль
--- активного слота планеты маршрута.
+-- Стили GUI: кнопка меню в общей рамке mod-gui (как у Helmod) и поле
+-- минимума доски предметов.
 
 -- Кнопка меню в общей рамке mod-gui, как у Helmod: те же размеры и
 -- ванильные графические наборы, но собственный значок и никакой зависимости.
@@ -13,12 +13,15 @@ data.raw['gui-style'].default['shm_ol_mod_button'] = {
   disabled_graphical_set = { base = { position = { 386, 17 }, corner_size = 8 } },
 }
 
--- Кольцо — увеличенный overlay-sprite вокруг иконки. Размеры и центрирование
--- задаёт renderer; у активного слота нет квадратного фона.
-data.raw['gui-style'].default['shm_ol_route_planet_active'] = {
-  type = 'button_style',
-  parent = 'slot_button',
-  default_graphical_set = { base = { type = 'none' } },
-  hovered_graphical_set = { base = { type = 'none' } },
-  clicked_graphical_set = { base = { type = 'none' } },
+-- Поле минимума в слоте доски предметов: без фона, поверх нижней части
+-- иконки, шрифтом счётчика — как число запроса в окне хаба.
+data.raw['gui-style'].default['shm_ol_board_count'] = {
+  type = 'textbox_style',
+  parent = 'textbox',
+  font = 'count-font',
+  font_color = { 1, 1, 1 },
+  default_background = { type = 'none' },
+  active_background = { type = 'none' },
+  hover_background = { type = 'none' },
+  disabled_background = { type = 'none' },
 }

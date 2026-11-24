@@ -8,6 +8,7 @@
 
 local tags = require('prototypes.tags')
 local item = require('prototypes.item')
+local filters = require('prototypes.filters')
 
 local depot = {}
 
@@ -259,6 +260,18 @@ local function restore(state)
   for _, section in ipairs(state.guards or {}) do remove_section(state.hub, section) end
 end
 
+--- Перехват хаба схемой v2: направленное состояние легаси снимается —
+--- исходные секции возвращаются в ванильное состояние, mirrors удаляются.
+--- Вызывается контроллером, когда хаб переходит под реестр фильтров.
+function depot.drop_legacy_state(hub)
+  local state = hub.valid and storage.depot_hubs and storage.depot_hubs[hub.unit_number]
+  if not state then
+    return
+  end
+  restore(state)
+  storage.depot_hubs[hub.unit_number] = nil
+end
+
 -- Prepare precedes the legacy resolver: retagging must restore active before
 -- that resolver protects a newly selected reserve/cargo role. `snapshot` is
 -- the hub snapshot entity (prototypes.snapshot.of_hub), injected by the caller
@@ -282,85 +295,93 @@ function depot.prepare(platforms, snapshot)
         end
       end
     end
-    local found = {}
-    for _, section in pairs(hub.get_logistic_sections().sections) do
-      if depot.is_service(section.group) then seen_service = true end
-      if section.is_manual and not depot.is_service(section.group) then
-        local tag = tags.parse(section.group)
-        if tag and tag.kind == 'depot' and tag.direction and (section.active or depot.owned(section)) then
-          found[#found + 1] = section
+    if filters.managed(platform) then
+      -- Хаб под фильтрами v2: направленное состояние поддерживается спящим
+      -- (без новых захватов, снимков и контекстов) — переходный режим
+      -- смешанного хаба, решение по умолчанию раунда v2.
+      had_state = had_state or state ~= nil
+      seen_service = seen_service or state ~= nil
+    else
+      local found = {}
+      for _, section in pairs(hub.get_logistic_sections().sections) do
+        if depot.is_service(section.group) then seen_service = true end
+        if section.is_manual and not depot.is_service(section.group) then
+          local tag = tags.parse(section.group)
+          if tag and tag.kind == 'depot' and tag.direction and (section.active or depot.owned(section)) then
+            found[#found + 1] = section
+          end
         end
       end
-    end
-    if #found > 0 then
-      if not state then
-        state = { hub = hub, entries = {}, guards = {}, next_id = 0, cursor = 0 }
-        states()[hub.unit_number] = state
-      end
-      for _, section in ipairs(found) do
-        local present = false
-        for _, entry in ipairs(state.entries) do if entry.section == section then present = true end end
-        if not present then
-          state.next_id = state.next_id + 1
-          state.entries[#state.entries + 1] = { section = section, id = state.next_id }
+      if #found > 0 then
+        if not state then
+          state = { hub = hub, entries = {}, guards = {}, next_id = 0, cursor = 0 }
+          states()[hub.unit_number] = state
         end
-      end
-      local snap = snapshot(hub, true)
-      local policies, conflicts = depot.build(snap.sections, snap.location, levels)
-      state.conflicts = conflicts
-      -- One private mirror per whole block retains the original slot layout,
-      -- multiplier, quality predicate, max and minimum-delivery fields.
-      -- Up is a quantitative all/current-orbit request (planet + permitted
-      -- platform input); down/outside/conflict uses zero all/empty-orbit.
-      -- Both forms also guard native outputs, without duplicating max.
-      for _, guard in ipairs(state.guards) do remove_section(hub, guard) end
-      state.guards = {}
-      local mirrors_ok = true
-      for _, entry in ipairs(state.entries) do
-        local section = entry.section
-        local tag = tags.parse(section.group)
-        local filters = {}
-        for _, saved in ipairs(snap.sections) do
-          if saved.section == section then
-            for _, filter in ipairs(saved.filters) do
-              local keys, allowed, quantitative = depot.keys(filter, levels), true,
-                tag.direction == 'up' and tags.depot_active_at(tag, snap.location)
-              for _, key in ipairs(keys) do
-                if not policies[key].guard then allowed = false end
-                if conflicts[key] then quantitative = false end
-              end
-              if allowed then
-                filters[filter.slot_index] = raw_filter(filter, snap.location, quantitative)
-              else
-                -- A range touching a foreign request must be omitted whole,
-                -- not widened or split into independently capped qualities.
+        for _, section in ipairs(found) do
+          local present = false
+          for _, entry in ipairs(state.entries) do if entry.section == section then present = true end end
+          if not present then
+            state.next_id = state.next_id + 1
+            state.entries[#state.entries + 1] = { section = section, id = state.next_id }
+          end
+        end
+        local snap = snapshot(hub, true)
+        local policies, conflicts = depot.build(snap.sections, snap.location, levels)
+        state.conflicts = conflicts
+        -- One private mirror per whole block retains the original slot layout,
+        -- multiplier, quality predicate, max and minimum-delivery fields.
+        -- Up is a quantitative all/current-orbit request (planet + permitted
+        -- platform input); down/outside/conflict uses zero all/empty-orbit.
+        -- Both forms also guard native outputs, without duplicating max.
+        for _, guard in ipairs(state.guards) do remove_section(hub, guard) end
+        state.guards = {}
+        local mirrors_ok = true
+        for _, entry in ipairs(state.entries) do
+          local section = entry.section
+          local tag = tags.parse(section.group)
+          local filters = {}
+          for _, saved in ipairs(snap.sections) do
+            if saved.section == section then
+              for _, filter in ipairs(saved.filters) do
+                local keys, allowed, quantitative = depot.keys(filter, levels), true,
+                  tag.direction == 'up' and tags.depot_active_at(tag, snap.location)
                 for _, key in ipairs(keys) do
-                  policies[key].conflict, conflicts[key] = 'overlapping-request', 'overlapping-request'
+                  if not policies[key].guard then allowed = false end
+                  if conflicts[key] then quantitative = false end
+                end
+                if allowed then
+                  filters[filter.slot_index] = raw_filter(filter, snap.location, quantitative)
+                else
+                  -- A range touching a foreign request must be omitted whole,
+                  -- not widened or split into independently capped qualities.
+                  for _, key in ipairs(keys) do
+                    policies[key].conflict, conflicts[key] = 'overlapping-request', 'overlapping-request'
+                  end
                 end
               end
             end
           end
+          if next(filters) then
+            entry.mirror = write_section(hub, entry.mirror,
+              depot.PREFIX .. platform.index .. ' — control ' .. entry.id, filters, section.multiplier)
+            if not entry.mirror then mirrors_ok = false end
+          else
+            remove_section(hub, entry.mirror)
+            entry.mirror = nil
+          end
+          if mirrors_ok then section.active = false end
         end
-        if next(filters) then
-          entry.mirror = write_section(hub, entry.mirror,
-            depot.PREFIX .. platform.index .. ' — control ' .. entry.id, filters, section.multiplier)
-          if not entry.mirror then mirrors_ok = false end
-        else
-          remove_section(hub, entry.mirror)
-          entry.mirror = nil
+        if not mirrors_ok then
+          -- Do not leave an unguarded, disabled quantitative block on failure.
+          restore(state)
+          state.entries = {}
+          for key, p in pairs(policies) do p.conflict, conflicts[key] = 'no-sections', 'no-sections' end
         end
-        if mirrors_ok then section.active = false end
-      end
-      if not mirrors_ok then
-        -- Do not leave an unguarded, disabled quantitative block on failure.
+        contexts[#contexts + 1] = { snap = snap, state = state, policies = policies, levels = levels }
+      elseif state then
         restore(state)
-        state.entries = {}
-        for key, p in pairs(policies) do p.conflict, conflicts[key] = 'no-sections', 'no-sections' end
+        states()[hub.unit_number] = nil
       end
-      contexts[#contexts + 1] = { snap = snap, state = state, policies = policies, levels = levels }
-    elseif state then
-      restore(state)
-      states()[hub.unit_number] = nil
     end
   end
   if #contexts == 0 and not had_state and not seen_service then

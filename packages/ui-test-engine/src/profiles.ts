@@ -1,7 +1,7 @@
 import type { LuaLibrary } from '../../../tools/lib/lua-library.ts';
 import type { CaptureRole } from './capture-state.ts';
 
-export type ScenarioName = 'counter' | 'gui-engine' | 'orbital' | 'orbital-ring' | 'orbital-depot';
+export type ScenarioName = 'counter' | 'gui-engine' | 'orbital' | 'orbital-v2';
 export const DISPLAY_SCALES = [1, 1.25, 1.5, 2] as const;
 export type DisplayScale = typeof DISPLAY_SCALES[number];
 export function isDisplayScale(value: number): value is DisplayScale {
@@ -22,7 +22,13 @@ export interface Profile {
   readonly viewport?: Viewport;
   readonly reference?: Viewport & Point;
   readonly markers?: readonly [Point, Point];
+  /** @deprecated The 'ring' and 'depot' checks lost their profiles on
+   * 2026-11-24 and are queued for removal as the low ticket
+   * ui-engine-deprecated; only 'counter' is selected by a profile. */
   readonly imageCheck?: 'counter' | 'ring' | 'depot';
+  /** The scenario edits the expanded row and leaves it expanded: the after
+   * frame keeps its content, so the collapse-clears-content check is off. */
+  readonly keepsContent?: boolean;
   readonly hideMarkers?: boolean;
   readonly order: readonly string[];
 }
@@ -59,30 +65,21 @@ const PROFILES: Record<ScenarioName, Profile> = {
     order: [],
   },
   orbital,
-  'orbital-ring': {
-    ...orbital, name: 'orbital-ring', imageCheck: 'ring',
-    scenarioSource: 'mods/shm-orbital-logistics/tests/e2e/orbital-ring.spec.lua',
-    scenarioDependencies: ['mods/shm-orbital-logistics/tests/e2e/orbital.spec.lua'],
-    // Local calibration stays visible even when the rest of the 200% GUI
-    // exceeds the desktop. This profile accepts only the planet/title ROI.
-    markers: [{ x: 64, y: 0 }, { x: 768, y: 24 }],
-    order: ['started', 'located:open', 'input:open', 'checkpoint', 'result',
-      'capture:before', 'capture:after', 'complete'],
-  },
-  'orbital-depot': {
-    ...orbital, name: 'orbital-depot', imageCheck: 'depot',
-    scenarioSource: 'mods/shm-orbital-logistics/tests/e2e/orbital-depot.spec.lua',
-    order: ['started', 'located:depot-calibration-a', 'located:depot-calibration-b',
-      'located:depot-direction-anchor', 'located:depot-proxy-anchor',
-      'located:open', 'input:open', 'located:expand', 'input:expand', 'checkpoint',
-      'capture:before', 'located:direction', 'input:direction', 'located:proxy', 'input:proxy',
-      'located:legacy-proxy', 'input:legacy-proxy', 'located:details', 'input:details',
-      'result', 'capture:after', 'complete'],
+  'orbital-v2': {
+    ...orbital, name: 'orbital-v2', keepsContent: true,
+    scenarioSource: 'mods/shm-orbital-logistics/tests/e2e/orbital-v2.spec.lua',
+    order: ['started', 'located:open', 'input:open', 'located:expand', 'input:expand', 'checkpoint',
+      'capture:before', 'located:select-depot', 'input:select-depot', 'located:supply', 'input:supply',
+      'located:proxy', 'input:proxy', 'located:edit', 'input:edit', 'located:kind', 'input:kind',
+      'located:add', 'input:add', 'located:select-first', 'input:select-first',
+      'located:take', 'input:take', 'located:put', 'input:put',
+      'located:collapse', 'input:collapse', 'located:expand-legacy', 'input:expand-legacy',
+      'located:add-first', 'input:add-first', 'result', 'capture:after', 'complete'],
   },
 };
 
 export function isScenarioName(value: string): value is ScenarioName {
-  return value === 'counter' || value === 'gui-engine' || value === 'orbital' || value === 'orbital-ring' || value === 'orbital-depot';
+  return value === 'counter' || value === 'gui-engine' || value === 'orbital' || value === 'orbital-v2';
 }
 
 export function profileFor(name: ScenarioName): Profile { return PROFILES[name]; }

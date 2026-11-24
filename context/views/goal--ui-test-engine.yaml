@@ -50,6 +50,14 @@ description: |
   Невыполненный ingame-cli-compat снимается явно как утративший потребителей
   только после проверки этого условия, не заранее.
 
+  Тикет ui-engine-deprecated — снятие частей, оставшихся без потребителя:
+  PNG-oracle кольца (профиль orbital-ring снят 2026-11-24) и PNG-oracle склада
+  (профиль orbital-depot снят 2026-11-24); до снятия они помечены @deprecated
+  в коде. Готовность: тип imageCheck без 'ring' и 'depot', ветви runner.ts,
+  checkRingImages и RingProof в visual.ts, depot-visual.ts и тесты
+  ring-visual/depot-visual удалены; window-oracle (checkWindowImages) и counter
+  работают, entity ui-test-engine без deprecated-блоков.
+
   Чеклист каждого тикета: chore — указанный инструментальный результат
   с регрессиями; docs — актуальные контракты, команды и ограничения.
   Общие проверки: npm run typecheck; npm test; npm run check-docs;
@@ -65,5 +73,6 @@ tasks:
     - 'ui-engine-migrate: перенести всё игровое покрытие без двойного владельца функционала → chore → после ui-engine-repro'
     - 'ui-engine-retire: удалить FactorioTest и legacy CLI после полного паритета → chore → после ui-engine-migrate; legacy-потребителей нет'
   medium: []
-  low: []
+  low:
+    - 'ui-engine-deprecated: снять @deprecated-части движка — PNG-oracle кольца и склада, ветви imageCheck ring/depot и их тесты → chore → блокеров нет'
 depends_on: []

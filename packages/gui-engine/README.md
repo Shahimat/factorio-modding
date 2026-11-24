@@ -159,10 +159,14 @@ GUI-действия дополнительно проверяют сохран�
 `destroy(id)`, `set_props(id, props)`, `dispatch(name, event)`, `refresh()`.
 `context(id)` и `element(id)` дают контекст и корневой GUI-элемент экземпляра.
 
-Оконная книжка per player+key — управление окном без ручных словарей в моде:
-`find_window(player, key) → id`, `window_open(player, key) → bool`,
-`window_element(player, key)`, `window_set_props(player, key, props)`,
-`close_window(player, key)`, `toggle_window(args)`, `open_window(args)`.
+Оконная книжка per key — управление окном без ручных словарей в моде. Ключ
+уникален на окно; мод включает в него индекс игрока, если окно нужно каждому.
+Методы `engine`: `find_window(key) → id`, `window_open(key) → bool`,
+`window_element(key)`, `window_set_props(key, props)`, `close_window(key)`,
+`toggle_window(args)`, `open_window(args)`. Положение окна перед сдвигом
+запоминает `window_location_save(key)`, проверяет `window_location_saved(key)`,
+возвращает `window_location_restore(key)` (память очищается); она живёт только
+в памяти движка и не переживает загрузку сохранения.
 `open_window`/`toggle_window` принимают `{player_index, host, name, key,
 props, center, drag}`: mount-or-reopen, опционально `force_auto_center` и
 привязка именованного drag-виджета к корневому фрейму. Политика (какой

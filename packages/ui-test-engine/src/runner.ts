@@ -129,11 +129,12 @@ async function runPreparedPoc(options: Options, profile: Profile, binary: string
       const last = events.find((event) => event.type === 'result');
       if (first?.type !== 'checkpoint' || last?.type !== 'result' || last.frame === undefined) throw new Error('[image] missing production frame geometry');
       if (profile.reference === undefined) throw new Error('[image] missing title reference configuration');
+      // The depot and ring branches are deprecated: no profile selects them.
       const proof = profile.imageCheck === 'depot'
         ? checkDepotImages(before, after, first.frame, last.frame, profile.viewport, profile.reference, depotTargets(events, profile.viewport))
         : profile.imageCheck === 'ring' && profile.markers !== undefined
           ? checkRingImages(before, after, first.frame, last.frame, profile.reference, options.displayScale, profile.markers)
-          : checkWindowImages(before, after, first.frame, last.frame, profile.viewport, profile.reference);
+          : checkWindowImages(before, after, first.frame, last.frame, profile.viewport, profile.reference, !profile.keepsContent);
       images = { before: proof.before, after: proof.after };
       checks.push(...proof.checks);
       await saveBounds(output, 'before', before, proof.before.crop);

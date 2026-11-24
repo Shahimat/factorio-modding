@@ -21,6 +21,7 @@ local VIEW_KEYS = {key = true, children = true, component = true, props = true, 
 local GUI_ACTIONS = {
   on_click = "on_gui_click",
   on_text_changed = "on_gui_text_changed",
+  on_confirmed = "on_gui_confirmed",
   on_checked_state_changed = "on_gui_checked_state_changed",
   on_selection_state_changed = "on_gui_selection_state_changed",
   on_elem_changed = "on_gui_elem_changed",

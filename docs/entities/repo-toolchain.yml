@@ -201,7 +201,7 @@ tools_implemented:
     Устройство, команды и ограничения —
     docs/entities/ui-test-engine.yml; unit-тесты входят в npm test,
     TypeScript — в общий strict typecheck, графические прогоны — отдельно
-    test:ui:poc, test:ui:orbital, test:ui:orbital-ring и test:gui:e2e.
+    test:ui:poc, test:ui:orbital, test:ui:orbital-v2 и test:gui:e2e.
     Lua spec API, terminal baseline/main capture и безопасный retention артефактов
     описаны в той же entity; clean:ui использует политику основного launcher.
   tools/lib/game-install.ts: |
@@ -263,10 +263,11 @@ tools_implemented:
     Рисование — чистые функции `tools/lib/orbital-art.ts` с тестами
     (масштабирование по площади, дуга со сглаживанием и пунктиром,
     наконечник стрелки), наложение — `place` из `tools/lib/recolor.ts`. Игру
-    ищет так же, как `test:ingame`. Также порождает собственное прозрачное
-    кольцо `graphics/route-slot-active.png` для активной планеты маршрута.
-    `npm run orbital-art -- --route-slot-only` пересоздаёт только кольцо,
-    без установленной игры и изменения остальных картинок. Запускается
+    ищет так же, как `test:ingame`. Также порождает собственные белые
+    глифы типов фильтра `graphics/kind-*.png` (замок, встречные стрелки,
+    слои), без установленной игры.
+    `npm run orbital-art -- --glyphs-only` пересоздаёт только глифы, без
+    установленной игры и изменения остальных картинок. Запускается
     руками; результат версионируется.
 
 ingame_test_stand:

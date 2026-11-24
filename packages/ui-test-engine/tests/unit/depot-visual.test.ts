@@ -175,29 +175,30 @@ test('MapPosition targets are calibrated from two native probes, not guessed as 
   ], viewport), /\[image\]/);
 });
 
-test('orbital-depot registers the real mod and existing protocol without weakening negative expectations', () => {
-  const profile = profileFor('orbital-depot');
+test('orbital-v2 registers the real mod and existing protocol without weakening negative expectations', () => {
+  const profile = profileFor('orbital-v2');
   assert.deepEqual(profile.mods, profileFor('orbital').mods);
   assert.deepEqual(profile.simulationMods, profileFor('orbital').simulationMods);
-  assert.equal(profile.imageCheck, 'depot');
-  assert.equal(parseOptions(['--scenario', 'orbital-depot', '--negative']).negative, true);
+  assert.equal(profile.keepsContent, true);
+  assert.equal(profileFor('orbital').keepsContent, undefined);
+  assert.equal(parseOptions(['--scenario', 'orbital-v2', '--negative']).negative, true);
   const trace = (clicked: boolean): NativeEvent[] => profile.order.map((entry) => {
     const base = { protocol: 1 as const, run_id: 'run-test', tick: 20 };
     const [type, step] = entry.split(':');
     if (type === 'located') return { ...base, type, step: step!, position: { x: 200, y: 200 } };
     if (type === 'input') return { ...base, type, step: step!, action: 'mouse_click' };
     if (type === 'capture') return { ...base, type, role: step as 'before' | 'after' };
-    if (type === 'started') return { ...base, type, scenario: 'orbital-depot' };
+    if (type === 'started') return { ...base, type, scenario: 'orbital-v2' };
     if (type === 'checkpoint' || type === 'result') return {
       ...base, type, frame,
-      checks: [{ name: 'production Proxy native event', expected: true, actual: type === 'checkpoint' || clicked }],
+      checks: [{ name: 'production supply native event', expected: true, actual: type === 'checkpoint' || clicked }],
     };
     assert.equal(type, 'complete');
     return { ...base, type: 'complete' };
   });
   assert.ok(checkTrace(trace(true), 'run-test', profile).every((value) => value.passed));
   assert.equal(checkTrace(trace(false), 'run-test', profile)
-    .find((value) => value.name === 'production Proxy native event' && !value.passed)?.passed, false);
-  assert.ok(checkTrace(trace(true).filter((event) => event.type !== 'located' || event.step !== 'proxy'), 'run-test', profile)
+    .find((value) => value.name === 'production supply native event' && !value.passed)?.passed, false);
+  assert.ok(checkTrace(trace(true).filter((event) => event.type !== 'located' || event.step !== 'supply'), 'run-test', profile)
     .some((value) => !value.passed));
 });

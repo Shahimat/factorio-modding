@@ -86,3 +86,14 @@ test('regression: static markers and a changing rectangle cannot prove a product
   paint(white, { x: origin.x + frame.x, y: origin.y + frame.y, width: frame.width, height: 50 }, [255, 255, 255, 255]);
   assert.equal(check(fixture(true), white).checks.find((item) => item.name === 'production title is rendered in both PNGs')?.passed, false);
 });
+
+test('an editing profile keeps its content and opts out of the collapse check', () => {
+  const after = fixture(true);
+  paint(after, { x: origin.x + frame.x + 16, y: origin.y + frame.y + 96, width: 200, height: 60 }, [200, 200, 200, 255]);
+  const editing = checkWindowImages(fixture(true), after, frame, frame, viewport, reference, false).checks;
+  assert.equal(editing.find((item) => item.name === 'card content visibly changes')?.passed, true);
+  assert.equal(editing.some((item) => item.name === 'collapsed content area is cleared to GUI background'), false);
+  // Without the opt-out the same pair is a collapse that failed to clear.
+  const collapse = checkWindowImages(fixture(true), after, frame, frame, viewport, reference).checks;
+  assert.equal(collapse.find((item) => item.name === 'collapsed content area is cleared to GUI background')?.passed, false);
+});
