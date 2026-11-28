@@ -6,6 +6,8 @@
 
 local item = require('prototypes.item')
 local filters = require('prototypes.filters')
+local vanilla_groups = require('prototypes.vanilla_groups')
+local items_available = require('prototypes.items_available')
 local constants = require('src.gui.modal.shared.constants')
 
 local detail_model = {}
@@ -71,6 +73,37 @@ function detail_model.build_v2(platform, snap)
       incoming = incoming + (snap.incoming[key] or 0)
     end
     local status, caption = status_of(filter, snap.location)
+    -- Blocks of the filter: an inline item list or a vanilla logistic group
+    -- of the force (read live; a missing group shows as empty and broken).
+    local blocks = {}
+    for index, block in ipairs(filters.blocks_of(filter)) do
+      local items = block.items or {}
+      if block.group then
+        items = vanilla_groups.read(platform.hub.force, block.group)
+      end
+      local live = {}
+      for _, entry in ipairs(items or {}) do
+        -- Живые данные предмета читаются один раз на блок: имя и описание
+        -- для тултипа, остаток в хабе и груз в пути — для слота.
+        if entry.name and live[entry.name] == nil then
+          local key = item.key(entry.name, nil)
+          local prototype = prototypes.item[entry.name]
+          live[entry.name] = {
+            label = prototype and prototype.localised_name or entry.name,
+            stored = snap.contents[key] or 0,
+            incoming = snap.incoming[key] or 0,
+          }
+        end
+      end
+      blocks[index] = {
+        index = index,
+        group = block.group,
+        active = block.active ~= false,
+        items = items or {},
+        missing = block.group ~= nil and items == nil,
+        live = live,
+      }
+    end
     rows[#rows + 1] = {
       index = id,
       v2 = true,
@@ -89,17 +122,24 @@ function detail_model.build_v2(platform, snap)
       proxy = filter.proxy,
       supply = filter.supply,
       quota = filter.items,
+      blocks = blocks,
       broken = filter.broken ~= nil,
       status_icon = '[img=' .. STATUS_ICONS[status] .. ']',
       status_caption = caption,
       incoming = incoming,
       stored = stored,
+      -- The items an empty slot may take: one shared list per force, its
+      -- version changes when the list is rebuilt after a research.
+      available = items_available.of(platform.hub.force),
+      available_version = items_available.version(platform.hub.force),
     }
   end
   return rows
 end
 
---- Everything the detail area renders, computed from one snapshot.
+--- Everything the detail area renders, computed from one snapshot. The
+--- groups of the force are read by shared/apply when the change-group
+--- window opens, not per snapshot.
 function detail_model.build(platform, snap)
   return {
     location = snap.location,

@@ -195,6 +195,35 @@ describe("Native API", function()
   end)
 end)
 
+describe("Broken render", function()
+  suite.afterEach(dispose_fixture)
+  -- A root whose render dies must not freeze the other windows of the engine
+  -- and must come back rebuilt on the next pass, with its own frame kept.
+  it("a failed render resets only its root and the next pass rebuilds the tree", function(page)
+    local before
+    page:evaluate(function()
+      before = snapshot(page)
+      local failed = remote.call(FIXTURE, "break_root", page.playerIndex)
+      expect(failed.ok, "the error reaches the caller"):toBe(false)
+      expect(string.find(failed.err, "ENGINE-BOOM", 1, true) ~= nil, "the original error is reported"):toBe(true)
+      local other = native(page)
+      expect(other.root.valid, "the other root keeps its GUI"):toBe(true)
+      local healed, err = remote.call(FIXTURE, "heal_root", page.playerIndex)
+      expect(healed, "the rebuilt root renders again"):toBe(true)
+      expect(err):toBe("nil")
+    end)
+    expect(page:getByTestId("shm_gui_examples")):toBeVisible()
+    page:evaluate(function()
+      local rebuilt = snapshot(page)
+      expect(rebuilt.root_index, "the frame of the broken root is kept"):toBe(before.root_index)
+      expect(rebuilt.c2_caption):toBe("C2: " .. (rebuilt.p1 + rebuilt.p2))
+      expect(rebuilt.observer_exists, "children are built anew"):toBe(true)
+    end)
+    page:getByRole("button", {name = "ENGINE-COUNT"}):click()
+    expect(page:getByTestId("shm_count_value")):toHaveText("Clicks: 1")
+  end)
+end)
+
 -- The final GUI is held until the OUTER capture and isolated process shutdown,
 -- including FAIL. The initial PNG comes from a separate clean baseline phase.
 describe("Counter — native input and PNG", function()

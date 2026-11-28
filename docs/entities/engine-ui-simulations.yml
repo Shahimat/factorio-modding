@@ -206,6 +206,192 @@ facts:
       запас, порядок событий сохранён на обеих скоростях.
     checked_on: "2.1.25 Linux x64, 2026-11-24 — шесть неудачных прогонов orbital/orbital-v2 (например run-eY0g4k, run-QKizro) и PASS на новых таймерах run-CMQqhy, run-aHg8Ep, run-So045U"
 
+  - claim: |
+      `on_gui_click` у button и sprite-button возникает при отпускании левой
+      кнопки и только когда нажата и отпущена одна и та же кнопка: нажатие на
+      одном элементе и отпускание над другим не даёт клика вовсе. После
+      ухода курсора с нажатого элемента и возврата отпускание на нём даёт
+      клик. `choose-elem-button` — исключение: его `on_gui_click` и окно
+      выбора возникают при нажатии.
+    checked_on: "2.1.25 Linux x64, 2026-11-24 — одноразовые пробы mouse_down/move_cursor/mouse_up в Factoriopedia simulation: run-gEKlga, run-xME2fQ, run-KsZt3x"
+
+  - claim: |
+      Custom input с `key_sequence = "mouse-button-1"`, `action = "lua"` и
+      `consuming = "none"` даёт событие при нажатии левой кнопки: над GUI —
+      `in_gui = true`, `element` — элемент под курсором, `cursor_display_location`
+      в координатах экрана симуляции; вне GUI — `element = nil`,
+      `in_gui = false`. Для `mouse_click()` событие приходит в тот же тик, что
+      и `on_gui_click`. События отпускания у мода нет: конец зажатия виден по
+      hover-событию элемента под курсором в момент отпускания.
+    checked_on: "2.1.25 Linux x64, 2026-11-24 — run-gEKlga, run-xME2fQ"
+
+  - claim: |
+      Пока кнопка зажата, `on_gui_hover` не возникает для элементов, на
+      которые приходит курсор; `on_gui_leave` возникает у нажатого элемента,
+      когда курсор с него уходит; при возврате на нажатый элемент возникает
+      hover для него. При отпускании игра пересчитывает наведение и поднимает
+      hover для элемента под курсором, даже если курсор не двигался, —
+      поэтому перенос «нажал—увёл—отпустил» mod-GUI распознаётся парой
+      custom input (нажатие) и hover (отпускание).
+    checked_on: "2.1.25 Linux x64, 2026-11-24 — run-gEKlga (слот → слот), run-xME2fQ (слот → подпись, возврат на нажатый слот)"
+
+  - claim: |
+      Дочерние элементы кнопки ввод не получают: hover, `element` custom
+      input и клик принадлежат родительской button — и для пустых flow, и
+      для sprite-button и choose-elem-button внутри неё; таблица внутри
+      button раскладывает детей по местам, но choose-elem-button внутри
+      button клика не получает и окно выбора не открывает. Элемент нажатия
+      определяется до обработчика custom input: показанная в нём накладная
+      кнопка нажатия не приняла; скрытая в обработчике клика накладная даёт
+      hover нижележащего слота на следующем тике.
+    checked_on: "2.1.25 Linux x64, 2026-11-24 — run-rYYkg6, run-DfKXw5, run-KsZt3x"
+
+  - claim: |
+      `raise_hover_events` работает у button, sprite-button,
+      choose-elem-button, label и flow — каждый сообщает hover/leave, когда
+      курсор на его собственной площади; контейнер над дочерним элементом не
+      сообщает, `inside_deep_frame` на своей площади не сообщает.
+    checked_on: "2.1.25 Linux x64, 2026-11-24 — run-xME2fQ, run-rO5wYL"
+
+  - claim: |
+      Повторный `script.on_event` того же события в одном моде заменяет
+      ранее зарегистрированный обработчик: наблюдатель драйвера
+      ui-test-engine остался пуст после регистрации обработчика клика
+      сценарием.
+    checked_on: "2.1.25 Linux x64, 2026-11-24 — run-ZymSHX"
+
+  - claim: |
+      Окно хаба в Factoriopedia simulation: `player.opened = хаб` у игрока с
+      контроллером character молча не открывает GUI (`opened_gui_type`
+      остаётся 0); после `set_controller` в remote открывает. Окно занимает
+      весь экран симуляции, но секции запросов не разложены:
+      `get_widget_position{type="logistics-button"}` даёт позиции с шагом
+      2,5 px и отрицательной ординатой. Слоты хаба и ванильное окно выбора
+      предмета нативным драйвером недоступны.
+    checked_on: "2.1.25 Linux x64, 2026-11-24 — run-Hq0t4u, run-pHT0w4"
+
+  - claim: |
+      Окно выбора mod-овского choose-elem-button остаётся открытым при
+      секундной пересборке модели мода, `engine:refresh` каждый тик,
+      `remote.call` полного прохода контроллера и 31 вызове подготовки
+      кнопки меню (ensure с переприсваиванием стиля).
+    checked_on: "2.1.25 Linux x64, 2026-11-24 — run-KsZt3x, run-xME2fQ (item-group-tab окна находится до и после)"
+
+  - claim: |
+      Ванильные logistic-группы силы живут независимо от хаба:
+      `LuaForce.create_logistic_group(name)` создаёт группу без участников,
+      `get_logistic_group(name).filters` читает её фильтры напрямую, группа
+      переживает удаление последнего участника (и секцию, из которой
+      родилась). Правка через временного участника (`add_section(name)`,
+      `set_slot` или запись `section.filters = {...}` целиком,
+      `remove_section`) меняет фильтры группы; новый участник получает их.
+      Повторный `create_logistic_group` существующую группу сохраняет,
+      `delete_logistic_group` удаляет её, а осиротевшие секции получают
+      пустое имя группы. `defines.logistic_group_type.without_trash` в
+      2.1.25 нет — только `with_trash = 0`.
+    checked_on: "2.1.25 Linux x64, 2026-11-24 — одноразовая проба run-jQ8oWR (создание без участников, чтение, три записи через временного участника, повторное создание, удаление); связывание и запись блока — профиль orbital-v2 run-rCxCTd и run-QZjlLD"
+
+  - claim: |
+      Кадр, созданный в `player.gui.screen` в тике T, получает своё
+      начальное положение в конце этого тика и затирает `location`,
+      записанный в том же тике: окно, созданное обработчиком клика, встало
+      в (0, 0), хотя location был вычислен по модалке. Положение нужно
+      писать на следующем тике — тогда кадр встаёт куда задано.
+      (`force_auto_center()` в тике создания работает — это флаг, а не
+      координаты.)
+    checked_on: "2.1.25 Linux x64, 2026-11-24 — окно количества Orbital Logistics: run-KkBeIC (прочитано 0,0), run-OGmcSn (778,842 на следующем тике, кадр на PNG внизу по центру модалки)"
+
+  - claim: |
+      Во flow заголовка окна (label, растяжимый `draggable_space_header`,
+      кнопка закрытия) временный дочерний label, добавленный и удалённый
+      нативным локатором, оставил растяжимое поле узким: кнопка закрытия
+      осталась на середине окна до конца прогона. Без касания заголовка
+      (локатор целился в flow панели) кнопка остаётся справа. Это артефакт
+      инструментария, не мода: production-GUI детей заголовка не меняет.
+    checked_on: "2.1.25 Linux x64, 2026-11-24 — пробы run-08hzlO (узкий заголовок, локатор в shm_ol_title_bar) и run-jWAms3 / run-OGmcSn (кнопка справа), оба after.png просмотрены"
+
+  - claim: |
+      `on_gui_click.cursor_display_location` приходит обработчику мода при
+      нативном клике и измеряется в тех же единицах, что `location` кадра в
+      `player.gui.screen`: при внешнем GUI scale 2 удвоились и точка клика
+      (729,335 → 1459,671), и положение модалки (384,49 → 768,99), тогда
+      как сам test_player отчетно держит display_scale 1 и 1920×1080. Это
+      единственный способ узнать, где на экране щёлкнули: у вложенного
+      элемента `location` читается как nil. Чтение `LuaStyle.width`
+      бросает «LuaStyle doesn't contain key width», хотя запись `width`
+      через стиль работает.
+    checked_on: "2.1.25 Linux x64, 2026-11-25 — пробы run-rMpR3n и run-Sxx9GR (scale 1), run-odxmmc (scale 2), run-jaG0H2 (ошибка чтения width)"
+
+  - claim: |
+      Запись `radiobutton.state` и `textfield.text` из скрипта не поднимает
+      `on_gui_checked_state_changed` и `on_gui_text_changed`: виджет может
+      снимать прежнюю радиокнопку сам, не получая ответного события.
+      `script.raise_event` отказывает для `on_gui_click` и для custom input
+      («can't be raised through script») — путь от клавиши до обработчика
+      стенд не проверяет. `confirm-gui` — не имя события для
+      `script.on_event` («Unknown event name»). Custom input с
+      `linked_game_control = "confirm-gui"` без `key_sequence` загрузчик
+      отвергает («Key key_sequence not found in property tree»); связка
+      `key_sequence = "RETURN"` с `alternative_key_sequence = "KP_ENTER"`
+      загружается и подписывается.
+    checked_on: "2.1.25 Linux x64, 2026-11-25 — пробы run-rMpR3n и run-Sxx9GR (нет событий, отказы raise и подписки, загрузка RETURN), run-sOnMvI (окно ошибки загрузчика для linked_game_control)"
+
+  - claim: |
+      Ванильное окно хаба стенд осмотреть не может: в simulation
+      `player.opened = хаб` открывает его как весь экран, но среди
+      корневых элементов `player.gui.screen` остаются только элементы
+      модов, на снимке simulation место окна пусто, а `script.raise_event`
+      для его кнопок запрещён. Исходники GUI игры в поставке 2.1.25 текстом
+      не приходят (в `data/base` нет `lua/`, в бинарнике текста нет).
+      Опираться можно на `core/locale/*/core.cfg` (строки GUI), вики и
+      скриншоты живой игры. Пустые секции хаба при закрытии окна в
+      simulation не удаляются — для живой игры вывода нет.
+    checked_on: "2.1.25 Linux x64, 2026-11-25 — проба run-Sxx9GR (дерево GUI, after.png, счёт секций до и после закрытия)"
+
+  - claim: |
+      Вторая `script.on_event` для того же события в том же моде заменяет
+      первую: после двух подписок событие пришло только второй (first=nil,
+      second=1), третья подписка на другое событие первой не мешает,
+      `script.on_event(event, nil)` снимает подписку. Несколько подписок на
+      `on_tick` в одном control.lua оставляет работать только последнюю.
+      Simulation не проверяет такую проводку: модовый on_tick в ней не тикает,
+      пер-тиковые хуки мод раздаёт драйверу через remote.
+    checked_on: "2.1.25 Linux x64, 2026-11-25 — проба run-GMYXkM (generate_event_name, две подписки, raise); косвенно run-qK96lG — подписка сценария на on_gui_click в контексте драйвера заменила его наблюдатель, и список кликов опустел"
+
+  - claim: |
+      Предмет в руке игрока как значок переноса mod-GUI. Запись
+      `player.cursor_stack.set_stack{name, count = 1}` из обработчика
+      custom input (нажатие левой кнопки) в simulation работает у игрока
+      с характером и не ломает жест: hover-событие при отпускании
+      приходит, предмет переносится на заполненный и на пустой слот
+      (choose-elem-button пустого слота не принимает предмет из руки —
+      окно выбора не открывается), рука очищается записью. Отпускание над
+      элементом с raise_hover_events даёт hover (отмена), над элементом
+      без него событий нет — предмет остаётся в руке, пока мод не снимет
+      его сам. `element.toggled` читается только у button: у
+      choose-elem-button чтение даёт «Only callable on button».
+    checked_on: "2.1.25 Linux x64, 2026-11-27 — одноразовая проба run-dragghost-hMF5vC (production-обработчики modа Orbital Logistics, mouse_down/move_cursor/mouse_up в Factoriopedia simulation)"
+  - claim: |
+      `elem_filters` у choose-elem-button — список условий по атрибутам
+      прототипа (ItemPrototypeFilter), а не список имён. Строка в массиве
+      даёт «Value must be a dictionary in property tree at ROOT[0]»,
+      таблица без ключа filter — «Key "filter" not found in property tree
+      at ROOT[0]», имя предмета в ключе filter — «Unknown filter type:
+      <имя>». Явный список имён задаётся одним условием
+      `{ filter = "name", name = {…} }` и читается обратно; среди условий
+      есть hidden, subgroup, flag, type. Запись приходит из ошибок GUI в
+      журнале мода — симуляция умирает молча.
+    checked_on: "2.1.25 Linux x64, 2026-11-27 — пробы run-dragghost-A8utMb, run-dragghost-BqZodM, run-dragghost-Lu5E5V (три отказа), затем PASS профиля orbital-v2 run-vxdLig (фильтр прочитан из элемента)"
+  - claim: |
+      В 2.1.25 предметы rocket-part и coin — скрытые прототипы
+      (`prototypes.item[name].hidden == true`); no-item, copy-paste-tool,
+      cut-paste-tool и загрузчики помечены hidden в данных
+      (base/prototypes/item.lua), в игре не читались. У LuaRecipePrototype
+      нет поля category (есть categories), у LuaGameScript нет
+      recipe_prototypes и item_prototypes — итерируются
+      `prototypes.recipe` и `prototypes.item`.
+    checked_on: "2.1.25 Linux x64, 2026-11-27 — одноразовая проба run-itemsdump-Tg8GkS (simуляция orbital-v2 после research_all_technologies)"
+
 sources:
   simulation: https://lua-api.factorio.com/2.1.24/classes/LuaSimulation.html
   definition: https://lua-api.factorio.com/2.1.24/types/SimulationDefinition.html

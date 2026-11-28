@@ -38,7 +38,7 @@ paths:
   packages/ui-test-engine/tests/e2e/counter-baseline.spec.lua: начальное состояние счётчика отдельным baseline-процессом
   mods/shm-orbital-logistics/tests/e2e/orbital.spec.lua: платформа, три настоящих клика, чтение GUI-state и геометрии
   packages/ui-test-engine/tests/unit/ring-visual.test.ts: "[deprecated] регрессии PNG-oracle кольца — снятие назначено low-тикетом ui-engine-deprecated"
-  mods/shm-orbital-logistics/tests/e2e/orbital-v2.spec.lua: детальная часть v2 — список реестра, выбор строки, снабжение, прокси, карандаш и строка типов, «+ Фильтр», взять/поставить на доске, перехват легаси-хаба
+  mods/shm-orbital-logistics/tests/e2e/orbital-v2.spec.lua: детальная часть v2 — заголовок с кнопкой-иконкой и урна строки, список реестра, выбор строки, радиокнопки источника, снабжение, прокси, карандаш и строка типов, «+», окно количества, обмен слотов через production-путь, связь блока с ванильной группой без хаба, включение блока, удаление фильтра, перехват легаси-хаба
   packages/ui-test-engine/src/depot-visual.ts: "[deprecated] калибровка native-целей и отдельная PNG-проверка обеих кнопок — снятие назначено low-тикетом ui-engine-deprecated"
   packages/ui-test-engine/tests/unit/depot-visual.test.ts: "[deprecated] регрессии видимости, изменения caption и смещения locator-метки"
   mods/shm-orbital-logistics/tests/ui/depot-run.ts: обычная карта с production-модом через общие process/protocol
@@ -151,13 +151,36 @@ orbital_ring_images: |
 
 orbital_v2: |
   Профиль orbital-v2 на исходном GUI scale использует настоящий мод и две
-  платформы: с v2-фильтрами, засеянными как данные карты, и легаси с группами
-  игрока со старыми метками. Четырнадцать native-кликов: открыть обзор,
-  раскрыть строку, выбрать фильтр, сменить снабжение, включить прокси,
-  нажать карандаш, выбрать тип в строке, «+ Фильтр», выбрать первый фильтр,
-  взять и поставить предмет на доске, свернуть строку, раскрыть вторую,
-  «+ Фильтр» на ней. Реестр, секции и следы легаси читаются через игровой API
-  и dev-only пробник адаптера (JSON), а не из импортированных обработчиков.
+  платформы: с v2-назначениями, засеянными как данные карты, и легаси с
+  группами игрока со старыми метками. Двадцать пять native-кликов (шестой
+  раунд, 2026-11-27: добавлены клик по глифу типа строки и клик по
+  остановке маршрута): открыть
+  обзор, раскрыть строку, выбрать назначение, переключить радиокнопку
+  снабжения, включить прокси, нажать карандаш, выбрать тип в строке, «+» в
+  заголовке, выбрать первое назначение, убрать первую из двух планет,
+  переключить источник туда и обратно, открыть окно количества кликом по
+  слоту и подтвердить его, нажать карандаш группы, «Добавить группу»,
+  выключить и включить группу, снять пустую группу урной, снять назначение
+  красной урной, свернуть строку, раскрыть вторую, «+» на ней. Реестр,
+  секции, ванильная группа силы и следы легаси читаются через игровой API и
+  dev-only пробник адаптера (JSON), а не из импортированных обработчиков.
+  Драйвер записывает вместе с кликом экранную точку курсора — сценарий
+  сверяет с ней положение всплывающего окна; своей подписки на `on_gui_click`
+  сценарий не ставит — вторая подписка заменяет наблюдателя драйвера, и
+  список кликов пустеет (факт — engine-ui-simulations). Simulation не тикает
+  модовый `on_tick`: пер-тиковые хуки мода драйвер получает через remote.
+  Проводку тика мода профиль проверяет наполовину: шаг before зовёт
+  диспетчер мода через remote `on_game_tick` (ноль упавших шагов), а
+  единственность подписки ловит только lint (`check-lua`, `validate`) —
+  четыре подписки на `on_tick` в control.lua, из-за которых в живой игре
+  работала только последняя, в прогонах не были видны. События клика по урне группы,
+  галочке и первой планете в список драйвера не попадают: каждый из них
+  снимает свой же элемент, результат сверяется GUI-деревом и реестром.
+  Перенос слота с зажатой кнопкой, ввод имени группы и выбор в drop-down
+  профиль не подаёт (нет mouse_down/mouse_up, ввода текста и выбора в
+  списке): перенос идёт тем же production-путём через dev-only
+  debug_board_move, имя группы — через debug_group, сам жест с зажатием
+  проверен одноразовыми пробами (orbital-v2-detail-edits).
   Переименование сценарий подаёт тем же production-путём через dev-only
   debug_filter (патч на запись реестра, как поле имени); нативный ввод текста,
   выбор предмета в пустом слоте и правый клик прогон не подаёт. Сверяются
@@ -290,5 +313,5 @@ limitations:
 engine_evidence: docs/entities/engine-ui-simulations.yml
 features_enabled: [native-simulation-input, outer-game-screenshots, isolated-profile, json-report, semantic-png-checks, real-mod-gui, native-sprite-targets, title-image-oracle, ring-image-oracle, depot-image-oracle, ordinary-world-depot]
 features_disabled: [desktop-automation, mcp, direct-handler-invocation, golden-image-regression]
-behaviors: [ui-test-engine-native-poc, native-e2e-spec-api, ui-artifacts-cleanup, orbital-row-expands-by-native-input, orbital-v2-detail-edits, orbital-depot-direction-controls, gui-engine-native-examples]
+behaviors: [ui-test-engine-native-poc, native-e2e-spec-api, ui-artifacts-cleanup, orbital-row-expands-by-native-input, orbital-v2-detail-edits, orbital-route-stop-opens-remote-view, orbital-depot-direction-controls, gui-engine-native-examples]
 conventions: [testing, game-test-ownership, package-layout, verification, secrets, engine-facts]

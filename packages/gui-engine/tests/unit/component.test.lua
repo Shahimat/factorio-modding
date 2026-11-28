@@ -59,6 +59,51 @@ describe("gui-engine components", function()
     assert_eq(state.instances[first].renders, 3)
   end)
 
+  it("writes static properties at creation and again only when their version changes", function()
+    local Root = {
+      state = {version = 1},
+      render = function(ctx)
+        return {type = "choose-elem-button", elem_type = "item",
+          static = {elem_filters = {"iron-plate", "copper-plate"}}, static_version = ctx:get("version")}
+      end,
+    }
+    local engine, _, _, host = fixture({Root = Root})
+    local id = engine:mount(host, "Root", {key = "static"})
+    local element = engine:element(id)
+    assert_eq(VALUE.copy(element.elem_filters), {"iron-plate", "copper-plate"})
+    -- Later writes land in a side store, so they can be counted: a key
+    -- already present in a plain table does not fire __newindex.
+    local values = {}
+    rawset(element, "elem_filters", nil)
+    local writes = 0
+    setmetatable(element, {__index = values, __newindex = function(_, key, value)
+      if key == "elem_filters" then writes = writes + 1 end
+      values[key] = value
+    end})
+    -- Plain passes leave the heavy value alone: it is not diffed.
+    engine:refresh()
+    engine:context(id):set("version", 1)
+    engine:refresh()
+    assert_eq(writes, 0)
+    -- A new version rewrites the value on the same element, once.
+    engine:context(id):set("version", 2)
+    assert_true(engine:element(id) == element)
+    assert_eq(writes, 1)
+    assert_eq(VALUE.copy(element.elem_filters), {"iron-plate", "copper-plate"})
+    engine:refresh()
+    assert_eq(writes, 1)
+    -- A recreated element gets the static value again.
+    element.valid = false
+    engine:refresh()
+    local recreated = engine:element(id)
+    assert_false(recreated == element)
+    assert_eq(VALUE.copy(recreated.elem_filters), {"iron-plate", "copper-plate"})
+    assert_error(function()
+      local other = engine:mount(host, "Root", {key = "static-broken"})
+      engine:context(other):set("version", nil)
+    end, "static needs a table and a static_version")
+  end)
+
   it("renders C1 and C2 after P1 changes, retaining C3 and keyed instances on reorder", function()
     local engine, state, _, host = fixture(composed())
     local root = engine:mount(host, "Root", {key = "root"})
@@ -442,5 +487,99 @@ describe("gui-engine components", function()
     assert_eq(sequence[1], "destroy:shm_fixed_name")
     assert_eq(sequence[2], "create:shm_fixed_name")
     assert_eq(#host.children, 1)
+  end)
+
+  it("disposes recreated kept children before an earlier sibling takes the name of a later one", function()
+    local Parent = {
+      state = {names = {"a", "b", "c"}},
+      render = function(ctx)
+        local children = {}
+        for index, name in ipairs(ctx:get("names")) do
+          children[index] = {type = "label", name = "shm_pick_" .. name, caption = name}
+        end
+        return {type = "flow", children = children}
+      end,
+    }
+    local engine, _, adapter, host = fixture({Parent = Parent})
+    local sequence = {}
+    local real_create = adapter.create
+    -- Factorio refuses a second element with the same name in one parent.
+    adapter.create = function(parent, options)
+      for _, child in ipairs(parent.children) do
+        assert_false(child.valid and child.name == options.name)
+      end
+      sequence[#sequence + 1] = "create:" .. options.name
+      return real_create(parent, options)
+    end
+    local real_destroy = adapter.destroy
+    adapter.destroy = function(element)
+      if element and element.valid then sequence[#sequence + 1] = "destroy:" .. tostring(element.name) end
+      return real_destroy(element)
+    end
+    local id = engine:mount(host, "Parent", {key = "root"})
+    sequence = {}
+    -- The first picked planet is removed: "b" shifts to the first positional
+    -- key and must be recreated under the name the second key still holds.
+    engine:context(id):set("names", {"b", "c"})
+    assert_eq(table.concat(sequence, ","), "destroy:shm_pick_a,destroy:shm_pick_b,destroy:shm_pick_c,create:shm_pick_b,create:shm_pick_c")
+    local children = engine:element(id).children
+    assert_eq(#children, 2)
+    assert_eq(children[1].caption, "b")
+    assert_eq(children[2].caption, "c")
+  end)
+
+  it("resets a root whose render failed, refreshes the other roots and rebuilds it on the next pass", function()
+    local destroyed, created = 0, 0
+    local definitions = {
+      Fragile = {
+        state = {armed = false},
+        events = {explode = "arm"},
+        actions = {arm = function(ctx) ctx:set("armed", true) end},
+        render = function(ctx)
+          if ctx:get("armed") then error("render failed on purpose") end
+          return {type = "flow", children = {
+            {type = "label", name = "shm_leaf", caption = "leaf"},
+            {component = "Plain", key = "child"},
+          }}
+        end,
+      },
+      Plain = {
+        on_create = function() created = created + 1 end,
+        on_destroy = function() destroyed = destroyed + 1 end,
+        view = {type = "label", name = "shm_plain", caption = "plain"},
+      },
+      Steady = {
+        state = {note = "old"}, events = {explode = "note"},
+        actions = {note = function(ctx) ctx:set("note", "new") end},
+        render = function(ctx) return {type = "label", caption = ctx:get("note")} end,
+      },
+    }
+    local engine, state, adapter, host = fixture(definitions)
+    local fragile = engine:mount(host, "Fragile", {key = "fragile"})
+    local steady = engine:mount(host, "Steady", {key = "steady"})
+    local frame = engine:element(fragile)
+    local plain = state.instances[fragile].children[1]
+    -- A native child no node knows about, like one left by an interrupted
+    -- reconciliation or added by the mod itself.
+    adapter.create(frame, {type = "label", name = "shm_stray"})
+    assert_eq(#frame.children, 3)
+    -- One transaction changes both roots; the render of one of them dies.
+    assert_error(function() engine:dispatch("explode", {}) end, "render failed on purpose")
+    -- The other root had its turn in the same pass.
+    assert_eq(engine:element(steady).caption, "new")
+    -- The broken root keeps its frame; everything inside is gone.
+    assert_true(engine:element(fragile) == frame)
+    assert_eq(#frame.children, 0)
+    assert_nil(state.instances[plain])
+    assert_eq(destroyed, 1)
+    -- The next pass rebuilds the tree from scratch.
+    local ok = pcall(function() engine:context(fragile):set("armed", false) end)
+    assert_true(ok)
+    assert_eq(#frame.children, 2)
+    assert_eq(frame.children[1].caption, "leaf")
+    assert_eq(created, 2)
+    assert_eq(state.instances[fragile].children[1] ~= nil, true)
+    assert_eq(engine:element(state.instances[fragile].children[1]).caption, "plain")
+    assert_eq(engine:element(steady).caption, "new")
   end)
 end)

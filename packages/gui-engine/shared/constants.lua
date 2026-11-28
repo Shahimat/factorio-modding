@@ -17,7 +17,8 @@ local SELECTION_KEYS = {
   ["item-with-quality"] = true, ["entity-with-quality"] = true,
   ["recipe-with-quality"] = true, ["equipment-with-quality"] = true,
 }
-local VIEW_KEYS = {key = true, children = true, component = true, props = true, on = true, style_mods = true}
+local VIEW_KEYS = {key = true, children = true, component = true, props = true, on = true, style_mods = true,
+  static = true, static_version = true}
 local GUI_ACTIONS = {
   on_click = "on_gui_click",
   on_text_changed = "on_gui_text_changed",

@@ -34,6 +34,22 @@ local PlatformRow = {
         player.opened = hub
       end
     end,
+    open_planet = function(ctx, event)
+      -- A stop of the route opens its planet in remote view, like a click on
+      -- a planet in the game's list of surfaces. The modal stays open; a
+      -- stop without a planet surface does nothing.
+      local player = game.get_player(ctx.player_index)
+      local planet = player and game.planets[event.payload.name] or nil
+      local surface = planet and planet.surface or nil
+      if player and surface then
+        local position = { 0, 0 }
+        if player.controller_type == defines.controllers.character and player.character
+          and player.character.surface == surface then
+          position = player.character.position
+        end
+        player.set_controller({ type = defines.controllers.remote, surface = surface, position = position })
+      end
+    end,
   },
   render = function(ctx)
     local platform = ctx.props.platform
@@ -65,7 +81,8 @@ local PlatformRow = {
           tooltip = { constants.PREFIX .. '.card-open', platform.name }, on_click = 'open_hub',
           style_mods = { width = layout.NAME, horizontal_align = 'left' },
         },
-        { component = RouteBar.name, key = 'route', props = { route = platform.route, width = ctx.props.width } },
+        { component = RouteBar.name, key = 'route', props = { route = platform.route, width = ctx.props.width },
+          on = { pressed = 'open_planet' } },
         {
           type = 'label', name = 'shm_ol_row_status', caption = status_caption,
           style_mods = { single_line = false },

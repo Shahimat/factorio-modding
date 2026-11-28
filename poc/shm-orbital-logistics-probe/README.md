@@ -51,7 +51,33 @@ FAIL/код 1; это не инвертированный PASS и не приё�
 Launcher тонко переиспользует проверенные process/protocol; его аргументы
 покрыты отдельными Node-тестами. Для TS-проверки изолированного PoC:
 
-    npx tsc --noEmit --target ES2023 --module nodenext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --noImplicitReturns --noUnusedLocals --noUnusedParameters --verbatimModuleSyntax --erasableSyntaxOnly --allowImportingTsExtensions --skipLibCheck poc/shm-orbital-logistics-probe/depot/run.ts poc/shm-orbital-logistics-probe/depot/run.test.ts
+    npx tsc --noEmit --target ES2023 --module nodenext --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --noImplicitReturns --noUnusedLocals --noUnusedParameters --verbatimModuleSyntax --erasableSyntaxOnly --allowImportingTsExtensions --skipLibCheck poc/shm-orbital-logistics-probe/depot/run.ts poc/shm-orbital-logistics-probe/depot/run.test.ts poc/shm-orbital-logistics-probe/depot/pods-summary.ts
+
+Раннер берёт драйвер из `packages/ui-test-engine/runtime`; прежний путь
+`ui-test-engine/native` не существовал (исправлено 2026-11-27).
+
+## Капсулы мода — стоимость и каденсы, замер 2026-11-27
+
+Замер движка для диспетчера нового дизайна назначений
+(specs/orbital-assignment-logic.md): мод в mod-list не включается, одна
+сила, N платформ на орбите Наувиса, нечётные — доноры, чётные — получатели.
+
+    node poc/shm-orbital-logistics-probe/depot/run.ts pods 300   # 2–1000, по умолчанию 300, ~15 минут
+    node poc/shm-orbital-logistics-probe/depot/run.ts hatches
+
+- `pods` (pods.lua) — девять окон по 60 секунд игры: полный проход, порция
+  из 1/6 получателей и полоса 20–40 капсул в полёте, при бюджете 6, 12 и 24
+  капсулы на проход; отдельно — проход чтения всех хабов, скан вместимости и
+  одна капсула по частям. Строки `PODS_T` агрегируются в `pods.json`
+  (min/median/max, доли проходов дороже 1 и 4 мс, капсул в секунду).
+- `hatches` (hatches.lua) — каденцы отправки и посадки одного хаба по
+  событиям движка.
+
+Итоги и границы — entity `engine-space-platforms` (факты от 2026-11-27):
+порция из 25 получателей с бюджетом 6 капсул держится в 0,22 мс при 300
+платформах, потолок орбиты задаёт получатель (около 0,35 капсулы/с на
+получателя). Прогоны: `run-depot-pods-50-pcAQHW`, `-200-6hLb46`,
+`-300-m9dmgo`, `run-depot-probe-zMgmkA`.
 
 ## Исторический запуск V-00…V-15
 

@@ -119,3 +119,33 @@ test('находки отсортированы по строкам и несу�
   assert.equal(found[0]?.file, 'mods/shm-x/control.lua');
   assert.equal(found[0]?.severity, 'error');
 });
+
+test('вторая подписка на то же событие в одном файле — ошибка с номером первой', () => {
+  const source = [
+    'script.on_event(defines.events.on_tick, model.on_tick)',
+    'script.on_event(defines.events.on_gui_click, click.handle)',
+    'script.on_event( defines.events.on_tick , gui.on_tick )',
+  ].join('\n');
+  const found = scanLuaDialect('mods/shm-x/control.lua', source);
+  assert.equal(found.length, 1);
+  assert.equal(found[0]?.line, 3);
+  assert.match(found[0]?.message ?? '', /строки 1/);
+  assert.match(found[0]?.message ?? '', /defines\.events\.on_tick/);
+});
+
+test('разные события, имя в переменной и закомментированная подписка ошибкой не считаются', () => {
+  const source = [
+    'script.on_event(defines.events.on_tick, tick.run)',
+    'script.on_event(constants.INPUT_DRAG, press.handle)',
+    "script.on_event('shm-toggle-a', function() end)",
+    "script.on_event('shm-toggle-b', function() end)",
+    'for _, event in ipairs(events) do script.on_event(event, built) end',
+    '-- script.on_event(defines.events.on_tick, old.on_tick)',
+  ].join('\n');
+  assert.deepEqual(ids(source), []);
+});
+
+test('одно и то же имя-строка дважды — тоже ошибка', () => {
+  const source = ["script.on_event('shm-toggle', a)", "script.on_event('shm-toggle', b)"].join('\n');
+  assert.deepEqual(ids(source), ['duplicate-event-handler']);
+});

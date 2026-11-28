@@ -47,13 +47,19 @@ function adapter.register()
       for unit_number, state in pairs(storage.depot_hubs or {}) do
         depot_states[tostring(unit_number)] = { entries = #state.entries, cursor = state.cursor }
       end
+      local function from_names(set)
+        local names = {}
+        for name in pairs(set or {}) do names[#names + 1] = name end
+        table.sort(names)
+        return table.concat(names, ",")
+      end
       local out = { v2 = {}, depot_hubs = depot_states, platforms = platform_traces() }
       for index, entry in pairs(storage.v2 or {}) do
         local filters = {}
         for id, filter in pairs(entry.filters) do
           filters[#filters + 1] = { id = id, name = filter.name, kind = filter.kind,
-            source = filter.source, supply = filter.supply, proxy = filter.proxy,
-            items = filter.items }
+            from = from_names(filter.from), source = filter.source, supply = filter.supply, proxy = filter.proxy,
+            items = filter.items, blocks = filter.blocks }
         end
         out.v2[tostring(index)] = { next_id = entry.next_id, filters = filters }
       end
@@ -65,6 +71,18 @@ function adapter.register()
     -- is sent here, never into the handlers.
     debug_filter = function(player_index, platform_index, patch)
       apply.filter_patch(assert(game.get_player(player_index)), platform_index, patch.id, patch)
+    end,
+    -- Dev-only: a slot drag and a group link through the production path —
+    -- the native driver has no mouse-down/mouse-up and no drop-down choice.
+    debug_board_move = function(player_index, platform_index, id, block, from, to)
+      apply.board_move(assert(game.get_player(player_index)), platform_index, id, block, from, to)
+    end,
+    -- Dev-only: the typed group name through the production confirm path of
+    -- the change-group window — the native driver cannot type.
+    debug_group = function(player_index, platform_index, id, block, name, whole)
+      local player = assert(game.get_player(player_index))
+      apply.group_set(player, platform_index, id, block, name, whole == true)
+      apply.close_amount(player_index)
     end,
     -- Factorio permits this write only inside the mod owning the setting.
     -- The engine delivers the real setting-change event; no handler is called.

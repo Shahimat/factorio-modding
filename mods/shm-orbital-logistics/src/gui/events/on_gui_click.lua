@@ -1,7 +1,10 @@
 -- Click: the open button toggles the modal; every other click is forwarded
--- to the engine, which finds the owning component's action.
+-- to the engine, which finds the owning component's action. A click ends a
+-- press-and-hold drag: the pressed slot was released over itself.
 local engine_api = require('src.gui.engine')
 local open_button = require('src.gui.btn-modal-open.button')
+local drag = require('src.gui.modal.shared.drag')
+local apply = require('src.gui.modal.shared.apply')
 
 local function guarded(handle)
   return function(event)
@@ -21,6 +24,8 @@ local function handle(event)
     end
     return
   end
+  apply.click_outside_popup(event.player_index, element)
+  drag.click(event.player_index)
   engine_api.dispatch('on_gui_click', event)
 end
 

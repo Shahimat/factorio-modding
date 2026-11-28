@@ -2,8 +2,8 @@
  * Картинки `shm-orbital-logistics` из иконок игры: картинка мода — три
  * платформы по кругу со стрелками по дуге от одной к другой, и картинка
  * пути Наувис → Вулкан для «Советов и подсказок»; глифы типов фильтра —
- * замок, встречные стрелки и слои. Чистые функции над RGBA, чтение и запись
- * файлов — в `tools/orbital-art.ts`.
+ * щит с ящиком, планета с ящиком на орбите и ящик со стрелкой. Чистые
+ * функции над RGBA, чтение и запись файлов — в `tools/orbital-art.ts`.
  */
 import { type Image, place } from './recolor.ts';
 
@@ -191,61 +191,79 @@ function roundedRect(x: number, y: number, x0: number, y0: number, x1: number, y
   return Math.hypot(x - cx, y - cy) <= radius;
 }
 
-function ring(x: number, y: number, cx: number, cy: number, inner: number, outer: number): boolean {
-  const distance = Math.hypot(x - cx, y - cy);
-  return distance >= inner && distance <= outer;
+/** Отрезок по оси: закрытый интервал координаты. */
+function span(value: number, from: number, to: number): boolean {
+  return value >= from && value <= to;
 }
 
-/** Собственный запас — замок: дужка-полукольцо, корпус и скважина. */
+/** Круг. */
+function disc(x: number, y: number, cx: number, cy: number, radius: number): boolean {
+  return Math.hypot(x - cx, y - cy) <= radius;
+}
+
+/** Выпуклый многоугольник по вершинам. */
+function polygon(x: number, y: number, points: readonly (readonly [number, number])[]): boolean {
+  let sign = 0;
+  for (let index = 0; index < points.length; index++) {
+    const [ax, ay] = points[index] ?? [0, 0];
+    const [bx, by] = points[(index + 1) % points.length] ?? [0, 0];
+    const cross = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+    if (cross !== 0) {
+      const next = Math.sign(cross);
+      if (sign !== 0 && next !== sign) {
+        return false;
+      }
+      sign = next;
+    }
+  }
+  return true;
+}
+
+/** Эллиптическая орбита постоянной толщины `width` вокруг `(cx, cy)`. */
+function orbitLine(x: number, y: number, cx: number, cy: number, rx: number, ry: number, width: number): boolean {
+  const nx = (x - cx) / rx;
+  const ny = (y - cy) / ry;
+  const angle = Math.atan2(ny, nx);
+  const local = Math.hypot(rx * Math.cos(angle), ry * Math.sin(angle));
+  return Math.abs(Math.hypot(nx, ny) - 1) * local <= width / 2;
+}
+
+/** Ящик: скруглённый прямоугольник с горизонтальным и вертикальным просветом досок. */
+function crate(x: number, y: number, x0: number, y0: number, x1: number, y1: number, gap: number): boolean {
+  const mx = (x0 + x1) / 2;
+  const my = (y0 + y1) / 2;
+  return roundedRect(x, y, x0, y0, x1, y1, 2)
+    && !span(y, my - gap / 2, my + gap / 2)
+    && !span(x, mx - gap / 2, mx + gap / 2);
+}
+
+/** Собственный запас — щит с ящиком: защищённый запас платформы. */
 export function kindReserve(): Image {
   return rasterize((x, y) => {
-    const shackle = ring(x, y, 32, 27, 7, 13) && y <= 28.5;
-    const body = roundedRect(x, y, 12, 27, 52, 56, 5);
-    const keyhole = Math.hypot(x - 32, y - 38) <= 4 || (x >= 29.5 && x <= 34.5 && y >= 38 && y <= 47);
-    return (shackle || body) && !keyhole;
+    const outline = (span(x, 12, 52) && span(y, 6, 36) || polygon(x, y, [[12, 33], [52, 33], [32, 59]]))
+      && !(span(x, 17, 47) && span(y, 11, 32) || polygon(x, y, [[18, 30], [46, 30], [32, 52]]));
+    const box = span(x, 23, 41) && span(y, 16, 30) && !span(y, 22, 24) && !span(x, 31, 33);
+    return outline || box;
   });
 }
 
-const LAYER_HALF_WIDTH = 20;
-const LAYER_HALF_HEIGHT = 10;
-/** Толщина грани слоя в нормированных единицах ромба — около 4 px. */
-const LAYER_STROKE = 0.45;
-
-/** Ромб: сумма нормированных расстояний равна 1 на грани. */
-function diamond(x: number, y: number, cy: number): number {
-  return Math.abs(x - 32) / LAYER_HALF_WIDTH + Math.abs(y - cy) / LAYER_HALF_HEIGHT;
-}
-
-/** Передние две грани ромба (шеврон) — только ниже центра. */
-function chevron(x: number, y: number, cy: number): number {
-  return y < cy ? Number.POSITIVE_INFINITY : Math.abs(x - 32) / LAYER_HALF_WIDTH + (y - cy) / LAYER_HALF_HEIGHT;
-}
-
-/** Склад — слои: верхний ромб целиком и шевроны двух нижних. */
+/** Прокси-склад — планета с ящиком на орбите: склад, снабжающий орбиту. */
 export function kindDepot(): Image {
   return rasterize((x, y) => {
-    const top = diamond(x, y, 17);
-    if (top >= 1 - LAYER_STROKE && top <= 1) {
-      return true;
-    }
-    for (const cy of [32, 47]) {
-      const front = chevron(x, y, cy);
-      if (front >= 1 - LAYER_STROKE && front <= 1) {
-        return true;
-      }
-    }
-    return false;
+    const ring = orbitLine(x, y, 29, 37, 23, 12, 4.5) && !disc(x, y, 29, 37, 13.5) && !(span(x, 40, 62) && span(y, 16, 38));
+    const planet = disc(x, y, 29, 37, 11);
+    const box = crate(x, y, 43, 19, 59, 35, 2);
+    return ring || planet || box;
   });
 }
 
-/** Транспорт — две встречные стрелки: верхняя вправо, нижняя влево. */
+/** Транспорт груза — ящик со стрелкой вправо: предметы, которые платформа везёт. */
 export function kindTransport(): Image {
   return rasterize((x, y) => {
-    const right = (x >= 8 && x <= 40 && Math.abs(y - 22) <= 3)
-      || (x >= 38 && x <= 56 && Math.abs(y - 22) <= ((56 - x) / 18) * 10);
-    const left = (x >= 24 && x <= 56 && Math.abs(y - 42) <= 3)
-      || (x >= 8 && x <= 26 && Math.abs(y - 42) <= ((x - 8) / 18) * 10);
-    return right || left;
+    const box = crate(x, y, 4, 20, 38, 54, 2.5);
+    const shaft = span(x, 36, 51) && span(y, 33, 41);
+    const head = polygon(x, y, [[62, 37], [50, 27], [50, 47]]);
+    return box || shaft || head;
   });
 }
 

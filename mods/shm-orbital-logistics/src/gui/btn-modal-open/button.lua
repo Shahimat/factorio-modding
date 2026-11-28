@@ -8,6 +8,12 @@ local button = {}
 button.NAME = 'shm_ol_overview_button'
 local L = 'shm-orbital-logistics.'
 
+-- Player index -> the button got its look in this session. The look is
+-- applied when the button appears and once after a load: re-assigning the
+-- style every tick cleared and rebuilt the mod-gui frame 60 times a second
+-- and could close a vanilla item chooser opened next to the modal.
+local styled = {}
+
 function button.ensure(player)
   -- Saves older than mod-gui keep a standalone button directly in gui.top.
   -- The shared frame and other mods' buttons are left alone.
@@ -23,13 +29,17 @@ function button.ensure(player)
       name = button.NAME,
       sprite = 'shm-ol-gui-button',
     })
+    styled[player.index] = nil
   end
-  -- Assigning a style also resets old runtime size overrides.
-  open.style = 'shm_ol_mod_button'
-  open.style.size = 37
-  open.style.padding = -2
-  open.sprite = 'shm-ol-gui-button'
-  open.tooltip = { L .. 'overview-open' }
+  if not styled[player.index] then
+    -- Assigning a style also resets old runtime size overrides.
+    open.style = 'shm_ol_mod_button'
+    open.style.size = 37
+    open.style.padding = -2
+    open.sprite = 'shm-ol-gui-button'
+    open.tooltip = { L .. 'overview-open' }
+    styled[player.index] = true
+  end
   return open
 end
 

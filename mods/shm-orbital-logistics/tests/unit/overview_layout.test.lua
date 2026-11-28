@@ -25,6 +25,16 @@ describe('overview window geometry', function()
     end
   end)
 
+  it('place pickers use slot-sized cells: ten per row when they fit, at least one in a narrow column', function()
+    assert_eq(layout.PLACE, layout.SLOT)
+    assert_eq(layout.place_columns(800), 10)
+    assert_eq(layout.place_columns(10 * (layout.PLACE + layout.SLOT_GAP) - layout.SLOT_GAP), 10)
+    assert_eq(layout.place_columns(10 * (layout.PLACE + layout.SLOT_GAP) - layout.SLOT_GAP - 1), 9)
+    assert_eq(layout.place_columns(396), 9)
+    assert_eq(layout.place_columns(layout.PLACE), 1)
+    assert_eq(layout.place_columns(10), 1)
+  end)
+
   it('exception rows with different icon counts share one column budget', function()
     for window = 560, 1200 do
       local width = layout.widths(window).now - 2 * layout.BLOCK_PADDING
@@ -76,6 +86,15 @@ describe('overview window geometry', function()
       local button = math.floor((inner - layout.PURPOSE - layout.SECTION_GAP) / 2)
       assert(button >= layout.SUPPLY_BUTTON, 'supply button too narrow at detail width ' .. width)
     end
+  end)
+
+  it('a filter row keeps room for its name beside the three square buttons', function()
+    -- The list card is 240 wide at least: the name takes what is left of
+    -- the glyph, the pencil and the trash with their two gaps.
+    local inner = 240 - 2 * layout.CARD_PADDING
+    local name = inner - 3 * layout.KIND_BUTTON - 2 * layout.GAP
+    assert(name >= layout.KIND_BUTTON * 2, 'filter name is too narrow: ' .. name)
+    assert(layout.HEADER_BUTTON < layout.KIND_BUTTON, 'the header button is smaller than a row button')
   end)
 
   it('window size clamps the screen share and passes an absent screen through', function()

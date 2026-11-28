@@ -12,21 +12,45 @@ local layout = {
   CARD_PADDING = 8,
   -- Заголовок строки: тот же отступ между его элементами и до детали.
   HEADER_GAP = 8,
-  -- Квадратная кнопка-иконка в строке списка фильтров (тип, карандаш).
+  -- Квадратная кнопка-иконка в строке списка фильтров (тип, карандаш, урна).
   KIND_BUTTON = 36,
+  -- Кнопка-иконка в заголовке списка назначений («+» справа в углу).
+  HEADER_BUTTON = 28,
+  -- Флажок включения группы предметов.
+  BLOCK_CHECK = 20,
+  -- Карандаш «Изменить логистическую группу» и урна рядом с ним в заголовке
+  -- группы — один квадрат.
+  BLOCK_PENCIL = 24,
   DIVIDER = 1,
   TOGGLE = 24,
   PURPOSE = 116,
   -- Кнопка сегмента снабжения: самая длинная подпись «Supplying platforms»
   -- с полями занимает около 139 px.
   SUPPLY_BUTTON = 140,
-  PLACE = 28,
+  -- Слот выбора планеты в панели назначения — того же размера, что слот
+  -- предмета доски.
+  PLACE = 40,
+  -- Слот пикера мест в строке секции замороженного окна линий.
+  ROW_PLACE = 28,
   ITEM = 32,
   -- Слот доски предметов — как в окне хаба (40 px), поле минимума в нижней
   -- части слота.
   SLOT = 40,
   SLOT_GAP = 2,
   SLOT_COUNT = 18,
+  -- Число «в пути» — в правой половине нижней строки слота.
+  SLOT_TRANSIT = 20,
+  -- Окно количества: ползунок и поле значения; ширина задаётся рамке,
+  -- высота — оценка для размещения (ряд 32 px и поля рамки).
+  AMOUNT_SLIDER = 200,
+  AMOUNT_FIELD = 70,
+  AMOUNT_WIDTH = 364,
+  AMOUNT_HEIGHT = 56,
+  -- Окно «Изменить логистическую группу»: ширина рамки и поля имени,
+  -- высота — оценка для размещения.
+  GROUP_WIDTH = 300,
+  GROUP_FIELD = 284,
+  GROUP_HEIGHT = 150,
   NAME = 220,
   CARD_ICON = 28,
   ROUTE_PLANET = 32,
@@ -55,6 +79,12 @@ function layout.board_columns(width)
   return math.max(4, math.min(10, math.floor((width + layout.SLOT_GAP) / (layout.SLOT + layout.SLOT_GAP))))
 end
 
+--- Колонки пикера мест: слоты того же размера, что у доски; в узкой колонке
+--- («Откуда»/«Куда» транспорта) — сколько влезает, минимум один.
+function layout.place_columns(width)
+  return math.max(1, math.min(10, math.floor((width + layout.SLOT_GAP) / (layout.PLACE + layout.SLOT_GAP))))
+end
+
 function layout.widths(window)
   local cards = window - 2 * layout.FRAME_PADDING - layout.SCROLLBAR
   local content = cards - 2 * layout.CARD_PADDING
@@ -69,11 +99,11 @@ function layout.section_row(width)
   -- Раскладка зависит только от ширины колонки, не от выбранного назначения.
   local below = width < 260
   local name = below and (width - layout.TOGGLE - layout.GAP)
-    or math.min(180, width - layout.TOGGLE - layout.PURPOSE - 2 * layout.PLACE - 3 * layout.GAP)
+    or math.min(180, width - layout.TOGGLE - layout.PURPOSE - 2 * layout.ROW_PLACE - 3 * layout.GAP)
   local remaining = below and (width - layout.PURPOSE - layout.GAP)
     or (width - layout.TOGGLE - name - layout.PURPOSE - 3 * layout.GAP)
-  local places = math.max(1, math.floor(remaining / layout.PLACE))
-  return { below = below, name = name, places = places, picker = places * layout.PLACE }
+  local places = math.max(1, math.floor(remaining / layout.ROW_PLACE))
+  return { below = below, name = name, places = places, picker = places * layout.ROW_PLACE }
 end
 
 function layout.exceptions(width, max_items)

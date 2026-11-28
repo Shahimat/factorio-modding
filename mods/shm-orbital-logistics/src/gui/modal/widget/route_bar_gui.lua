@@ -3,7 +3,8 @@
 -- widget holds no state and knows nothing about the domain. Every stop is
 -- the same slot button; the occupied one is toggled (the game's own
 -- selected slot look), arrows join the stops and a closing loop arrow ends
--- the bar.
+-- the bar. A click on a stop is passed to the owner with its index and
+-- name: the owner decides what to do with the place.
 
 local gui = require('gui-engine.init')
 local layout = require('src.gui.overview_layout')
@@ -14,6 +15,15 @@ local RouteBar = {
   props = {
     route = { stops = {}, loop = false },
     width = 0,
+  },
+  actions = {
+    open = function(ctx, event)
+      local index = event.element.tags.route_stop
+      local stop = ctx.props.route.stops[index]
+      if stop then
+        ctx:emit('pressed', { index = index, name = stop.name })
+      end
+    end,
   },
   render = function(ctx)
     local route = ctx.props.route
@@ -34,7 +44,10 @@ local RouteBar = {
           type = 'sprite-button', name = 'shm_ol_route_planet', sprite = stop.sprite,
           style = 'slot_button', toggled = route.active_stop == index,
           tags = { route_stop = index },
-          tooltip = route.active_stop == index and { '', stop.label, '\n', { constants.PREFIX .. '.route-here' } } or stop.label,
+          on_click = 'open',
+          tooltip = route.active_stop == index
+            and { '', stop.label, '\n', { constants.PREFIX .. '.route-here' }, '\n', { constants.PREFIX .. '.route-open' } }
+            or { '', stop.label, '\n', { constants.PREFIX .. '.route-open' } },
           style_mods = { size = layout.ROUTE_PLANET, padding = 0 },
         },
       }

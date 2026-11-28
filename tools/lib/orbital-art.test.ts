@@ -53,39 +53,41 @@ describe('orbital-art', () => {
     }
   });
 
-  it('замок симметричен, с просветом дужки и скважиной', () => {
-    const lock = kindReserve();
-    assert.equal(alphaAt(lock, 32, 22), 0, 'просвет дужки');
-    assert.equal(alphaAt(lock, 32, 42), 0, 'скважина');
-    assert.equal(alphaAt(lock, 32, 16), 255, 'дужка');
-    assert.equal(alphaAt(lock, 20, 50), 255, 'корпус');
+  it('щит запаса симметричен, полый внутри, с ящиком и остриём вниз', () => {
+    const shield = kindReserve();
+    assert.equal(alphaAt(shield, 32, 13), 0, 'внутренность щита над ящиком');
+    assert.equal(alphaAt(shield, 32, 8), 255, 'верхняя кромка');
+    assert.equal(alphaAt(shield, 27, 19), 255, 'ящик');
+    assert.equal(alphaAt(shield, 32, 23), 0, 'просвет досок ящика');
+    assert.equal(alphaAt(shield, 32, 56), 255, 'остриё щита');
+    assert.equal(alphaAt(shield, 32, 46), 0, 'просвет над остриём');
     for (let y = 0; y < KIND_SIZE; y++) {
       for (let x = 0; x < 32; x++) {
-        assert.equal(alphaAt(lock, x, y), alphaAt(lock, KIND_SIZE - 1 - x, y));
+        assert.equal(alphaAt(shield, x, y), alphaAt(shield, KIND_SIZE - 1 - x, y));
       }
     }
   });
 
-  it('стрелки транспорта встречные: верхняя вправо, нижняя влево', () => {
-    const arrows = kindTransport();
-    assert.equal(alphaAt(arrows, 12, 22), 255, 'верхнее оперение слева');
-    assert.equal(alphaAt(arrows, 12, 36), 0, 'над нижней стрелкой пусто');
-    assert.equal(alphaAt(arrows, 12, 48), 0, 'под нижней стрелкой пусто');
-    assert.ok(alphaAt(arrows, 54, 22) > 0, 'верхнее остриё справа');
-    assert.equal(alphaAt(arrows, 54, 42), 255, 'нижнее оперение справа');
-    assert.ok(alphaAt(arrows, 10, 42) > 0, 'нижнее остриё слева');
-    assert.equal(alphaAt(arrows, 54, 12), 0, 'над верхним остриём пусто');
+  it('транспорт — ящик со стрелкой вправо', () => {
+    const cargo = kindTransport();
+    assert.equal(alphaAt(cargo, 12, 28), 255, 'ящик');
+    assert.equal(alphaAt(cargo, 12, 37), 0, 'просвет досок ящика');
+    assert.equal(alphaAt(cargo, 46, 37), 255, 'оперение стрелки');
+    assert.equal(alphaAt(cargo, 58, 37), 255, 'остриё');
+    assert.equal(alphaAt(cargo, 58, 28), 0, 'над остриём пусто');
+    assert.equal(alphaAt(cargo, 20, 10), 0, 'над ящиком пусто');
   });
 
-  it('склад — полый ромб и два шеврона под ним', () => {
-    const layers = kindDepot();
-    assert.equal(alphaAt(layers, 32, 17), 0, 'центр верхнего ромба пуст');
-    assert.equal(alphaAt(layers, 22, 27), 0, 'задние грани нижних слоёв не рисуются');
-    assert.ok(alphaAt(layers, 22, 37) > 0, 'передняя грань среднего слоя');
-    assert.ok(alphaAt(layers, 32, 9) > 0 && alphaAt(layers, 32, 25) > 0, 'верхняя и нижняя грань ромба');
-    assert.ok(alphaAt(layers, 32, 40) > 0 && alphaAt(layers, 32, 55) > 0, 'нижние грани шевронов');
-    assert.equal(alphaAt(layers, 32, 32), 0, 'между шевронами пусто');
-    assert.equal(alphaAt(layers, 32, 50), 0, 'под средним шевроном пусто');
+  it('склад — планета, орбита и ящик на ней', () => {
+    const depot = kindDepot();
+    assert.equal(alphaAt(depot, 29, 37), 255, 'планета');
+    assert.equal(alphaAt(depot, 6, 37), 255, 'орбита слева');
+    assert.equal(alphaAt(depot, 29, 25), 0, 'орбита сверху скрыта планетой');
+    assert.ok(alphaAt(depot, 50, 44) > 0, 'орбита справа под ящиком');
+    assert.equal(alphaAt(depot, 29, 21), 0, 'над планетой и орбитой пусто');
+    assert.equal(alphaAt(depot, 48, 24), 255, 'ящик на орбите');
+    assert.equal(alphaAt(depot, 51, 27), 0, 'просвет досок ящика');
+    assert.equal(alphaAt(depot, 40, 27), 0, 'орбита под ящиком не рисуется');
   });
   it('blendPixel кладёт цвет по покрытию и игнорирует выход за край', () => {
     const canvas = blank(2, 2);

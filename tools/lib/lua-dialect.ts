@@ -166,6 +166,44 @@ function lineAt(text: string, index: number): number {
 }
 
 /**
+ * Игра держит один обработчик на событие на мод: вторая подписка
+ * `script.on_event` на то же событие заменяет первую молча (факт движка —
+ * engine-ui-simulations). Событие — первое выражение вызова; два вызова с
+ * одним выражением в одном файле — ошибка. Имя-строка берётся из исходника
+ * по тому же смещению (вычистка сохраняет длину); список событий
+ * различается по первому элементу.
+ */
+const ON_EVENT_CALL = /(\bscript\.on_event\s*\()([^,]+),/g;
+
+function duplicateEventHandlers(file: string, text: string, code: string): Problem[] {
+  const problems: Problem[] = [];
+  const first = new Map<string, number>();
+  const pattern = new RegExp(ON_EVENT_CALL.source, 'g');
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(code)) !== null) {
+    const expression = match[2] ?? '';
+    const start = match.index + (match[1]?.length ?? 0);
+    // Вычистка сохраняет длину: имя берётся из исходника по тому же смещению.
+    const event = text.slice(start, start + expression.length).trimStart().replace(/\s+/g, '');
+    if (event === '') continue;
+    const line = lineAt(code, match.index);
+    const seen = first.get(event);
+    if (seen === undefined) {
+      first.set(event, line);
+    } else {
+      problems.push(
+        error(
+          file,
+          `[duplicate-event-handler] повторная подписка на ${event} заменяет обработчик строки ${seen}: игра держит один обработчик на событие на мод — соберите шаги в одну функцию`,
+          line,
+        ),
+      );
+    }
+  }
+  return problems;
+}
+
+/**
  * Находки по одному файлу. Одно правило — одна находка на строку: повтор на
  * той же строке ничего не добавляет к пониманию.
  */
@@ -186,6 +224,7 @@ export function scanLuaDialect(file: string, text: string): Problem[] {
       if (match[0] === '') pattern.lastIndex += 1;
     }
   }
+  problems.push(...duplicateEventHandlers(file, text, code));
 
   return problems.sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
 }

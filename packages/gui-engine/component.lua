@@ -195,6 +195,34 @@ function component.new(state, data, adapter, definitions)
     return VALUE.copy(result)
   end
 
+  --- Поля создания описания native-узла — ровно те, по которым решается
+  --- пересоздание. Оцениваются отдельно, чтобы приговорить старого ребёнка
+  --- до того, как родитель начнёт создавать новых.
+  local function creation_options(owner, specification, ctx, paths, path)
+    local options = {}
+    for key in pairs(CONSTANTS.CREATION_KEYS) do
+      if specification[key] ~= nil then options[key] = evaluate(specification[key], ctx, paths) end
+    end
+    options.name = options.name or ("shm-gui-" .. owner.id .. "-" .. path)
+    if options.type == "choose-elem-button" then
+      for key in pairs(CONSTANTS.SELECTION_KEYS) do
+        if specification[key] ~= nil then options[key] = evaluate(specification[key], ctx, paths) end
+      end
+    end
+    return options
+  end
+
+  --- Можно ли оставить старого ребёнка под этим ключом: тот же компонент
+  --- с тем же ключом либо native-узел, который не нужно пересоздавать.
+  local function reusable_child(owner, old, specification, ctx, paths, path)
+    if specification.component then
+      local child = old.kind == "component" and state.instances[old.id] or nil
+      return child ~= nil and child.type == specification.component and child.key == specification.key
+    end
+    if old.kind ~= "element" or not adapter.valid(old.element) then return false end
+    return not adapter.recreate(old.options, creation_options(owner, specification, ctx, paths, path))
+  end
+
   reconcile = function(owner, old, specification, host, ctx, paths, path)
     assert(type(specification) == "table", "[gui-engine] view must describe one root node")
     if specification.component then
@@ -233,6 +261,16 @@ function component.new(state, data, adapter, definitions)
     assert(options.tags[CONSTANTS.TAG_NAME] == nil, "[gui-engine] reserved GUI tag")
     options.tags[CONSTANTS.TAG_NAME] = {id = owner.id}
     local mods = evaluate(specification.style_mods or {}, ctx, paths)
+    -- Static properties carry heavy values, a long chooser filter for one:
+    -- they are written at creation and only when their version changes,
+    -- and never take part in the per-pass diff.
+    local static, static_version = nil, nil
+    if specification.static ~= nil then
+      static = evaluate(specification.static, ctx, paths)
+      static_version = evaluate(specification.static_version, ctx, paths)
+      assert(type(static) == "table" and static_version ~= nil,
+        "[gui-engine] static needs a table and a static_version")
+    end
     local reusable = old and adapter.valid(old.element) and not adapter.recreate(old.options, options)
     local node = old or {kind = "element", children = {}, options = {}, style_mods = {}}
     if not reusable then
@@ -249,27 +287,50 @@ function component.new(state, data, adapter, definitions)
       node.element = nil
       error(patch_message, 0)
     end
+    if static and (not reusable or node.static_version ~= static_version) then
+      local static_ok, static_message = pcall(function()
+        -- A plain copy: read-only prop proxies are not handed to the game.
+        local plain = VALUE.copy(static)
+        for key, item in pairs(plain) do node.element[key] = item end
+      end)
+      if not static_ok then
+        adapter.destroy(node.element)
+        node.element = nil
+        error(static_message, 0)
+      end
+      node.static_version = static_version
+    end
     node.options, node.style_mods, node.actions = options, mods, actions
     local previous = {}
     for _, child in ipairs(node.children) do previous[child.key] = child end
-    -- Stale keyed children must be disposed BEFORE new ones are created:
-    -- a renamed key that keeps an explicit element name would collide with
-    -- its not-yet-disposed predecessor.
-    local kept = {}
-    for index, child_specification in ipairs(specification.children or {}) do
-      kept[node_key(child_specification, index)] = true
-    end
-    for key, stale in pairs(previous) do
-      if not kept[key] then
-        dispose_node(stale)
+    -- Every old child that cannot be reused — a key that is gone, another
+    -- component under the same key, a native node that must be recreated —
+    -- is disposed BEFORE the first new child is created. A shifted
+    -- positional key may take the explicit element name of a later sibling
+    -- that is still to be recreated; creating first collides in Factorio
+    -- with "already present in the parent element".
+    local specifications = specification.children or {}
+    local doomed, kept = {}, {}
+    for index, child_specification in ipairs(specifications) do
+      local key = node_key(child_specification, index)
+      assert(not kept[key], "[gui-engine] duplicate child key")
+      kept[key] = true
+      local reused = previous[key]
+      if reused and not reusable_child(owner, reused, child_specification, ctx, paths, path .. "/" .. key) then
+        doomed[#doomed + 1] = reused
         previous[key] = nil
       end
     end
-    local children, elements, keys = {}, {}, {}
-    for index, child_specification in ipairs(specification.children or {}) do
+    for key, stale in pairs(previous) do
+      if not kept[key] then
+        doomed[#doomed + 1] = stale
+        previous[key] = nil
+      end
+    end
+    for _, stale in ipairs(doomed) do dispose_node(stale) end
+    local children, elements = {}, {}
+    for index, child_specification in ipairs(specifications) do
       local key = node_key(child_specification, index)
-      assert(not keys[key], "[gui-engine] duplicate child key")
-      keys[key] = true
       local child = reconcile(owner, previous[key], child_specification, node.element, ctx, paths, path .. "/" .. key)
       child.key = key
       children[#children + 1] = child
@@ -348,21 +409,58 @@ function component.new(state, data, adapter, definitions)
     return true
   end
 
+  --- Сброс root после ошибки отрисовки. Корневой элемент остаётся на месте
+  --- — положение окна и drag-цель не трогаются; всё внутри уходит: экземпляры-
+  --- потомки с их хуками и все нативные дети, включая неучтённые (созданные
+  --- прерванным согласованием или самим модом). Следующий проход строит
+  --- дерево заново; local state root сохраняется.
+  local function reset_root(root)
+    for _, id in ipairs(VALUE.keys(state.instances)) do
+      local instance = state.instances[id]
+      if instance and instance.root == root.id and id ~= root.id then destroy_instance(id) end
+    end
+    local view = root.view
+    if view and view.kind == "element" and adapter.valid(view.element) then
+      -- Backwards: the real API returns a copy, the table-double removes in place.
+      local native = adapter.children(view.element)
+      for index = #native, 1, -1 do adapter.destroy(native[index]) end
+      view.children = {}
+    else
+      dispose_node(view)
+      root.view = nil
+    end
+    root.children = {}
+    root.cache = nil
+  end
+
   function engine:refresh()
     if depth > 0 or refreshing then return end
     refreshing = true
+    local failure
     local ok, message = pcall(function()
       for _ = 1, CONSTANTS.MAX_REFRESH_PASSES do
         local changed = false
         for _, id in ipairs(VALUE.keys(state.roots)) do
           local record = state.instances[id]
-          if record and refresh_instance(record) then changed = true end
+          if record then
+            local passed, result = pcall(refresh_instance, record)
+            if passed then
+              changed = changed or result
+            else
+              -- One broken window must not freeze the others: it is reset
+              -- here, rebuilt by the next pass, and its error still reaches
+              -- the caller after every root had its turn.
+              reset_root(record)
+              failure = failure or result
+            end
+          end
         end
-        if not changed then return end
+        if failure or not changed then return end
       end
       error("[gui-engine] component updates did not converge")
     end)
     refreshing = false
+    if failure then error(failure, 0) end
     if not ok then error(message, 0) end
   end
 

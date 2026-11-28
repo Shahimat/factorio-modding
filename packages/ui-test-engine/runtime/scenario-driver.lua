@@ -17,7 +17,11 @@ local actions = scenario.actions or {{locate_at = 120, click_at = 150, query = s
 script.on_event(defines.events.on_gui_click, function(event)
   local element = event.element
   if element and element.valid then
-    observed[#observed + 1] = {name = element.name, owner = element.get_mod(), tick = event.tick}
+    -- The cursor point lets a scenario check where a popup had to open.
+    observed[#observed + 1] = {
+      name = element.name, owner = element.get_mod(), tick = event.tick,
+      cursor = event.cursor_display_location,
+    }
   end
 end)
 

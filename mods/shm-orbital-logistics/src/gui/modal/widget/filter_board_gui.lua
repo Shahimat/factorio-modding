@@ -1,37 +1,68 @@
 -- Clean item board widget: a dense grid of slots like the hub's request
--- board — an item icon with its minimum in the bottom-left corner. Filled
--- slots go first, then whole empty rows to pick new items from. A left
--- click on a filled slot picks the item up, the next left click puts it on
--- another slot (swap or move to the end), a right click on a filled slot
--- removes it or cancels a pick-up. An item is never added twice. No domain
--- knowledge: every change emits {items = {name = ..., min = ...}}.
+-- board — an item icon with its minimum as a count caption in the corner.
+-- Ten slots per row; a row is added as soon as the last slot of the previous
+-- row is taken, so the last row always keeps a free slot to pick from. No
+-- domain knowledge: the items arrive in props (already in board order),
+-- every change emits {items = ...} and shows once the owner passes them
+-- back; a click on a filled slot emits {pos = ..., cursor = ...} — the
+-- slot and the screen point of the click — for the owner to open the
+-- amount window next to the slot. The live prop (by item name: label,
+-- stored, incoming) fills the slot tooltip, the in-transit count and the
+-- outline of a slot with cargo on its way.
+--
+-- Moving: the left button pressed and held carries the slot to another one
+-- (shared/drag sees the press and the release), a right click on a filled
+-- slot removes it or cancels a drag. An item is never added twice. Slots
+-- raise hover events and carry the owner's tags: the drag singleton
+-- identifies the pressed and the released slot by them.
 --
 -- Engine corners worked around here: a choose-elem-button keeps its picked
 -- value natively, so the pickers are recreated (bump in the name) after a
--- pick; the count field overlays the lower part of its slot through a
--- negative margin, so one click focuses it.
+-- pick; the count caption overlays the lower part of its slot through a
+-- negative margin and ignores interaction, so the click reaches the slot.
 
 local gui = require('gui-engine.init')
 local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
+local board_layout = require('src.gui.modal.shared.board_layout')
+local counts = require('src.gui.modal.shared.counts')
+
+--- Предметы пропса — обычным массивом: props доступны только на чтение.
+local function plain(items)
+  local copy = {}
+  for index, entry in ipairs(items or {}) do
+    copy[index] = { name = entry.name, min = entry.min, pos = entry.pos }
+  end
+  return copy
+end
+
+local function tags_of(props, extra)
+  local tags = { board_slot = true }
+  for key, value in pairs(props.tags or {}) do
+    tags[key] = value
+  end
+  for key, value in pairs(extra) do
+    tags[key] = value
+  end
+  return tags
+end
 
 local FilterBoard = {
   name = 'FilterBoard',
-  state = { items = {}, held = false, bump = 0 },
+  state = { bump = 0 },
   props = {
     name = 'shm_ol_board',
     items = {},
+    live = {},
+    -- The items an empty slot offers and the version of that list.
+    available = {},
+    available_version = 0,
+    tags = {},
     enabled = true,
-    columns = 10,
+    -- Ten slots per row like the hub; a narrower pane gets fewer.
+    columns = board_layout.COLUMNS,
     width = 0,
   },
-  on_create = function(ctx)
-    local copy = {}
-    for _, entry in ipairs(ctx.props.items or {}) do
-      copy[#copy + 1] = { name = entry.name, min = entry.min or 0 }
-    end
-    ctx:set('items', copy)
-  end,
   actions = {
     choose = function(ctx, event)
       local element = event.element
@@ -40,132 +71,112 @@ local FilterBoard = {
       if not name then
         return
       end
-      local items = ctx:get('items')
-      for _, entry in ipairs(items) do
-        -- An item already on the board is not added a second time.
-        if entry.name == name then
-          ctx:set('bump', ctx:get('bump') + 1)
-          return
-        end
-      end
-      items[#items + 1] = { name = name, min = 0 }
-      ctx:set('items', items)
+      -- The pickers are recreated empty after every pick.
       ctx:set('bump', ctx:get('bump') + 1)
-      ctx:emit('changed', { items = items })
-    end,
-    min_changed = function(ctx, event)
-      local element = event.element
-      local row = element and element.tags and element.tags.board_row
-      local items = ctx:get('items')
-      local value = tonumber(element.text)
-      -- A cleared field waits for digits: the stored minimum stays.
-      if row and items[row] and value then
-        items[row].min = math.max(0, math.floor(value))
-        ctx:set('items', items)
-        ctx:emit('changed', { items = items })
+      local added = board_layout.add(plain(ctx.props.items), name, 0, element.tags.board_row)
+      if added then
+        ctx:emit('changed', { items = added })
       end
     end,
     slot = function(ctx, event)
-      local element = event.element
-      local row = element and element.tags and element.tags.board_row
-      local items = ctx:get('items')
-      local held = ctx:get('held')
-      if row == nil then
-        return
-      end
+      local pos = event.element.tags.board_row
       if event.button == defines.mouse_button_type.right then
-        -- Right click: cancel a pick-up, otherwise remove the item.
-        if held then
-          ctx:set('held', false)
-        elseif items[row] then
-          table.remove(items, row)
-          ctx:set('items', items)
-          ctx:emit('changed', { items = items })
+        local removed = board_layout.remove(plain(ctx.props.items), pos)
+        if removed then
+          ctx:emit('changed', { items = removed })
         end
         return
       end
-      if not held then
-        if items[row] then
-          ctx:set('held', row)
-        end
-      elseif row == held then
-        ctx:set('held', false)
-      elseif items[row] then
-        items[held], items[row] = items[row], items[held]
-        ctx:set('items', items)
-        ctx:set('held', false)
-        ctx:emit('changed', { items = items })
-      else
-        items[#items + 1] = table.remove(items, held)
-        ctx:set('items', items)
-        ctx:set('held', false)
-        ctx:emit('changed', { items = items })
-      end
+      -- The click position comes along: the amount window opens next to it.
+      ctx:emit('edit', { pos = pos, cursor = event.cursor_display_location })
     end,
   },
   render = function(ctx)
-    local items = ctx:get('items')
-    local held = ctx:get('held')
+    local items = ctx.props.items or {}
     local bump = ctx:get('bump')
-    local columns = ctx.props.columns
-    -- Whole rows only: the filled slots, then at least one row to pick from.
-    local total = (math.floor(#items / columns) + 1) * columns
+    local columns = ctx.props.columns or board_layout.COLUMNS
+    local positions = board_layout.slots(items, columns)
     local children = {}
-    for row = 1, total do
-      local entry = items[row]
-      local children_of_cell = {}
-      if not entry and not held then
-        children_of_cell[1] = {
-          type = 'choose-elem-button', name = ctx.props.name .. '__slot_' .. row .. '_' .. bump,
+    for pos = 1, positions.rows * columns do
+      local entry = items[positions.placed[pos] or 0]
+      local cell = {}
+      if not entry then
+        cell[1] = {
+          type = 'choose-elem-button', name = ctx.props.name .. '__slot_' .. pos .. '_' .. bump,
           elem_type = 'item',
           enabled = ctx.props.enabled,
-          tags = { board_row = row },
+          raise_hover_events = true,
+          tags = tags_of(ctx.props, { board_row = pos }),
           on_elem_changed = 'choose',
           style = 'slot_button',
           style_mods = { size = layout.SLOT },
+          -- Only items the force can get; the long list is a static
+          -- property, rewritten when its version changes and never diffed.
+          static = { elem_filters = ctx.props.available },
+          static_version = ctx.props.available_version,
         }
       else
-        -- A pick-up turns every slot into a drop target; its own slot is
-        -- toggled and a left click on it puts the item back.
-        children_of_cell[1] = {
-          type = 'sprite-button', name = ctx.props.name .. '__slot_' .. row,
-          sprite = entry and ('item/' .. entry.name) or nil,
-          toggled = entry ~= nil and row == held,
+        local live = (ctx.props.live or {})[entry.name] or {}
+        local incoming = live.incoming or 0
+        cell[1] = {
+          type = 'sprite-button', name = ctx.props.name .. '__slot_' .. pos,
+          sprite = 'item/' .. entry.name,
           enabled = ctx.props.enabled,
-          tooltip = entry and { '', '[item=' .. entry.name .. ']', '\n', { constants.PREFIX .. (held and '.board-drop-tooltip' or '.board-slot-tooltip') } }
-            or { constants.PREFIX .. '.board-drop-tooltip' },
-          tags = { board_row = row },
+          raise_hover_events = true,
+          -- The name goes as plain text after the icon: a rich text link
+          -- alone may show the icon without the name. The game's own item
+          -- tooltip follows these lines through elem_tooltip.
+          tooltip = {
+            '', '[img=item/' .. entry.name .. '] ', live.label or entry.name, '\n',
+            { constants.PREFIX .. '.slot-counts', counts.format(live.stored or 0), counts.format(incoming) }, '\n',
+            { constants.PREFIX .. '.board-slot-tooltip' },
+          },
+          elem_tooltip = { type = 'item', name = entry.name },
+          tags = tags_of(ctx.props, { board_row = pos, board_filled = true, board_item = entry.name }),
           on_click = 'slot',
-          style = 'slot_button',
+          -- A slot with cargo on its way is outlined like an active hub slot.
+          style = incoming > 0 and 'yellow_slot_button' or 'slot_button',
           style_mods = { size = layout.SLOT },
         }
-        -- While an item is held every filled slot is a whole drop target:
-        -- the minimum fields step aside until it is put down.
-        if entry and not held then
-          children_of_cell[2] = {
-            type = 'textfield', name = ctx.props.name .. '__min_' .. row,
-            text = tostring(entry.min or 0),
-            numeric = true, allow_decimal = false, allow_negative = false,
-            enabled = ctx.props.enabled,
-            tooltip = { constants.PREFIX .. '.board-min-tooltip' },
-            tags = { board_row = row },
-            on_text_changed = 'min_changed',
-            style = 'shm_ol_board_count',
+        -- The count caption sits over the lower part of the slot and lets
+        -- the click through to the slot.
+        cell[2] = {
+          type = 'label', name = ctx.props.name .. '__count_' .. pos,
+          caption = counts.format(entry.min),
+          ignored_by_interaction = true,
+          style = 'shm_ol_board_caption',
+          style_mods = {
+            width = layout.SLOT, height = layout.SLOT_COUNT,
+            left_margin = -layout.SLOT, top_margin = layout.SLOT - layout.SLOT_COUNT,
+          },
+        }
+        if incoming > 0 then
+          -- The in-transit count sits in the lower right corner, after the
+          -- minimum caption: the flow cursor is already at the slot's right
+          -- edge, so the label is pulled back by its own width.
+          cell[#cell + 1] = {
+            type = 'label', name = ctx.props.name .. '__transit_' .. pos,
+            caption = counts.format(incoming),
+            ignored_by_interaction = true,
+            style = 'shm_ol_board_transit',
             style_mods = {
-              width = layout.SLOT, height = layout.SLOT_COUNT,
-              left_margin = -layout.SLOT, top_margin = layout.SLOT - layout.SLOT_COUNT,
+              width = layout.SLOT_TRANSIT, height = layout.SLOT_COUNT,
+              left_margin = -layout.SLOT_TRANSIT, top_margin = layout.SLOT - layout.SLOT_COUNT,
             },
           }
         end
       end
-      children[row] = {
-        type = 'flow', name = ctx.props.name .. '__cell_' .. row, direction = 'horizontal',
+      children[pos] = {
+        type = 'flow', name = ctx.props.name .. '__cell_' .. pos, direction = 'horizontal',
         style_mods = { horizontal_spacing = 0 },
-        children = children_of_cell,
+        children = cell,
       }
     end
-    local body = {
+    return {
       type = 'flow', name = ctx.props.name, direction = 'vertical',
+      -- The board flow raises hover over its own area around the grid: a
+      -- cursor coming from outside cancels a stale drag before a slot.
+      raise_hover_events = true,
       style_mods = { vertical_spacing = layout.GAP, width = ctx.props.width },
       children = {
         {
@@ -175,14 +186,6 @@ local FilterBoard = {
         },
       },
     }
-    if held and items[held] then
-      body.children[2] = {
-        type = 'label', name = ctx.props.name .. '__moving',
-        caption = { constants.PREFIX .. '.board-moving', '[item=' .. items[held].name .. ']' },
-        style_mods = { single_line = false, maximal_width = ctx.props.width, font_color = { 1, 0.75, 0.4 } },
-      }
-    end
-    return body
   end,
 }
 

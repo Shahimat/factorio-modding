@@ -17,6 +17,7 @@ function render.valid(element) return element ~= nil and element.valid end
 function render.owner(parent) return parent.player_index end
 function render.visible(element, visible) if render.valid(element) then element.visible = visible end end
 function render.destroy(element) if render.valid(element) then element.destroy() end end
+function render.children(element) return element.children end
 
 function render.create(parent, options)
   local parameters = {}

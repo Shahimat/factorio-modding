@@ -40,5 +40,6 @@ tasks:
     - 'ingame-cli-compat: восстановить запуск FactorioTest 3.1 через ingame-test с совместимым CLI → chore → блокеров нет; наблюдение: repo-toolchain/ingame_test_stand'
     - 'toolchain: проверить и довести link-local, FMTK и параметризацию проверок → chore → блокеров цели нет'
   medium: []
-  low: []
+  low:
+    - 'check-lua-syntax: добавить в check-lua проверку синтаксиса Lua (luac -p по файлам мода и библиотек), чтобы ошибка вроде зарезервированного слова ловилась до запуска игры — 2026-11-25 поле `until` в engine.lua прошло check-lua и уронило загрузку мода в нативном прогоне → chore → блокеров нет'
 depends_on: []

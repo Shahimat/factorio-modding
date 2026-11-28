@@ -7,13 +7,31 @@ local gui_engine = require('gui-engine.init')
 local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
 local Modal = require('src.gui.modal.modal_gui')
+local Amount = require('src.gui.modal.feat.amount_gui')
+local Group = require('src.gui.modal.feat.group_gui')
+local apply = require('src.gui.modal.shared.apply')
+local items_available = require('prototypes.items_available')
 
 local engine_api = {}
 
 local engine -- the live gui-engine instance, set in new/attach
 local shifts = {} -- player index -> window location before the hub-open shift
+local popups = {} -- player index -> { kind, key } of the open popup window
+local pending = {} -- player index -> { location, deadline } while a popup is being placed
 
 local SHIFT_WIDTH = 560
+-- The position of a popup frame is re-asserted for this many ticks: the
+-- game gives a fresh frame its own place at the end of the tick of creation
+-- and overwrites a location written in that tick (engine-ui-simulations).
+local POPUP_TICKS = 6
+
+local function amount_key(player_index)
+  return 'shm_ol_amount_' .. player_index
+end
+
+local function group_key(player_index)
+  return 'shm_ol_group_' .. player_index
+end
 
 --- Registered by control.lua: the per-tick model snapshots (model.lua)
 --- and the model table itself (model.lua registers engine_api.model).
@@ -123,7 +141,136 @@ function engine_api.toggle_modal(player)
   if engine_api.model then
     engine_api.model.refresh_force(player.force.name)
   end
-  engine:toggle_window(engine_api.window_args(player))
+  if engine:window_open(engine_api.window_args(player).key) then
+    -- Окно количества живёт поверх модалки и уходит вместе с ней.
+    engine_api.close_amount(player.index)
+    engine:close_window(engine_api.window_args(player).key)
+    return
+  end
+  engine:open_window(engine_api.window_args(player))
+end
+
+--- Место всплывающего окна: под точкой клика (по центру по горизонтали),
+--- снизу не влезает — над ней; без точки — внизу по центру модалки. Окно
+--- всегда остаётся в пределах модалки.
+local function popup_location(player, width, height, anchor)
+  local modal = engine:window_element(constants.ROOT_KEY .. player.index)
+  local left, top, right, bottom = 0, 0, 0, 0
+  if modal and modal.valid and modal.location then
+    left, top = modal.location.x, modal.location.y
+    right = left + (modal.style.minimal_width or width)
+    bottom = top + (modal.style.minimal_height or height)
+  end
+  local x, y
+  if anchor then
+    x = anchor.x - math.floor(width / 2)
+    y = anchor.y + math.floor(layout.SLOT / 2) + layout.GAP
+    if y + height > bottom then
+      y = anchor.y - math.floor(layout.SLOT / 2) - layout.GAP - height
+    end
+  else
+    x = left + math.floor((right - left - width) / 2)
+    y = bottom - height - layout.CARD_PADDING
+  end
+  return {
+    x = math.max(left, math.min(x, right - width)),
+    y = math.max(top, math.min(y, bottom - height)),
+  }
+end
+
+--- Открыть всплывающее окно игрока поверх модалки: новый корень на каждый
+--- вызов, одно окно на игрока. Положение считается заранее и ставится со
+--- следующего тика — место только что созданного кадра игра назначает сама
+--- в конце тика создания (факт движка — engine-ui-simulations).
+local function open_popup(player, kind, name, key, props, size)
+  engine_api.close_amount(player.index)
+  local location = popup_location(player, size[1], size[2], props.anchor)
+  local ok, err = pcall(engine.open_window, engine, { host = player.gui.screen, name = name, key = key, props = props })
+  popups[player.index] = { kind = kind, key = key }
+  pending[player.index] = { location = location, deadline = game.tick + POPUP_TICKS }
+  if not ok then
+    error(err, 0)
+  end
+end
+
+--- Окно количества поверх модалки — рядом со щёлкнутым слотом доски.
+function engine_api.open_amount(player, props)
+  open_popup(player, 'amount', Amount.name, amount_key(player.index), props, { layout.AMOUNT_WIDTH, layout.AMOUNT_HEIGHT })
+end
+
+--- Окно «Изменить логистическую группу» — рядом с карандашом группы.
+function engine_api.open_group(player, props)
+  open_popup(player, 'group', Group.name, group_key(player.index), props, { layout.GROUP_WIDTH, layout.GROUP_HEIGHT })
+  apply.focus(player.index, 'shm_ol_group_name')
+end
+
+--- Закрыть всплывающее окно игрока.
+function engine_api.close_amount(player_index)
+  popups[player_index] = nil
+  pending[player_index] = nil
+  if not engine then
+    return
+  end
+  for _, key in ipairs({ amount_key(player_index), group_key(player_index) }) do
+    local id = engine:find_window(key)
+    if id then
+      engine:destroy(id)
+    end
+  end
+end
+
+--- Отложенное положение всплывающего окна — со следующего тика после
+--- открытия и ещё несколько тиков подряд.
+function engine_api.place_popups()
+  for player_index, request in pairs(pending) do
+    local frame = engine and engine:window_element(popups[player_index] and popups[player_index].key or '') or nil
+    if frame and frame.valid then
+      local location = frame.location
+      if not location or location.x ~= request.location.x or location.y ~= request.location.y then
+        frame.location = request.location
+      end
+    end
+    if game.tick > request.deadline then
+      pending[player_index] = nil
+    end
+  end
+end
+
+--- Enter при открытом окне количества — то же, что его галочка: значение
+--- поля применяется, окно закрывается. false — окно не открыто.
+function engine_api.confirm_amount(player_index)
+  local popup = popups[player_index]
+  if not (popup and popup.kind == 'amount' and engine) then
+    return false
+  end
+  local id = engine:find_window(popup.key)
+  if not id then
+    return false
+  end
+  local context = engine:context(id)
+  apply.board_min(context.props.player, context.props.platform, context.props.filter, context.props.block, context.props.pos, context:get('value'))
+  engine_api.close_amount(player_index)
+  return true
+end
+
+--- Крючки всплывающих окон для shared/apply: mount получает игрока по
+--- индексу, popup_element — открытое окно игрока.
+apply.mount_amount = function(player_index, props)
+  local player = game.get_player(player_index)
+  if player then
+    engine_api.open_amount(player, props)
+  end
+end
+apply.mount_group = function(player_index, props)
+  local player = game.get_player(player_index)
+  if player then
+    engine_api.open_group(player, props)
+  end
+end
+apply.unmount_amount = engine_api.close_amount
+apply.popup_element = function(player_index)
+  local popup = popups[player_index]
+  return popup and engine and engine:window_element(popup.key) or nil
 end
 
 --- Сузить модалку под открытое окно хаба и выставить левее.
@@ -188,11 +335,14 @@ function engine_api.on_configuration_changed()
   storage.model = storage.model or { forces = {} }
   engine = nil
   engine_api.new(storage.gui_engine, storage.model)
+  items_available.invalidate()
 end
 
 --- Секундный проход движка: ремонт внешне повреждённых деревьев и пр.
---- Гейт по game.tick — как в model.on_tick.
+--- Гейт по game.tick — как в model.on_tick. Положение всплывающих окон
+--- ставится каждый тик: у него нет гейта.
 function engine_api.on_tick()
+  engine_api.place_popups()
   if game.tick % 60 ~= 0 then
     return
   end
@@ -210,6 +360,7 @@ function engine_api.on_sim_tick()
     return
   end
   model.on_tick()
+  engine_api.place_popups()
   if engine then
     engine:refresh()
   end

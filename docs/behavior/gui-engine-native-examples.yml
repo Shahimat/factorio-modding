@@ -35,21 +35,25 @@ scenarios:
   - given: внешне уничтоженная native-кнопка закрытого root
     when: выполняются refresh и open
     then: скрытый root не восстанавливает кнопку, открытие восстанавливает её на прежнем месте без замены родителя, соседа и local state
+  - given: два root; render примера падает по флагу, второй root не менялся
+    when: ошибка доставлена через обычный dispatch, затем флаг снят
+    then: >-
+      вызывающий получает исходную ошибку; GUI второго root действителен;
+      после снятия флага пример виден со своим прежним корневым элементом,
+      дети построены заново и настоящий клик по кнопке счётчика работает
 check: npm run test:gui:e2e
 verified: true
-verified_at: 2026-11-19
+verified_at: 2026-11-24
 verified_note: >-
-  Factorio 2.1.24 Linux x64, GUI scale 1, концептуальные describe:
-  .work/ui-test-engine/run-4YICWt/report.json — отдельная baseline-спека
-  с двумя assertions и 9/9 основных тестов PASS, включая новый describe
-  "Storage subscription": store:set через действие компонента обновляет
-  подписанный caption C2 без refresh, несвязанный C3 не рендерится и
-  сохраняет GUI index; реальные native input/events, кеш, hooks, readonly,
-  создание/обновление виджетов и восстановление дерева.
-  .work/ui-test-engine/run-ecGc9I/report.json — disabled button: 8/9 PASS,
-  Counter click timeout, красный 0 на after PNG и ожидаемый код 1.
-  Полные положительные before/after и crops, отрицательный after просмотрены.
-  Примеры находятся только в shm-gui-engine-examples/components (fixtures/),
-  packages/gui-engine/examples отсутствует.
-  Suite без terminal capture даёт быстрый error spec-driver, а не зависание.
-  Save/load и late join этим набором не покрыты.
+  Factorio 2.1.25 Linux x64, GUI scale 1, концептуальные describe:
+  .work/ui-test-engine/run-Y16xkz/report.json — отдельная baseline-спека
+  с двумя assertions и 10/10 основных тестов PASS, включая новый describe
+  "Broken render": упавший root сохраняет корневой элемент, строится заново
+  следующим проходом и принимает native-клик, другой root остаётся
+  действительным; прежние проверки storage, native input/events, кеша, hooks,
+  readonly, создания виджетов и восстановления дерева на месте.
+  .work/ui-test-engine/run-hot3fk/report.json — disabled button: ожидаемый
+  FAIL и код 1. Примеры находятся только в
+  shm-gui-engine-examples/components (fixtures/), packages/gui-engine/examples
+  отсутствует. Suite без terminal capture даёт быстрый error spec-driver, а не
+  зависание. Save/load и late join этим набором не покрыты.

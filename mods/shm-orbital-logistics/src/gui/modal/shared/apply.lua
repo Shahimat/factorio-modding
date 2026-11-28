@@ -6,11 +6,19 @@
 -- to the registry (the source of truth) and the gui model is rebuilt right
 -- away, through the hook the model module installs at load. require inside
 -- an event handler is forbidden in simulations, hence the hooks.
+--
+-- Items live in blocks of a filter: an inline list or a link to a vanilla
+-- logistic group of the force (prototypes/vanilla_groups). A board edit of
+-- a linked block writes the group itself, through a temporary member
+-- section on the hub.
 
 local controller = require('prototypes.controller')
 local filters = require('prototypes.filters')
+local vanilla_groups = require('prototypes.vanilla_groups')
+local board_layout = require('src.gui.modal.shared.board_layout')
 
 local FOCUS_TTL = 10
+local SERVICE_MARK = '⚙ Orbital Logistics'
 
 local apply = {}
 
@@ -20,6 +28,14 @@ apply.refresh_force = nil
 --- Проводится модулем движка при загрузке: элемент по имени в окне игрока —
 --- чтобы поставить фокус в поле, появившееся после клика.
 apply.find_element = nil
+
+--- Проводятся модулем движка при загрузке: всплывающие окна игрока — окно
+--- количества (feat/amount_gui) и окно «Изменить логистическую группу»
+--- (feat/group_gui) — открыть с пропсами, закрыть оба, найти открытое.
+apply.mount_amount = nil
+apply.mount_group = nil
+apply.unmount_amount = nil
+apply.popup_element = nil
 
 -- Очередь фокуса: player index -> { { name = ..., tick = ... } }. Поле имени
 -- появляется только после клика по карандашу, поэтому фокус ставится на
@@ -48,9 +64,33 @@ local function write_filter(platform, filter)
   controller.take_over(platform)
 end
 
+local function registry_filter(platform_index, id)
+  local entry = storage.v2 and storage.v2[platform_index]
+  return entry and entry.filters[id] or nil
+end
+
+--- Запись блока фильтра по индексу.
+local function block_of(platform_index, id, index)
+  local filter = registry_filter(platform_index, id)
+  if not filter or type(index) ~= 'number' then
+    return nil, nil
+  end
+  return filter, filters.blocks_of(filter)[index]
+end
+
+--- Предметы блока сейчас: встроенный блок хранит их сам, блок с ванильной
+--- группой читает её фильтры (группы нет — пусто).
+function apply.block_items(platform, block)
+  if block.group then
+    return vanilla_groups.read(platform.hub.force, block.group) or {}
+  end
+  return block.items or {}
+end
+
 --- Создаёт пустой фильтр v2 с именем по умолчанию: данные карты, поэтому имя
---- нейтральное английское, как у служебной группы мода. Первый фильтр
---- передаёт хаб схеме v2 — перехват снимает легаси-состояние платформы.
+--- нейтральное английское, как у служебной группы мода. Один встроенный
+--- блок без предметов. Первый фильтр передаёт хаб схеме v2 — перехват
+--- снимает легаси-состояние платформы.
 function apply.filter_add(player, platform_index)
   local platform = platform_of(player, platform_index)
   if not platform then
@@ -58,7 +98,10 @@ function apply.filter_add(player, platform_index)
   end
   local entry = storage.v2 and storage.v2[platform.index]
   local n = entry and entry.next_id or 1
-  write_filter(platform, { name = 'Filter ' .. n, kind = 'reserve', source = 'planet', items = {} })
+  write_filter(platform, {
+    name = 'Assignment ' .. n, kind = 'reserve', source = 'planet',
+    blocks = { { group = nil, active = true, items = {} } },
+  })
   refresh_model(player)
 end
 
@@ -67,8 +110,7 @@ end
 --- требуют явной проверки на nil.
 function apply.filter_patch(player, platform_index, id, patch)
   local platform = platform_of(player, platform_index)
-  local entry = platform and storage.v2 and storage.v2[platform.index]
-  local filter = entry and entry.filters[id]
+  local filter = platform and registry_filter(platform.index, id)
   if not filter then
     return
   end
@@ -82,11 +124,13 @@ function apply.filter_patch(player, platform_index, id, patch)
     proxy = patch.proxy ~= nil and patch.proxy or filter.proxy,
     supply = patch.supply ~= nil and patch.supply or filter.supply,
     items = patch.items ~= nil and patch.items or filter.items,
+    blocks = patch.blocks ~= nil and patch.blocks or filters.copy_blocks(filter),
   })
   refresh_model(player)
 end
 
---- Удаляет фильтр: секции, пустые группы и запись реестра.
+--- Удаляет фильтр: секции, пустые группы и запись реестра. Ванильные
+--- группы, на которые ссылались его блоки, остаются в силе.
 function apply.filter_remove(player, platform_index, id)
   local platform = platform_of(player, platform_index)
   if not platform then
@@ -137,10 +181,283 @@ function apply.board_items(event)
   local items = {}
   for _, entry in ipairs(event.payload.items) do
     if entry.name then
-      items[#items + 1] = { name = entry.name, min = entry.min }
+      items[#items + 1] = { name = entry.name, min = entry.min, pos = entry.pos }
     end
   end
   return items
+end
+
+--- Новые предметы блока: встроенный блок хранит их в реестре, блок с
+--- ванильной группой пишет их в группу через временного участника на хабе.
+function apply.board_set(player, platform_index, id, index, items)
+  local platform = platform_of(player, platform_index)
+  local _, block = block_of(platform_index, id, index)
+  if not (platform and block) then
+    return
+  end
+  if block.group then
+    if not vanilla_groups.write(platform.hub, block.group, items) then
+      return
+    end
+  else
+    block.items = items
+  end
+  apply.filter_patch(player, platform_index, id, {})
+end
+
+--- Перенос предмета на доске блока с позиции `from` на `to` (перетаскивание
+--- с зажатой кнопкой): раскладка читается из блока, а не из снимка панели.
+function apply.board_move(player, platform_index, id, index, from, to)
+  local platform = platform_of(player, platform_index)
+  local _, block = block_of(platform_index, id, index)
+  local moved = platform and block and board_layout.move(apply.block_items(platform, block), from, to) or nil
+  if moved then
+    apply.board_set(player, platform_index, id, index, moved)
+  end
+end
+
+--- Новый минимум предмета на позиции слота — окно количества.
+function apply.board_min(player_index, platform_index, id, index, pos, value)
+  local player = game.get_player(player_index)
+  local platform = player and platform_of(player, platform_index) or nil
+  local _, block = block_of(platform_index, id, index)
+  local updated = platform and block and board_layout.set_min(apply.block_items(platform, block), pos, value) or nil
+  if updated then
+    apply.board_set(player, platform_index, id, index, updated)
+  end
+end
+
+--- Окно количества предмета на слоте: предмет, текущий минимум, размер
+--- стака (ползунок идёт стопками) и экранная точка клика — окно встаёт
+--- рядом со слотом.
+function apply.open_amount(player, platform_index, id, index, pos, cursor)
+  local platform = platform_of(player, platform_index)
+  local _, block = block_of(platform_index, id, index)
+  if not (platform and block and apply.mount_amount) then
+    return
+  end
+  local items = apply.block_items(platform, block)
+  local entry = items[board_layout.slots(items).placed[pos] or 0]
+  if not entry then
+    return
+  end
+  local prototype = prototypes.item[entry.name]
+  apply.mount_amount(player.index, {
+    player = player.index, platform = platform_index, filter = id, block = index, pos = pos,
+    item = entry.name, value = entry.min or 0, stack = prototype and prototype.stack_size or 100,
+    anchor = cursor and { x = cursor.x, y = cursor.y } or nil,
+  })
+end
+
+--- Закрыть всплывающее окно игрока (количество или группа).
+function apply.close_amount(player_index)
+  if apply.unmount_amount then
+    apply.unmount_amount(player_index)
+  end
+end
+
+--- Клик вне всплывающего окна закрывает его; клик внутри — действие окна.
+function apply.click_outside_popup(player_index, element)
+  if not apply.popup_element then
+    return
+  end
+  local frame = apply.popup_element(player_index)
+  if not frame then
+    return
+  end
+  local node = element
+  while node and node.valid do
+    if node == frame then
+      return
+    end
+    node = node.parent
+  end
+  apply.close_amount(player_index)
+end
+
+--- Ещё одна группа в назначении: безымянная, пустая, включённая. Групп может
+--- быть сколько угодно; пустые остаются, пока их не снимут урной.
+function apply.block_add(player, platform_index, id)
+  local filter = registry_filter(platform_index, id)
+  if not filter then
+    return
+  end
+  local blocks = filters.copy_blocks(filter)
+  blocks[#blocks + 1] = { group = nil, active = true, items = {} }
+  apply.filter_patch(player, platform_index, id, { blocks = blocks })
+end
+
+--- Убрать группу из назначения урной — любую, включая последнюю и пустую:
+--- назначение остаётся без групп, кнопка «Добавить группу» — на месте.
+--- Ванильная группа, на которую ссылался блок, остаётся в силе.
+function apply.block_remove(player, platform_index, id, index)
+  local filter = registry_filter(platform_index, id)
+  if not filter or type(index) ~= 'number' then
+    return
+  end
+  local blocks = filters.copy_blocks(filter)
+  table.remove(blocks, index)
+  apply.filter_patch(player, platform_index, id, { blocks = blocks })
+end
+
+--- Включение блока.
+function apply.block_active(player, platform_index, id, index, active)
+  local filter = registry_filter(platform_index, id)
+  local blocks = filter and filters.copy_blocks(filter) or nil
+  local block = blocks and blocks[index or 0] or nil
+  if not block then
+    return
+  end
+  block.active = active == true
+  apply.filter_patch(player, platform_index, id, { blocks = blocks })
+end
+
+--- Блоки всех назначений силы со ссылкой на группу `name`.
+local function each_linked_block(force, name, visit)
+  for _, other in pairs(force.platforms) do
+    local entry = other.valid and other.hub and other.hub.valid and storage.v2 and storage.v2[other.index] or nil
+    if entry then
+      for _, filter in pairs(entry.filters) do
+        for _, candidate in ipairs(filters.blocks_of(filter)) do
+          if candidate.group == name then
+            visit(other, filter, candidate)
+          end
+        end
+      end
+    end
+  end
+end
+
+--- Переписать блок с группой: ссылка и предметы — в записи реестра.
+local function link_block(player, platform_index, id, index, name, items)
+  local filter = registry_filter(platform_index, id)
+  local blocks = filter and filters.copy_blocks(filter) or nil
+  if not (blocks and blocks[index or 0]) then
+    return false
+  end
+  blocks[index].group = name
+  blocks[index].items = items
+  apply.filter_patch(player, platform_index, id, { blocks = blocks })
+  return true
+end
+
+--- Предметы блока сейчас — отдельной копией (записи реестра и фильтры
+--- ванильной группы не мутируются).
+local function copy_items(items)
+  local copy = {}
+  for position, entry in ipairs(items or {}) do
+    copy[position] = { name = entry.name, min = entry.min, pos = entry.pos }
+  end
+  return copy
+end
+
+--- Имя группы блока из окна «Изменить логистическую группу» — как у секции
+--- хаба. Пустое имя: группа блока отпускается, её предметы остаются в
+--- блоке. Имя существующей группы: блок подключается к ней и берёт её
+--- фильтры. Незнакомое имя: новая группа с предметами блока; с `whole`
+--- (Ctrl при подтверждении) группа блока переименовывается целиком — у
+--- всех участников силы. false — на хабе не хватило секций.
+function apply.group_set(player, platform_index, id, index, text, whole)
+  local platform = platform_of(player, platform_index)
+  local filter, block = block_of(platform_index, id, index)
+  if not (platform and filter and block) then
+    return false
+  end
+  local name = type(text) == 'string' and string.gsub(text, '^%s*(.-)%s*$', '%1') or ''
+  if name == (block.group or '') then
+    return true
+  end
+  local items = apply.block_items(platform, block)
+  if name == '' then
+    return link_block(player, platform_index, id, index, nil, copy_items(items))
+  end
+  if platform.hub.force.get_logistic_group(name) then
+    return link_block(player, platform_index, id, index, name, nil)
+  end
+  if block.group and whole then
+    return apply.block_rename(player, platform_index, id, index, name)
+  end
+  if not vanilla_groups.write(platform.hub, name, items) then
+    return false
+  end
+  return link_block(player, platform_index, id, index, name, nil)
+end
+
+--- «Удалить логистическую группу» из окна: группа уходит у всей силы, а
+--- блоки всех назначений, ссылавшиеся на неё, остаются с её предметами как
+--- безымянные — как осиротевшие секции хаба. false — группы нет.
+function apply.group_delete(player, name)
+  local force = player.force
+  local group = type(name) == 'string' and force.get_logistic_group(name) or nil
+  if not group then
+    return false
+  end
+  local items = vanilla_groups.items(group.filters)
+  vanilla_groups.busy = true
+  force.delete_logistic_group(name)
+  vanilla_groups.busy = false
+  each_linked_block(force, name, function(other, filter, candidate)
+    candidate.group = nil
+    candidate.items = copy_items(items)
+    filter.items = filters.resolve(other, filter)
+    filters.write(other, filter, nil)
+  end)
+  refresh_model(player)
+  return true
+end
+
+--- Группы силы, которые предлагает окно «Изменить логистическую группу»:
+--- всё, кроме служебных групп самого мода (v2 и легаси).
+function apply.player_groups(platform)
+  local groups = {}
+  for _, name in ipairs(vanilla_groups.names(platform.hub.force)) do
+    if string.sub(name, 1, #SERVICE_MARK) ~= SERVICE_MARK then
+      groups[#groups + 1] = name
+    end
+  end
+  return groups
+end
+
+--- Окно «Изменить логистическую группу» блока: текущее имя, группы силы и
+--- точка клика по карандашу — окно встаёт рядом с ней.
+function apply.open_group(player, platform_index, id, index, cursor)
+  local platform = platform_of(player, platform_index)
+  local _, block = block_of(platform_index, id, index)
+  if not (platform and block and apply.mount_group) then
+    return
+  end
+  apply.mount_group(player.index, {
+    player = player.index, platform = platform_index, filter = id, block = index,
+    name = block.group or '',
+    groups = apply.player_groups(platform),
+    anchor = cursor and { x = cursor.x, y = cursor.y } or nil,
+  })
+end
+
+--- Переименовать ванильную группу блока: участники силы переходят на новое
+--- имя, ссылки реестра — тоже. false — имя занято, пусто или прежнее.
+function apply.block_rename(player, platform_index, id, index, text)
+  local platform = platform_of(player, platform_index)
+  local _, block = block_of(platform_index, id, index)
+  local name = type(text) == 'string' and string.gsub(text, '^%s*(.-)%s*$', '%1') or ''
+  if not (platform and block and block.group) or name == '' or name == block.group then
+    return false
+  end
+  local old = block.group
+  if not vanilla_groups.rename(platform, old, name) then
+    return false
+  end
+  local renamed = {}
+  each_linked_block(platform.force, old, function(other, filter, candidate)
+    candidate.group = name
+    if not renamed[filter] then
+      renamed[filter] = true
+      filter.items = filters.resolve(other, filter)
+      filters.write(other, filter, nil)
+    end
+  end)
+  refresh_model(player)
+  return true
 end
 
 --- Поставить фокус в элемент, который появится после этого клика.

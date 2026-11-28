@@ -51,6 +51,7 @@ function fake.new(player_index)
     adapter.writes = adapter.writes + 1
   end
   function adapter.reorder(host, children) host.children = children end
+  function adapter.children(element) return element.children end
   adapter.recreate = RENDER.recreate
   return adapter, parent
 end

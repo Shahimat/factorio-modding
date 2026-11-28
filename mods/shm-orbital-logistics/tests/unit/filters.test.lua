@@ -135,4 +135,65 @@ describe('the v2 filter entity', function()
     assert_true(filters.phase(filter, 'lock', 'nauvis'))
     assert_true(filters.phase(filter, 'lock', nil))
   end)
+
+  it('board positions travel with the items and never reach the sections', function()
+    local plan = filters.compile({
+      id = 5, kind = 'reserve', source = 'planet', name = '', from = {},
+      items = { { name = 'iron-plate', min = 10, pos = 4 }, { name = 'copper-plate', min = 20, pos = 2 } },
+    })
+    -- The array is the board order: the sections list the items as given.
+    assert_eq({ plan[1].slots[1].name, plan[1].slots[2].name }, { 'iron-plate', 'copper-plate' })
+    assert_nil(plan[1].slots[1].pos)
+    assert_nil(plan[2].slots[2].pos)
+  end)
+
+  it('a record without blocks is one inline block with its items', function()
+    local legacy = { items = { { name = 'coal', min = 5 } } }
+    local blocks = filters.blocks_of(legacy)
+    assert_eq(#blocks, 1)
+    assert_nil(blocks[1].group)
+    assert_true(blocks[1].active)
+    assert_eq({ blocks[1].items[1].name, blocks[1].items[1].min }, { 'coal', 5 })
+    local own = { blocks = { { group = 'Base' } } }
+    assert_eq(filters.blocks_of(own), own.blocks)
+  end)
+
+  it('copy_blocks owns its tables and keeps items only of an inline block', function()
+    local copy = filters.copy_blocks({
+      items = {},
+      blocks = {
+        { group = 'Base', active = false },
+        { items = { { name = 'coal', min = 5, pos = 3 } } },
+      },
+    })
+    assert_eq({ copy[1].group, copy[1].active, copy[1].items }, { 'Base', false, nil })
+    assert_eq({ copy[2].group, copy[2].active }, { nil, true })
+    assert_eq({ copy[2].items[1].name, copy[2].items[1].min, copy[2].items[1].pos }, { 'coal', 5, 3 })
+  end)
+
+  it('resolve merges the active inline blocks and keeps the larger minimum of a shared item', function()
+    local platform = { hub = nil }
+    local filter = { blocks = {
+      { items = { { name = 'coal', min = 5 }, { name = 'iron-ore', min = 10 } } },
+      { active = false, items = { { name = 'copper-ore', min = 50 } } },
+      { items = { { name = 'coal', min = 8, pos = 1 }, { name = 'stone', min = 1.9 } } },
+    } }
+    local items = filters.resolve(platform, filter)
+    assert_eq(#items, 3)
+    assert_eq({ items[1].name, items[1].min }, { 'coal', 8 })
+    assert_eq({ items[2].name, items[2].min }, { 'iron-ore', 10 })
+    assert_eq({ items[3].name, items[3].min }, { 'stone', 1 })
+    -- A linked block needs a force to read the group; without a hub it is empty.
+    local linked = { blocks = { { group = 'Base' }, { items = { { name = 'coal', min = 2 } } } } }
+    assert_eq(#filters.resolve(platform, linked), 1)
+  end)
+
+  it('an assignment may have no groups at all', function()
+    local filter = { blocks = {} }
+    assert_eq(#filters.blocks_of(filter), 0)
+    assert_eq(#filters.copy_blocks(filter), 0)
+    assert_eq(#filters.resolve({ hub = nil }, filter), 0)
+    local plan = filters.compile({ id = 1, kind = 'reserve', source = 'planet', name = '', from = {}, items = {} })
+    assert_nil(next(filters.written_roles(plan)))
+  end)
 end)

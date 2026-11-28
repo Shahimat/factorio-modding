@@ -1,18 +1,27 @@
 -- Сущность «фильтр v2» — крупный блок. Логический фильтр платформы
 -- (имя, тип, места, источник, предметы с минимумами) компилируется в секции
 -- шаблона: планетный запрос (req), платформенный запрос (pull) и замок
--- (lock); роли секций и их фильтры — по specs/orbital-toggle-design.md.
+-- (lock); роли секций и их фильтры — прежняя тумблерная схема, которая
+-- уходит при переносе на правила specs/orbital-assignment-logic.md
+-- (обмен между платформами капсулами мода, с планетой — штатной логистикой).
 -- Имя и тип фильтра живут в имени группы с зарезервированным префиксом —
 -- это данные карты, они переживают чертёж; реестр написанного — в storage
 -- с ре-дискавери по префиксу. Смена имени или типа переводит секции ролей
 -- на новые имена групп на месте — сирот с прежними именами не остаётся.
+-- Предметы фильтра набираются блоками (решение владельца 2026-11-24): блок —
+-- либо встроенный список предметов, либо ссылка на ванильную
+-- logistic-группу силы, которая не обязана быть подключена к хабу; у блока
+-- есть включение. Предметы фильтра — объединение активных блоков.
 -- Инициализация ничего не удаляет: группы без
 -- префикса — кастом игрока, они не читаются и не пишутся.
 -- Совместимость с легаси: платформы под реестром v2 пропускаются legacy-
 -- контроллером и legacy-складами (решение по умолчанию, unresolved до
 -- игрового прогона раунда v2).
--- Чистая часть (compile, phase) покрыта юнит-тестами; игровая часть
--- принимает решения чистых функций и пишет секции ванильными средствами.
+-- Чистая часть (compile, phase, blocks_of, resolve) покрыта юнит-тестами;
+-- игровая часть принимает решения чистых функций и пишет секции ванильными
+-- средствами.
+
+local vanilla_groups = require('prototypes.vanilla_groups')
 
 local filters = {}
 
@@ -78,12 +87,69 @@ function filters.managed(platform)
   return entry ~= nil and next(entry.filters) ~= nil
 end
 
---- Реестру принадлежат свои таблицы: вход (например, замороженные props
---- gui-панели) копируется, normalize не мутирует чужое.
+--- Блоки предметов фильтра: ванильные группы фильтров со включением.
+--- Запись без блоков (старые сохранения, ре-дискавери) — один встроенный
+--- блок с её предметами.
+function filters.blocks_of(filter)
+  if filter.blocks then
+    return filter.blocks
+  end
+  return { { group = nil, active = true, items = filter.items or {} } }
+end
+
+--- Копия блоков: реестру принадлежат свои таблицы, вход (например,
+--- замороженные props gui-панели) копируется, normalize не мутирует чужое.
+--- У блока без группы копируются и предметы.
+function filters.copy_blocks(filter)
+  local blocks = {}
+  for index, block in ipairs(filters.blocks_of(filter)) do
+    local copy = { group = block.group, active = block.active ~= false }
+    if not block.group then
+      local items = {}
+      for position, entry in ipairs(block.items or {}) do
+        items[position] = { name = entry.name, min = entry.min, pos = entry.pos }
+      end
+      copy.items = items
+    end
+    blocks[index] = copy
+  end
+  return blocks
+end
+
+--- Предметы фильтра — объединение активных блоков: встроенные предметы и
+--- фильтры ванильных групп силы. Предмет в двух группах даёт больший
+--- минимум — сеть удовлетворяет большему запросу. Группы нет — блок пуст.
+function filters.resolve(platform, filter)
+  local merged, by_name = {}, {}
+  for _, block in ipairs(filters.blocks_of(filter)) do
+    local items = {}
+    if block.active ~= false then
+      if block.group then
+        local hub = platform.hub
+        items = hub and hub.valid and vanilla_groups.read(hub.force, block.group) or {}
+      else
+        items = block.items or {}
+      end
+    end
+    for _, entry in ipairs(items) do
+      local min = math.max(0, math.floor(entry.min or 0))
+      local existing = by_name[entry.name]
+      if existing then
+        existing.min = math.max(existing.min, min)
+      else
+        local copy = { name = entry.name, min = min }
+        by_name[entry.name] = copy
+        merged[#merged + 1] = copy
+      end
+    end
+  end
+  return merged
+end
+
 local function copy_input(filter)
   local items = {}
   for _, entry in ipairs(filter.items or {}) do
-    items[#items + 1] = { name = entry.name, min = entry.min }
+    items[#items + 1] = { name = entry.name, min = entry.min, pos = entry.pos }
   end
   local from, to = {}, {}
   for name in pairs(filter.from or {}) do
@@ -95,7 +161,7 @@ local function copy_input(filter)
   return {
     id = filter.id, name = filter.name, kind = filter.kind,
     from = from, to = to, source = filter.source, proxy = filter.proxy,
-    supply = filter.supply, items = items,
+    supply = filter.supply, items = items, blocks = filters.copy_blocks(filter),
   }
 end
 
@@ -247,6 +313,23 @@ local function normalize(filter)
   filter.items = filter.items or {}
   filter.proxy = filter.proxy == true
   filter.supply = filter.supply == 'planet' and 'planet' or 'platform'
+  local blocks = {}
+  for index, block in ipairs(filters.blocks_of(filter)) do
+    local copy = { group = type(block.group) == 'string' and block.group ~= '' and block.group or nil, active = block.active ~= false }
+    if not copy.group then
+      copy.items = {}
+      for _, entry in ipairs(block.items or {}) do
+        copy.items[#copy.items + 1] = { name = entry.name, min = math.max(0, math.floor(entry.min or 0)), pos = math.floor(entry.pos or 0) }
+        if copy.items[#copy.items].pos < 1 then
+          copy.items[#copy.items].pos = nil
+        end
+      end
+    end
+    blocks[index] = copy
+  end
+  filter.blocks = blocks
+  -- `items` — снимок активных блоков для компиляции, доски и статуса;
+  -- восстанавливается resolve при каждой записи фильтра.
   for _, entry in ipairs(filter.items) do
     entry.min = math.max(0, math.floor(entry.min or 0))
   end
@@ -367,7 +450,13 @@ function filters.apply(platform)
       local section = find_section(platform.hub, filters.group_name(platform.index, filter, part.role))
       if section then
         local active, import_from = filters.phase(filter, part.role, location)
-        section.active = active
+        -- Секция пишется только по изменению: повторная запись того же
+        -- значения каждые круг перерисовывает окно хаба и закрывает открытый
+        -- ванильный выбор предмета у секции игрока (behavior
+        -- orbital-hub-chooser-stays-open).
+        if section.active ~= active then
+          section.active = active
+        end
         if part.role == 'pull' then
           for slot_index, slot in pairs(section.filters) do
             if slot.value and name_of(slot.import_from) ~= import_from then
@@ -382,7 +471,7 @@ function filters.apply(platform)
       end
     end
     -- Proxy: доступность склада транспортникам — ванильный флаг хаба.
-    if filter.kind == 'depot' then
+    if filter.kind == 'depot' and platform.hub.providing_to_other_platforms ~= filter.proxy then
       platform.hub.providing_to_other_platforms = filter.proxy
     end
   end
@@ -406,6 +495,16 @@ function filters.set(platform, input)
   local previous = entry.filters[filter.id]
   entry.filters[filter.id] = normalize(filter)
   filter = entry.filters[filter.id]
+  filter.items = filters.resolve(platform, filter)
+  filters.write(platform, filter, previous)
+  return filter.id
+end
+
+--- Пишет фильтр на хаб по его записи реестра (предметы — уже снимок
+--- активных блоков): снимает роли, исчезнувшие из плана, переводит секции
+--- на новые имена групп, пишет секции и применяет фазы. `previous` —
+--- прежняя запись того же фильтра или nil (запись без смены имени).
+function filters.write(platform, filter, previous)
   local broken = nil
   if platform.hub and platform.hub.valid then
     local plan = filters.compile(filter)
@@ -429,7 +528,52 @@ function filters.set(platform, input)
     filter.broken = broken
     filters.apply(platform)
   end
-  return filter.id
+end
+
+--- Ванильная группа изменилась у любого участника (правка слота): фильтры
+--- всех платформ силы со ссылкой на неё пересобираются и переписываются.
+function filters.refresh_group(force, group)
+  local changed = false
+  for _, platform in pairs(force.platforms) do
+    local entry = storage.v2 and storage.v2[platform.index]
+    if entry and platform.valid and platform.hub and platform.hub.valid then
+      for _, filter in pairs(entry.filters) do
+        local linked = false
+        for _, block in ipairs(filters.blocks_of(filter)) do
+          linked = linked or block.group == group
+        end
+        if linked then
+          filter.items = filters.resolve(platform, filter)
+          filters.write(platform, filter, nil)
+          changed = true
+        end
+      end
+    end
+  end
+  return changed
+end
+
+--- Правка слота у любого логистического участка: группа, на которую
+--- ссылается фильтр v2, изменилась. Собственные и служебные группы мода и
+--- запись через временного участника (vanilla_groups.busy) не пересобирают.
+--- Возвращает true, если какой-то фильтр пересобран.
+function filters.on_group_changed(event)
+  if vanilla_groups.busy then
+    return false
+  end
+  local section = event.section
+  if not (section and section.valid) or section.group == '' then
+    return false
+  end
+  local group = section.group
+  if filters.is_service(group) or string.sub(group, 1, 3) == '⚙' then
+    return false
+  end
+  local owner = section.owner
+  if owner and owner.valid and owner.force then
+    return filters.refresh_group(owner.force, group)
+  end
+  return false
 end
 
 --- Удаляет фильтр: секции, пустые группы и запись реестра.
