@@ -1,4 +1,28 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.0.0
+Date: 2026-11-30
+  Major Features:
+    - Assignments: a platform is set up in one window instead of tags in the names of request groups. An assignment is an own reserve, a cargo transport or a depot, with its places, its source, item groups and minimum amounts.
+    - Cargo between platforms travels in cargo pods sent by the mod: it reads the assignments, the hub stocks and the cargo in transit and sends a pod with exactly the missing amount. The planet side stays vanilla — rockets and landing pads.
+  Features:
+    - Orbital Logistics window: the list of platforms with their routes, a row per platform. The platform name opens its hub, a planet of the route opens in remote view.
+    - Assignment detail laid out like the hub window: item groups as sections linked to logistic groups, a board of item slots, places pickers with the planet chooser of the game, source radio buttons and a state line with the cargo in transit.
+    - Change logistic group: an unknown name creates a group with these items, a known one links the group; Ctrl renames the whole group.
+    - Amount window under the slot: a slider of whole stacks, the item with its quality; Enter confirms, a click outside closes.
+    - Items are moved by dragging a slot onto another one; a right click removes the item.
+    - A cargo transport chooses who takes the cargo at its destination: the planet, platforms or either. A depot is supplied by platforms or by the planet, with a proxy for the platforms in its orbit.
+    - Items of any quality: the stock on the hub, the cargo in transit and the pods count each quality on its own.
+    - Pipette: Q over a planet of the route or of a places picker takes it into the cursor, a left click on the «+» or on a planet of a picker pastes it; Q over a filled slot takes the item with its quality.
+  Changes:
+    - The panel next to the hub and landing pad windows and the supply lines are gone. Tags in group names still work on platforms without assignments; the first assignment on a platform hands its hub over to the new scheme, and tagged groups stay there as ordinary sections.
+    - One item in one quality belongs to one assignment of a platform: an item that another assignment already keeps is not added, the window names that assignment.
+    - Every assignment becomes request sections named «⚙ Orbital Logistics — v2 …» in the hub window; the mod rewrites them. The hub's «Provide to other platforms» is kept off on a hub with assignments.
+  Optimizations:
+    - The request sections are written once per change of an assignment or a group and only switched by the platform's position; the dispatcher runs in slices with a tick budget.
+  Locale:
+    - The new window in the same 11 languages: English, Russian, German, French, Spanish, Brazilian Portuguese, Polish, Ukrainian, Simplified Chinese, Japanese, Korean.
+
+---------------------------------------------------------------------------------------------------
 Version: 0.1.1
 Date: 2026-11-02
   Features:

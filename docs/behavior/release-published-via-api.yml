@@ -61,5 +61,14 @@ verified_note: >-
   summary через `edit_details` приняты. Повторено 2026-11-03 релизом
   shm-orbital-logistics 0.1.1 по manual `release-mod`: `init_upload` →
   загрузка zip на `upload_url` → `{"success":true}`, релиз виден в
-  публичном API. Остальные сценарии (ошибки, backoff) ещё не
+  публичном API. Повторено 2026-11-30 релизом shm-orbital-logistics 1.0.0
+  через `npm run publish:mod` (manual `release-mod`): `init_upload` →
+  загрузка `dist/shm-orbital-logistics_1.0.0.zip` → версия подтверждена
+  публичным API, SHA-1 релиза на портале совпал с локальным архивом
+  (`eee82e3576a7…`). Сценарий `edit_details` повторён тем же днём: POST с
+  новым `summary` (301 символ) и `description=<README.md` вернул
+  `{"success":true}`, страница показала новые тексты через ~25 секунд, теги,
+  лицензия, категория и `source_url` не изменились (поля в запрос не
+  входили). Ключ читался из `.env.local` (`source` в оболочке для curl) и в
+  вывод не попал. Остальные сценарии (ошибки, backoff) ещё не
   проверялись — поэтому `verified` остаётся `false`.

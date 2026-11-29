@@ -1,11 +1,49 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { copyLuaLibraries, includeLibraryFile, luaLibraries, packageLibraries } from './lua-library.ts';
+import { copyLuaLibraries, includeLibraryFile, isDevLibraryLink, luaLibraries, packageLibraries } from './lua-library.ts';
 
+test('pack leaves the dev library link out of the dereferencing copy and stages the library itself', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'shm-lua-library-pack-'));
+  try {
+    await mkdir(join(root, 'packages', 'gui-engine', 'shared'), { recursive: true });
+    await writeFile(join(root, 'packages', 'gui-engine', 'init.lua'), 'return {}\n');
+    await writeFile(join(root, 'packages', 'gui-engine', 'shared', 'constants.lua'), 'return {}\n');
+    const mod = join(root, 'mod');
+    await mkdir(mod);
+    await writeFile(join(mod, 'info.json'), '{}');
+    await writeFile(join(mod, 'package.json'), JSON.stringify({ factorioLibraries: ['gui-engine'] }));
+    await symlink(join(root, 'packages', 'gui-engine'), join(mod, 'gui-engine'));
+    await mkdir(join(mod, 'graphics'));
+    await symlink(join(mod, 'graphics'), join(mod, 'art'));
+
+    assert.equal(isDevLibraryLink(join(mod, 'gui-engine')), true);
+    // Only a link named after a registered library is skipped: other links and real folders stay with the mod.
+    assert.equal(isDevLibraryLink(join(mod, 'art')), false);
+    assert.equal(isDevLibraryLink(join(mod, 'graphics')), false);
+    assert.equal(isDevLibraryLink(join(mod, 'missing')), false);
+
+    const stage = join(root, 'stage', 'mod');
+    await mkdir(join(root, 'stage'), { recursive: true });
+    await cp(mod, stage, { recursive: true, dereference: true, filter: (source) => !isDevLibraryLink(source) });
+    await copyLuaLibraries(root, stage, await packageLibraries(mod));
+    assert.equal(await readFile(join(stage, 'gui-engine', 'init.lua'), 'utf8'), 'return {}\n');
+    assert.equal(await readFile(join(stage, 'gui-engine', 'shared', 'constants.lua'), 'utf8'), 'return {}\n');
+    assert.equal(await readFile(join(stage, 'info.json'), 'utf8'), '{}');
+    // A link of the mod that is not a library is still dereferenced into the stage.
+    assert.equal((await lstat(join(stage, 'art'))).isSymbolicLink(), false);
+    // Without the filter the dereferenced link is a real folder and the strict staging refuses it.
+    const plain = join(root, 'plain', 'mod');
+    await mkdir(join(root, 'plain'), { recursive: true });
+    await cp(mod, plain, { recursive: true, dereference: true });
+    await assert.rejects(copyLuaLibraries(root, plain, ['gui-engine']), /EEXIST/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 test('staging replaces a dev library symlink but keeps rejecting real staged content', async () => {
   const root = await mkdtemp(join(tmpdir(), 'shm-lua-library-sym-'));
   try {
@@ -35,6 +73,10 @@ test('shared Lua libraries are explicitly allowlisted and deduplicated', () => {
   }
   assert.equal(includeLibraryFile('tests/store.test.lua'), false);
   assert.equal(includeLibraryFile('shared/constants.lua'), true);
+  assert.equal(includeLibraryFile('fixtures'), false);
+  assert.equal(includeLibraryFile('fixtures/shm-gui-engine-examples/control.lua'), false);
+  assert.equal(includeLibraryFile('fixtures/shm-gui-engine-examples/components/counter.lua'), false);
+  assert.equal(includeLibraryFile('render.lua'), true);
 });
 
 test('staging copies the same library sources, without tests or release-only duplicates', async () => {

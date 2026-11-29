@@ -12,7 +12,7 @@ import { basename, join, relative } from 'node:path';
 import { promisify } from 'node:util';
 
 import { isExcludedFromPack } from './lib/pack-filter.ts';
-import { copyLuaLibraries, packageLibraries } from './lib/lua-library.ts';
+import { copyLuaLibraries, isDevLibraryLink, packageLibraries } from './lib/lua-library.ts';
 import { countErrors, formatProblem } from './lib/problems.ts';
 import { listModDirs, REPO_ROOT } from './lib/packages.ts';
 import { validateMod } from './lib/validate-mod.ts';
@@ -50,10 +50,12 @@ async function packMod(modDir: string): Promise<string> {
   const stageRoot = join(STAGING, info.name);
   await rm(stageRoot, { recursive: true, force: true });
   await mkdir(STAGING, { recursive: true });
+  // The copy dereferences links, so the dev link to a library would turn
+  // into a real folder; the library is staged by copyLuaLibraries below.
   await cp(modDir, stageRoot, {
     recursive: true,
     dereference: true,
-    filter: (source) => !isExcluded(modDir, source),
+    filter: (source) => !isExcluded(modDir, source) && !isDevLibraryLink(source),
   });
   await copyLuaLibraries(REPO_ROOT, stageRoot, await packageLibraries(modDir));
 

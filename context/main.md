@@ -5,6 +5,49 @@
 и `.agents/skills/startup/SKILL.md`. Это не dump фактов и не журнал прогресса.
 Запись снимается только после переноса знания или явной отмены основания.
 
+## 2026-11-30, релиз 1.0.0 опубликован
+
+Опубликован на портале по решению владельца — до снятия легаси (T6):
+`npm run publish:mod` → релиз подтверждён публичным API, SHA-1 совпал
+(`eee82e3576a7…`); `edit_details` → summary (301 символ) и описание = README
+пакета, сокращённый по замечанию владельца «никто столько читать не будет»
+(длинная версия README — в git до коммита релиза). Факты — entity
+orbital-logistics (поля package, portal), behaviors
+release-published-via-api, mod-zip-matches-portal-rules,
+changelog-parses-in-game, mod-loads-in-target-factorio; тикет T7 снят
+с очереди цели orbital-assignment-logic. Скриншотов на странице нет —
+добавлять через веб-интерфейс портала (API не проверялся).
+
+Попутно — напоминание владельца «не забываем про GUI engine» оказалось
+делом: первая сборка zip с библиотекой падала. pack копирует мод с
+разыменовыванием ссылок, ссылка разработки
+`gui-engine -> ../../packages/gui-engine` становилась настоящим каталогом
+в staging, и строгая сборка библиотеки отказывалась (EEXIST). Исправлено в
+tools/pack.ts и tools/lib/lua-library.ts (`isDevLibraryLink`), фикстуры
+библиотеки исключены из runtime-копии, добавлен регрессионный тест; правило
+— entity repo-toolchain (tools/pack.ts). Zip проверен в игре как его ставит
+портал (без tests → debug-сборка выключена — путь, который не выполнялся ни
+на стенде, ни в живой игре): окно открывается, назначение добавляется и
+удаляется, 19/19; `--check-unused-prototype-data` чисто. Одноразовый
+сценарий проверки — вне репозитория.
+
+Пипетка Q принята владельцем вживую («Все работает», 2026-11-30). Явной
+приёмки остальных пунктов «что стенд не видит» разделов ниже не было —
+они остаются справкой, пока владелец не отменит.
+
+Следующее по очереди — T6 (снять легаси: метки, направленные склады,
+FactorioTest-набор), затем T8 и T9; следующий релиз — после них.
+
+Сообщение коммита релиза:
+
+```
+chore(delivery): release orbital logistics 1.0.0
+
+- test: cover the pack staging of a library dev link and the fixtures exclusion with a unit test
+- chore: keep the library dev link out of the dereferencing copy in pack, exclude fixtures from the staged library and set the version to 1.0.0 with the assignment description in info.json
+- docs: shorten the README for the portal page, add the 1.0.0 section to the changelog and record the release and the packed-zip check in the behaviors, entities, goal and handoff
+```
+
 ## 2026-11-29, второй раунд правок по живому прогону — T21–T26 сделаны, ждут записи и живого прогона
 
 Сделано по шести замечаниям владельца после живого прогона раунда T17–T20
