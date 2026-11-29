@@ -106,8 +106,13 @@ T10–T20 в тех же путях; делят одни файлы):
   пикер — проверка профиля, заглушки спутника и планеты без иконки — unit
   (tests/unit/pipette.test.lua; на стенде нет ни одного спутника).
 
-Проверки на финальном коде (Factorio 2.1.25 Linux x64): world-набор
-assignments PASS `.work/ui-test-engine/run-assignments-KrHnmp` (155
+   После четвёртого отчёта — Q над слотом не клал предмет в курсор в живой
+   игре (причина по коду не найдена): предмет и планета кладутся в курсор
+   сразу при нажатии, с повтором, если рука опустеет в ближайшие 10 тиков, и
+   строкой `OL-PIPETTE set …` в логе; профиль PASS run-Fhp9E4 — ждёт
+   повтора владельца (если не заработает — строки `OL-` из его лога).
+
+Проверки на финальном коде (Factorio 2.1.25 Linux x64): world-наборassignments PASS `.work/ui-test-engine/run-assignments-KrHnmp` (155
 проверок), негативный FAIL/1 `run-assignments-Jzok08`; профиль orbital-v2
 PASS `run-sAdPdO` (184 строки PASS; шаги drag и control драйвера;
 дополнительно PASS run-dleHxe и два параллельных экземпляра run-xNCu3d,

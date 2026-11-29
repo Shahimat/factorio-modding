@@ -7,20 +7,17 @@
 -- Q не над планетой или слотом и закрытие модалки отпускают пипетку —
 -- предмет-заглушка снимается с курсора; Esc и правый клик очищает курсор
 -- сама игра, и по смене курсора мод убирает заглушки, случайно попавшие в
--- инвентари игрока. Предмет кладётся в курсор через несколько тиков после
--- нажатия: своя пипетка игры в те же тики ещё чистит руку.
+-- инвентари игрока. Предмет ложится в курсор сразу при нажатии, как пипетка
+-- игры, и ещё раз, если рука опустеет в ближайшие тики.
 
 local constants = require('src.gui.modal.shared.constants')
 
 local pipette = {}
 
--- Тики после нажатия, раньше которых отложенный предмет не кладётся в
--- руку: своя пипетка игры разбирает клавишу ещё несколько тиков и чистит
--- руку, если под курсором ничего не взять.
-local DELAY_TICKS = 6
-
--- Тики после нажатия, в течение которых отложенный предмет ждёт пустую руку.
-local PENDING_TICKS = 30
+-- Тики после нажатия, в течение которых опустевшая рука получает предмет
+-- ещё раз: своя пипетка игры разбирает клавишу ещё несколько тиков и может
+-- чистить руку.
+local KEEP_TICKS = 10
 
 -- Инвентари персонажа, из которых убираются предметы-заглушки.
 local PLAYER_INVENTORIES = { 'character_main', 'character_trash', 'character_guns', 'character_armor' }
@@ -114,10 +111,34 @@ function pipette.force(player_index, planet)
   dev_forced[player_index] = planet
 end
 
---- Положить предмет в руку игрока не раньше чем через DELAY_TICKS — в
---- пустую руку.
+--- Положить предмет в пустую руку игрока. true — положен.
+local function put(player_index, request)
+  local player = game.get_player(player_index)
+  local stack = player and player.cursor_stack
+  if not stack then
+    return false
+  end
+  local hand = stack.valid_for_read and stack.name or nil
+  if hand == request.name then
+    return true
+  end
+  if not player.is_cursor_empty() then
+    return false
+  end
+  local ok = stack.set_stack({ name = request.name, quality = request.quality, count = 1 })
+  -- One line per pipette: the live game is the only place where the hand
+  -- itself can be checked.
+  log('OL-PIPETTE set ' .. tostring(request.name) .. ' ok=' .. tostring(ok) .. ' tick=' .. tostring(game.tick))
+  return ok
+end
+
+--- Положить предмет в руку игрока — сразу, как пипетка игры, а если рука
+--- в следующие тики опустеет (своя пипетка игры чистит руку в тот же тик),
+--- запрос кладёт его ещё раз, пока не вышел срок KEEP_TICKS.
 function pipette.defer(player_index, name, quality)
-  pending[player_index] = { name = name, quality = quality, tick = game.tick }
+  local request = { name = name, quality = quality, tick = game.tick }
+  pending[player_index] = request
+  put(player_index, request)
 end
 
 --- Отложить планету или спутник в курсор. false — заглушки не нашлось.
@@ -161,24 +182,22 @@ function pipette.sweep(player)
   return removed
 end
 
---- Каждый тик: отложенный предмет ложится в пустую руку, когда прошло
---- DELAY_TICKS и пока не вышел срок.
+--- Каждый тик: пока не вышел срок, опустевшая рука получает предмет ещё
+--- раз; рука с другим предметом отменяет запрос.
 function pipette.on_tick()
   for player_index, request in pairs(pending) do
     local age = game.tick - request.tick
-    if age > PENDING_TICKS then
+    if age > KEEP_TICKS then
       pending[player_index] = nil
-    elseif age >= DELAY_TICKS then
+    else
       local player = game.get_player(player_index)
       local stack = player and player.cursor_stack
       if not stack then
         pending[player_index] = nil
-      elseif player.is_cursor_empty() then
-        if stack.set_stack({ name = request.name, quality = request.quality, count = 1 }) then
-          pending[player_index] = nil
-        end
-      else
+      elseif stack.valid_for_read and stack.name ~= request.name then
         -- The hand took something else meanwhile: the pipette is not forced.
+        pending[player_index] = nil
+      elseif not put(player_index, request) then
         pending[player_index] = nil
       end
     end
