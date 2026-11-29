@@ -1,9 +1,9 @@
 # Orbital Logistics
 
-Assignments for space platform hubs in Factorio 2.1, on top of the vanilla
-platform-to-platform transfers. You describe what a platform should keep,
-carry or hand out in one window; the mod writes the hub's request sections
-itself and turns them on and off as the platform moves.
+Assignments for space platform hubs in Factorio 2.1. You describe what a
+platform should keep, carry or hand out in one window; the mod writes the
+hub's request sections itself, switches them as the platform moves and
+carries cargo between platforms in its own pods.
 
 ## How to use
 
@@ -47,21 +47,40 @@ and never changed.
 
 | Kind | Places | What it does |
 |---|---|---|
-| Own reserve | From | Keeps a protected stock of the items and refills it from planets, platforms or both. |
-| Cargo transport | From, To | Takes the items at **From**; holds them everywhere else and gives them away at **To**. An empty **To** means everywhere except **From**. |
-| Depot | Where | Supplies platforms or the planet below. **Proxy** lets other platforms take from it; it needs the hub's *Provide to other platforms* flag. |
+| Own reserve | From | Keeps a protected stock of the items and refills it from planets, platforms or both. It is never given away — not to the planet, not to a platform. |
+| Cargo transport | From, To | Loads at **From** the same way a reserve does, keeps the cargo everywhere else and gives it away at **To**: to the planet below, to a depot or to another platform that asks for it. An empty **To** means everywhere except **From**. |
+| Depot | Where | Supplied by platforms: transports deliver into it and the planet below takes by its requests; with **Proxy** the platforms on the orbit are served first. Supplied by the planet: the planet fills it by rockets and, with **Proxy**, platforms take from it. |
 
 An empty place means any planet (or any orbit for a depot). The source
 radios of a reserve or a transport choose where the refill comes from:
-*Planets*, *Platforms* or *Any source*. A depot has radios of its own: what
-it supplies, platforms or the planet.
+*Planets*, *Platforms* or *Any source*. A planet listed in both **From** and
+**To** of a transport both loads and unloads there: the planet gets only the
+surplus above the quota.
 
-## What the mod writes
+## How it works
 
-Every assignment becomes up to three request sections in the hub window,
-named `⚙ Orbital Logistics — v2 …`: a request from planets, a request from
-platforms and a lock that keeps the item from being given away. Do not edit
-or rename them — the mod rewrites them from its own registry.
+The planet and the platform are served by the vanilla logistics: rockets
+bring what a request asks for over its planet, and the planet's landing pads
+take what they request — only where the assignment allows it. Everything a
+platform hands to another platform travels in cargo pods sent by the mod: it
+reads the assignments, the hub stocks and the cargo in transit and sends a
+pod with exactly the missing amount. A filled platform is sent nothing; the
+cargo simply stays with the sender. Platforms without assignments are not
+served.
+
+Every assignment becomes up to two kinds of request sections in the hub
+window, named `⚙ Orbital Logistics — v2 …`: a planet request per source
+planet (switched on only over that planet) and a lock that keeps the item
+from the planet while the cargo has to stay aboard. Do not edit or rename
+them — the mod rewrites them from its own registry. The hub's *Provide to
+other platforms* flag is kept off on a hub with assignments: cargo between
+platforms goes by the mod's pods.
+
+One item belongs to one assignment of a hub: the hub's inventory is shared
+and a stack has no assignment mark. An item that another assignment of the
+same platform already keeps is not added — the pane names that assignment
+in a red line. If a shared logistic group brings such an item anyway, it
+stays with the first assignment and does not act in the other.
 
 The first assignment on a platform hands the hub over to this scheme. Groups
 with tags from earlier versions (`[reserve]`, `[cargo→…]`, `[depot:…]`) stay
@@ -69,23 +88,22 @@ on the hub as ordinary sections with the tag in their name and are no longer
 managed; remove or rename them yourself. On platforms without assignments the
 old tags keep working as in 0.1.1 when typed into a group name by hand.
 
-### Rules that stay vanilla
+### Limits that stay vanilla
 
-- A request with the source *Platforms* or *All* never gives that item to
-  other platforms. Depot assignments therefore request from platforms only
-  when they are meant to take cargo in.
-- *Provide to other platforms* off: nothing is given to platforms; dropping
-  to the planet is not affected.
-- A platform in flight takes nothing from platforms; requests from planets
-  are served by rockets only in orbit.
-- One vanilla delivery can dip below a protected stock; the hub chooses the
-  size of each delivery.
+- A rocket brings a batch of up to 1000 items; it is not the amount of the
+  quota.
+- The planet takes everything it requests: the mod can only keep an item
+  from it entirely, never a part.
+- A platform in flight takes nothing from platforms, and no planet request
+  is on.
 
 ## Removing the mod
 
 Turn off *Enable Orbital Logistics* in the map settings first. The mod then
 removes its groups from all hubs and restores only the sections it turned
-off itself. After the mod is removed, nothing can undo them.
+off itself; the assignments stay in the mod's registry, so turning the
+setting back on writes them again. After the mod is removed, nothing can
+undo them.
 
 ## Source
 

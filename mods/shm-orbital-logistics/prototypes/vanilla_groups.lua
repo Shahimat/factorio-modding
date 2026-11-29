@@ -12,17 +12,20 @@
 
 local vanilla_groups = {}
 
+local item = require('prototypes.item')
+
 vanilla_groups.busy = false
 vanilla_groups.DEFAULT_NAME = 'Group'
 
---- Предметы из фильтров ванильной секции или группы: только предметы
---- обычного качества, позиция — номер слота; порядок — по слотам.
+--- Предметы из фильтров ванильной секции или группы: имя, качество (у
+--- фильтра без качества — обычное) и минимум, позиция — номер слота;
+--- порядок — по слотам.
 function vanilla_groups.items(filters)
   local items = {}
   for slot, filter in pairs(filters or {}) do
     local value = filter.value
-    if value and value.name and (value.type == nil or value.type == 'item') and (value.quality == nil or value.quality == 'normal') then
-      items[#items + 1] = { name = value.name, min = math.max(0, math.floor(filter.min or 0)), pos = slot }
+    if value and value.name and (value.type == nil or value.type == 'item') then
+      items[#items + 1] = { name = value.name, quality = item.quality_of(value), min = math.max(0, math.floor(filter.min or 0)), pos = slot }
     end
   end
   table.sort(items, function(a, b) return a.pos < b.pos end)
@@ -91,7 +94,7 @@ function vanilla_groups.write(hub, name, items)
     local slots = {}
     for index, entry in ipairs(items) do
       slots[entry.pos or index] = {
-        value = { type = 'item', name = entry.name, quality = 'normal', comparator = '=' },
+        value = { type = 'item', name = entry.name, quality = item.quality_of(entry), comparator = '=' },
         min = entry.min or 0,
       }
     end

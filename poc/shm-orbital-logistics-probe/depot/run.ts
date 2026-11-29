@@ -17,10 +17,10 @@ import { formatPerfGroup, parsePerfSample, summarizePerf, throughput, type PerfS
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const sources = fileURLToPath(new URL('.', import.meta.url));
-const SCENARIOS = ['baseline', 'native', 'outputs', 'managed', 'pods', 'hatches'] as const;
+const SCENARIOS = ['baseline', 'native', 'outputs', 'managed', 'pods', 'hatches', 'static', 'intake'] as const;
 type Scenario = typeof SCENARIOS[number];
 const PODS_MAX_PLATFORMS = 1000;
-const USAGE = 'Usage: node poc/shm-orbital-logistics-probe/depot/run.ts [baseline|native|outputs|managed|pods [platforms]|hatches]';
+const USAGE = 'Usage: node poc/shm-orbital-logistics-probe/depot/run.ts [baseline|native|outputs|managed|pods [platforms]|hatches|static|intake]';
 const args = process.argv.slice(2);
 const scenarioName = args[0] ?? 'managed';
 if (!(SCENARIOS as readonly string[]).includes(scenarioName)) throw new Error(USAGE);

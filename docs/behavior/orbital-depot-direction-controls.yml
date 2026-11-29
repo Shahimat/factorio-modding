@@ -53,7 +53,7 @@ scenarios:
       направленное состояние снято тем же восстановлением, что и выключение
       мода — исходные секции включены, mirrors и guards удалены
 verified: true
-verified_at: 2026-11-24
+verified_at: 2026-11-28
 verified_note: >-
   Владелец игрового поведения — собственный ui-test-engine: tests/ui/depot-run.ts
   для production-перевозок на обычной карте. FactorioTest эти сценарии не
@@ -69,7 +69,12 @@ verified_note: >-
   legacy, shared active и off/on, изоляция двух сил и граница up←legacy.
   World-negative matrix дал FAIL/1 без down-доставок:
   .work/ui-test-engine/run-depot-production-NVo5Wu/report.json.
-  После правок перехвата 2026-11-24 production-world не перезапускался.
+  Повторён 2026-11-28 на Factorio 2.1.25 Linux x64 после правок перехвата
+  (2026-11-24) и тикета T5 цели orbital-assignment-logic (кеш порций
+  контроллера, подготовка складов по расписанию): 690/690 —
+  .work/ui-test-engine/run-depot-production-EdPsUG/report.json;
+  негативный контроль набора all — FAIL без down-доставок (83 проверки),
+  run-depot-production-LA2Vwm.
   Схемный overlap и отсутствие удаления летящих pods сверены кодом, не
   отдельными живыми сценариями. Save/load, копирование, уничтожение pod
   и произвольная смена настроек в полёте не объявлены проверенными.

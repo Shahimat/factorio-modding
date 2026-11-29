@@ -19,3 +19,7 @@ verified_note: >-
   Factorio 2.1.23, Space Age. Сценарий 1 — тест в игре K-20
   (`tests/ingame/core.lua`), сценарий 2 — тест с графикой
   `tests/ingame/gui.lua`.
+  Граница с 2026-11-28: поведение верно для хабов без назначений (легаси-
+  домен). На хабе с назначениями мод по specs/orbital-assignment-logic.md
+  держит флаг выключенным — orbital-assignment-planet-exchange (не
+  реализовано).

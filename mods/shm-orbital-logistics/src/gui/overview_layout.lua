@@ -33,18 +33,18 @@ local layout = {
   -- Слот пикера мест в строке секции замороженного окна линий.
   ROW_PLACE = 28,
   ITEM = 32,
-  -- Слот доски предметов — как в окне хаба (40 px), поле минимума в нижней
+  -- Слот доски предметов — как в окне хаба (40 px), число минимума — в нижней
   -- части слота.
   SLOT = 40,
   SLOT_GAP = 2,
   SLOT_COUNT = 18,
-  -- Число «в пути» — в правой половине нижней строки слота.
-  SLOT_TRANSIT = 20,
   -- Окно количества: ползунок и поле значения; ширина задаётся рамке,
   -- высота — оценка для размещения (ряд 32 px и поля рамки).
   AMOUNT_SLIDER = 200,
   AMOUNT_FIELD = 70,
-  AMOUNT_WIDTH = 364,
+  -- The window: the item cell, the quality button, the slider, the field
+  -- and the confirm button in one row.
+  AMOUNT_WIDTH = 404,
   AMOUNT_HEIGHT = 56,
   -- Окно «Изменить логистическую группу»: ширина рамки и поля имени,
   -- высота — оценка для размещения.
@@ -52,6 +52,8 @@ local layout = {
   GROUP_FIELD = 284,
   GROUP_HEIGHT = 150,
   NAME = 220,
+  -- Ширина флажка «Прокси» с подписью в ряду снабжения склада.
+  PROXY_ROW = 170,
   CARD_ICON = 28,
   ROUTE_PLANET = 32,
   ROUTE_ARROW = 20,
@@ -113,6 +115,7 @@ function layout.exceptions(width, max_items)
   return { columns = columns, icons = icons, status = width - icons - layout.GAP }
 end
 
+--- Места остановок в остатке ширины заголовка: пара «планета + стрелка».
 function layout.route(card)
   local width = card - 2 * layout.CARD_PADDING - layout.TOGGLE - layout.CARD_ICON - layout.NAME - 3 * layout.HEADER_GAP
   local cell = layout.ROUTE_PLANET + layout.GAP + layout.ROUTE_ARROW
@@ -120,12 +123,30 @@ function layout.route(card)
   return { width = width, cell = cell, columns = columns }
 end
 
+--- Сколько остановок видно с каждой стороны от центральной, когда весь
+--- цикл в строку не влезает (решение владельца 2026-11-29): по три;
+--- меньше — только когда строка заголовка уже, одна колонка остаётся под
+--- ведущую стрелку-продолжение.
+function layout.route_reach(columns)
+  return math.max(0, math.min(3, math.floor((columns - 2) / 2)))
+end
+
+--- Направление группы радиокнопок: в ряд, пока в ширину укладывается
+--- расчётная ширина вариантов, иначе столбиком (решение владельца
+--- 2026-11-29). Ширина варианта с подписью оценивается в 90 GUI-единиц,
+--- у группы запас 40 на отступы; реальный текст движок измеряет сам.
+function layout.radio_direction(width, options)
+  return width >= 40 + 90 * options and 'horizontal' or 'vertical'
+end
+
 --- Размер окна обзора по экрану игрока в GUI-единицах; nil-экран даёт nil.
+--- Ширина — 55 % экрана, не шире 1100 (решение владельца 2026-11-29:
+--- прежние 60 % и 1200 оставляли панели лишнее место).
 function layout.window(screen_width, screen_height)
   if not screen_width or not screen_height then
     return nil
   end
-  local width = math.floor(math.max(760, math.min(1200, screen_width * 0.6)))
+  local width = math.floor(math.max(760, math.min(1100, screen_width * 0.55)))
   return { width = width, height = math.floor(screen_height * 0.82) }
 end
 

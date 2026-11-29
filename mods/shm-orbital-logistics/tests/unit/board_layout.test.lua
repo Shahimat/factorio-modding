@@ -74,11 +74,45 @@ describe('filter board positions', function()
   end)
 
   it('add: a picked item lands on the slot it was picked from, a duplicate is refused', function()
-    local added = board.add({ { name = 'a', min = 1 } }, 'b', 0, 7)
+    local added = board.add({ { name = 'a', min = 1 } }, 'b', nil, 0, 7)
     assert_eq(names(added), { 'a', 'b' })
-    assert_eq({ added[2].pos, added[2].min }, { 7, 0 })
-    assert_nil(board.add({ { name = 'a', min = 1 } }, 'a', 0, 7))
-    assert_eq(positions(board.add({ { name = 'a', min = 1 } }, 'c', 0, nil)), { 1, 2 })
+    assert_eq({ added[2].pos, added[2].min, added[2].quality }, { 7, 0, 'normal' })
+    assert_nil(board.add({ { name = 'a', min = 1 } }, 'a', nil, 0, 7))
+    assert_eq(positions(board.add({ { name = 'a', min = 1 } }, 'c', nil, 0, nil)), { 1, 2 })
+  end)
+
+  it('an item is the pair name + quality: another quality is another item', function()
+    local items = { { name = 'iron-plate', min = 1, pos = 1 } }
+    local added = board.add(items, 'iron-plate', 'rare', 0, 3)
+    assert_eq({ names(added)[1], names(added)[2], added[2].quality, positions(added)[2] }, { 'iron-plate', 'iron-plate', 'rare', 3 })
+    -- The same pair twice is refused, whatever the slot.
+    assert_nil(board.add(added, 'iron-plate', 'rare', 0, 5))
+    assert_nil(board.add({ { name = 'a', quality = 'rare', pos = 1 } }, 'a', 'rare', 0, 2))
+    -- A record without the quality field is the normal quality.
+    assert_true(board.holds({ { name = 'a', pos = 1 } }, 'a', 'normal'))
+    assert_false(board.holds({ { name = 'a', pos = 1 } }, 'a', 'rare'))
+  end)
+
+  it('set_quality changes the quality of the slot and refuses a pair already on the board', function()
+    local items = { { name = 'a', quality = 'normal', min = 5, pos = 1 }, { name = 'a', quality = 'rare', min = 5, pos = 2 } }
+    local updated = board.set_quality(items, 1, 'uncommon')
+    assert_eq({ updated[1].quality, updated[1].min, updated[2].quality }, { 'uncommon', 5, 'rare' })
+    -- The rare plate already sits on the second slot.
+    assert_nil(board.set_quality(items, 1, 'rare'))
+    -- The same quality changes nothing.
+    assert_nil(board.set_quality(items, 1, 'normal'))
+    assert_nil(board.set_quality(items, 9, 'epic'))
+    assert_eq(items[1].quality, 'normal')
+  end)
+
+  it('replace puts another item on the slot, keeping the minimum, and refuses a pair of another slot', function()
+    local items = { { name = 'a', min = 5, pos = 1 }, { name = 'b', min = 7, pos = 2 } }
+    local replaced = board.replace(items, 1, 'c', 'rare')
+    assert_eq({ replaced[1].name, replaced[1].quality, replaced[1].min, replaced[2].name }, { 'c', 'rare', 5, 'b' })
+    assert_nil(board.replace(items, 1, 'b', nil))
+    assert_nil(board.replace(items, 1, 'a', nil))
+    assert_nil(board.replace(items, 9, 'c', nil))
+    assert_eq(names(items), { 'a', 'b' })
   end)
 
   it('remove keeps the other items on their slots', function()

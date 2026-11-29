@@ -30,4 +30,21 @@ describe("gui-engine native property classification", function()
       {type = "choose-elem-button", elem_type = "item", item = "iron-plate"},
       {type = "choose-elem-button", elem_type = "item", item = "copper-plate"}))
   end)
+
+  it("resets the quality mark of a sprite button to nil and refuses the reset of an unknown property", function()
+    local written = {}
+    local element = setmetatable({}, {__newindex = function(_, key, item)
+      assert(key == "quality", "unsupported runtime property: " .. key)
+      written[#written + 1] = key
+      written.quality = item
+    end})
+    local before = {type = "sprite-button", sprite = "item/iron-plate", quality = "rare"}
+    RENDER.patch(element, before, {type = "sprite-button", sprite = "item/iron-plate"}, {}, {}, "slot_button")
+    assert_eq(#written, 1)
+    assert_nil(written.quality)
+    assert_error(function()
+      RENDER.patch(element, {type = "sprite-button", sprite = "item/iron-plate", hovered_sprite = "x"},
+        {type = "sprite-button", sprite = "item/iron-plate"}, {}, {}, "slot_button")
+    end, "unsupported property reset")
+  end)
 end)

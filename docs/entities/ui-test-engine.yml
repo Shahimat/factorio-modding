@@ -3,7 +3,7 @@ kind: entity
 namespace: platform
 version: "1"
 title: Движок нативных UI-тестов Factorio
-summary: "Собственный игровой контур TypeScript/Lua: native GUI-ввод и PNG, направленные склады Orbital на обычной карте, изолированный профиль и JSON-отчёт."
+summary: "Собственный игровой контур TypeScript/Lua: native GUI-ввод и PNG, направленные склады и исполнения назначений Orbital на обычной карте, замер бюджета тика мода профилировщиком, изолированный профиль и JSON-отчёт."
 
 scope: |
   Приоритетный графический контур по convention game-test-ownership;
@@ -13,7 +13,8 @@ scope: |
   развернуть и свернуть карточку платформы; отдельный профиль проверяет
   внешний контур планеты на увеличенном GUI. orbital-v2 проверяет детальную
   часть v2 на двух платформах; world-launcher того же контура принимает
-  перевозки направленных складов рабочего мода на обычной карте. Не произвольное сохранение и
+  на обычной карте перевозки направленных складов и исполнения назначений
+  рабочего мода и замеряет бюджет тика его обработчиков. Не произвольное сохранение и
   не проверка обычного lifecycle создания игрока. Проверен Factorio 2.1.24
   на mac-arm64 и Linux x64; остальные ОС не проверены, общая
   кроссплатформенность сейчас не требуется.
@@ -41,8 +42,10 @@ paths:
   mods/shm-orbital-logistics/tests/e2e/orbital-v2.spec.lua: детальная часть v2 — заголовок с кнопкой-иконкой и урна строки, список реестра, выбор строки, радиокнопки источника, снабжение, прокси, карандаш и строка типов, «+», окно количества, обмен слотов через production-путь, связь блока с ванильной группой без хаба, включение блока, удаление фильтра, перехват легаси-хаба
   packages/ui-test-engine/src/depot-visual.ts: "[deprecated] калибровка native-целей и отдельная PNG-проверка обеих кнопок — снятие назначено low-тикетом ui-engine-deprecated"
   packages/ui-test-engine/tests/unit/depot-visual.test.ts: "[deprecated] регрессии видимости, изменения caption и смещения locator-метки"
-  mods/shm-orbital-logistics/tests/ui/depot-run.ts: обычная карта с production-модом через общие process/protocol
-  mods/shm-orbital-logistics/tests/ui/depot-world.lua: фикстуры, реальные pod/rocket-события, исходные фильтры и физический ledger
+  mods/shm-orbital-logistics/tests/ui/depot-run.ts: "обычная карта с production-модом через общие process/protocol: наборы легаси-складов, assignments назначений и perf — замер бюджета тика"
+  mods/shm-orbital-logistics/tests/ui/depot-world.lua: фикстуры, реальные pod/rocket-события, исходные фильтры и физический ledger (легаси направленных складов)
+  mods/shm-orbital-logistics/tests/ui/assignment-world.lua: "приёмка исполнения назначений specs/orbital-assignment-logic.md на обычной карте: 21 изолированная проба, назначения production-путём мода, физический баланс железа, негативный контроль опустошает поставщиков"
+  mods/shm-orbital-logistics/tests/ui/perf-world.lua: "замер бюджета тика мода на обычной карте: 300 платформ с назначениями на одной орбите, насыщенное и холостое окна диспетчера, строки OL_PERF профилировщика и микрозамеры чтений API"
   packages/ui-test-engine/runtime/locator.lua: временный невидимый probe для адресации sprite-button
   mods/shm-orbital-logistics/tests/ui/adapter.lua: dev-only подготовка стартовой кнопки мода и пробники debug_v2 / debug_filter
   packages/ui-test-engine/fixtures/counter/: отдельный мод с настоящей кнопкой и on_gui_click
@@ -81,6 +84,14 @@ execution: |
   dev-only подготовку игрока в sandbox мода: его renderer создаёт настоящую
   стартовую кнопку. Обработчики ввода не импортируются и не вызываются напрямую.
   get_widget_position находит цель, move_cursor/mouse_click доставляют ввод.
+  Шаг с `drag_to` подаёт жест «нажал—увёл—отпустил»: mouse_down на цели,
+  move_cursor ко второй цели через 3 тика, mouse_up через 9 тиков, одно
+  событие input с action `mouse_drag`. Шаг с `control` подаёт клавишу игры
+  (`control_press{control, notify = true}`) на цели: курсор за 3 тика до
+  нажатия уходит и за тик возвращается (после уничтожения наведённого
+  элемента или закрытого скриптом окна GUI без этого не даёт наведения),
+  одно событие input с action `control`. Протокол допускает `mouse_click`,
+  `mouse_drag` и `control`.
   Драйвер наблюдает on_gui_click, проверяет имена реальных целей и get_mod(),
   а состояние читает из tags/GUI-дерева, не чужого storage.
 
@@ -102,7 +113,10 @@ execution: |
   тикам симуляции; симуляция не быстрее кадров игры, поэтому таймеры несут
   четырёхкратный запас и порядок событий один на обеих скоростях
   (entity engine-ui-simulations). orbital и orbital-v2 запускаются с
-  --timeout 180: на полной скорости окно после result просто ждёт снимка.
+  --timeout 180 и 300: на полной скорости окно после result просто ждёт
+  снимка. orbital-v2 снимает after не раньше тика хоста 10 260: планетные
+  запросы с import_from замедляют симуляцию примерно втрое, и при прежних
+  8 160 тиках result не успевал (факт — engine-ui-simulations, 2026-11-28).
 
 sprite_locator: |
   В исходную sprite-button временно добавляется короткий label с нулевыми
@@ -152,16 +166,21 @@ orbital_ring_images: |
 orbital_v2: |
   Профиль orbital-v2 на исходном GUI scale использует настоящий мод и две
   платформы: с v2-назначениями, засеянными как данные карты, и легаси с
-  группами игрока со старыми метками. Двадцать пять native-кликов (шестой
+  группами игрока со старыми метками. Двадцать девять native-кликов (шестой
   раунд, 2026-11-27: добавлены клик по глифу типа строки и клик по
-  остановке маршрута): открыть
+  остановке маршрута; раунд правок по живому прогону 2026-11-28: радиокнопка
+  «Отдаём» транспорта, имя платформы и подтверждение окна количества после
+  выбора предмета): открыть
   обзор, раскрыть строку, выбрать назначение, переключить радиокнопку
   снабжения, включить прокси, нажать карандаш, выбрать тип в строке, «+» в
   заголовке, выбрать первое назначение, убрать первую из двух планет,
-  переключить источник туда и обратно, открыть окно количества кликом по
+  переключить источник туда и обратно, переключить получателя транспорта,
+  открыть окно количества кликом по
   слоту и подтвердить его, нажать карандаш группы, «Добавить группу»,
   выключить и включить группу, снять пустую группу урной, снять назначение
-  красной урной, свернуть строку, раскрыть вторую, «+» на ней. Реестр,
+  красной урной, свернуть строку, раскрыть вторую, «+» на ней, кликнуть
+  остановку маршрута, имя платформы и подтвердить окно количества после
+  выбора предмета. Реестр,
   секции, ванильная группа силы и следы легаси читаются через игровой API и
   dev-only пробник адаптера (JSON), а не из импортированных обработчиков.
   Драйвер записывает вместе с кликом экранную точку курсора — сценарий
@@ -176,11 +195,12 @@ orbital_v2: |
   работала только последняя, в прогонах не были видны. События клика по урне группы,
   галочке и первой планете в список драйвера не попадают: каждый из них
   снимает свой же элемент, результат сверяется GUI-деревом и реестром.
-  Перенос слота с зажатой кнопкой, ввод имени группы и выбор в drop-down
-  профиль не подаёт (нет mouse_down/mouse_up, ввода текста и выбора в
-  списке): перенос идёт тем же production-путём через dev-only
-  debug_board_move, имя группы — через debug_group, сам жест с зажатием
-  проверен одноразовыми пробами (orbital-v2-detail-edits).
+  Перенос слота с зажатой кнопкой профиль подаёт настоящим жестом — шагом
+  с `drag_to`: mouse_down на цели шага, move_cursor ко второй цели через
+  3 тика, mouse_up через 9 тиков, одно событие input с action `mouse_drag`.
+  Ввод имени группы и выбор в drop-down профиль не подаёт (нет ввода текста
+  и выбора в списке): имя группы — через debug_group; обмен двух слотов —
+  тем же production-путём через dev-only debug_board_move.
   Переименование сценарий подаёт тем же production-путём через dev-only
   debug_filter (патч на запись реестра, как поле имени); нативный ввод текста,
   выбор предмета в пустом слоте и правый клик прогон не подаёт. Сверяются
@@ -228,6 +248,53 @@ orbital_depot_world: |
   Negative выключает предоставление у доноров; положительные ожидания
   не меняются. World PNG здесь только decode/artifact gate, не приёмка GUI.
 
+  Набор assignments (2026-11-28, assignment-world.lua) принимает исполнение
+  назначений Orbital по specs/orbital-assignment-logic.md: запас, транспорт
+  и склад против планеты штатной логистикой и между платформами капсулами
+  мода — 21 проба, каждая в своей силе со своими платформами и планетарной
+  ячейкой: ракеты только над планетой «Откуда», площадка получает груз
+  только там, где назначение разрешает, капсула с точной недостачей,
+  «сначала заборщики» замком склада с прокси, обмен на одной орбите
+  сходится, анти-цикл, склад складу не шлёт, ванильная платформа не
+  обслуживается, источник «Любой» успевает раньше ракеты, транспорт с
+  получателем «Платформам» держит площадку замком, с получателем «Планете»
+  не отдаёт диспетчеру, удалённое назначение сразу снимает роли хаба на
+  орбите, выключение и
+  включение настройки мода. Назначения создаются production-путём мода
+  (dev-only debug_filter_add/debug_filter адаптера; удаление —
+  debug_filter_remove; выбор предмета в пустом слоте — debug_board_pick),
+  проходы — remote.pass;
+  «другая орбита» эмулируется сменой мест назначения. Физический баланс
+  железа — хабы, площадка, выданное с площадки и капсулы против вложенного
+  и поднятого ракетами; капсулы до события старта обнаруживаются сканом
+  поверхностей платформ. Выключение настройки — глобальное, поэтому идёт
+  последней пробой, после приёмки остальных. Негативный контроль опустошает
+  поставщиков до первого прохода при тех же ожиданиях. Запуск — те же
+  process/protocol и запускатор depot-run.ts (драйвер берётся из
+  packages/ui-test-engine/runtime; прежний путь native не существовал —
+  исправлено 2026-11-28).
+
+  Набор perf (2026-11-28, perf-world.lua) замеряет бюджет тика
+  production-обработчиков мода (behavior
+  orbital-dispatcher-fits-tick-budget): 300 платформ одной орбиты — 150
+  транспортов-поставщиков с большим запасом и 150 запасов с квотой;
+  назначений создаются production-путём мода. Насыщенное окно — получатели
+  разгружаются скриптом раз в 30 тиков, поставщики дополняются, спрос не
+  иссякает и каждый проход уходит бюджет капсул; окно покоя — капсулы
+  садятся; холостое окно — получатели полны. Стенд не считает время сам:
+  dev-only perf_start адаптера подменяет на время измерения подписки мода
+  на on_tick и on_nth_tick обёртками с helpers.create_profiler и через
+  controller.meter / dispatcher.meter измеряет шаги порции (граница круга,
+  управляемые, диспетчер) и прохода (одно посещение орбиты); строки OL_PERF
+  `<вид> <окно> total=Duration: N ms` читаются из журнала процесса и
+  сводятся по окнам (n, медиана, среднее, максимум, доли выше 1 и 4 мс).
+  Микрозамеры (1000 повторов одного чтения API) печатаются теми же строками
+  с окном micro. Пороги: время мода за тик в среднем ≤ 1 мс (тик + порция
+  / 10), порция в среднем ≤ 2 мс и не более 5 % порций дороже 4 мс — в обоих
+  окнах; отдельно проверяются запуск капсул в насыщенном окне, потолок
+  бюджета, чередование по всем получателям и отсутствие капсул в холостом.
+  Негативного контроля нет: у замера нет оракула количества.
+
 commands:
   cleanup: npm run clean:ui
   cleanup_preview: npm run clean:ui -- --dry-run
@@ -242,6 +309,9 @@ commands:
   orbital_v2_negative: npm run test:ui:orbital-v2 -- --negative
   orbital_depot_world: node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite all
   orbital_depot_world_negative: node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite matrix --negative
+  orbital_assignments_world: node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite assignments
+  orbital_assignments_world_negative: node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite assignments --negative
+  orbital_assignments_perf: node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite perf
   orbital_depot_world_self_test: node mods/shm-orbital-logistics/tests/ui/depot-run.ts --self-test
   orbital_workspace: npm run test:ui -w shm-orbital-logistics
   help: npm run test:ui:poc -- --help
@@ -309,9 +379,10 @@ limitations:
   - "Hover, ввод текста, клавиатура, пользовательский ввод slider/choose-elem и восстановление произвольного сохранения не проверены."
   - "GUI-профили покрывают одну карточку, детальную часть v2 и примеры gui-engine; удалённый GUI, сохранение/загрузка, остальные окна и полный GUI-набор не объявляются проверенными."
   - "Depot-world не принимает произвольное сохранение, копирование управляемых секций, уничтожение pods, изменение настроек в полёте или нагрузочный бюджет production-dispatcher."
+  - "Набор assignments не проверяет настоящие перелёты (другая орбита эмулируется сменой мест назначения), отказ игры в назначении капсулы, ручной ввод и бюджет диспетчера на сотнях платформ."
 
 engine_evidence: docs/entities/engine-ui-simulations.yml
 features_enabled: [native-simulation-input, outer-game-screenshots, isolated-profile, json-report, semantic-png-checks, real-mod-gui, native-sprite-targets, title-image-oracle, ring-image-oracle, depot-image-oracle, ordinary-world-depot]
 features_disabled: [desktop-automation, mcp, direct-handler-invocation, golden-image-regression]
-behaviors: [ui-test-engine-native-poc, native-e2e-spec-api, ui-artifacts-cleanup, orbital-row-expands-by-native-input, orbital-v2-detail-edits, orbital-route-stop-opens-remote-view, orbital-depot-direction-controls, gui-engine-native-examples]
+behaviors: [ui-test-engine-native-poc, native-e2e-spec-api, ui-artifacts-cleanup, orbital-row-expands-by-native-input, orbital-v2-detail-edits, orbital-route-stop-opens-remote-view, orbital-platform-name-opens-hub, orbital-depot-direction-controls, gui-engine-native-examples]
 conventions: [testing, game-test-ownership, package-layout, verification, secrets, engine-facts]

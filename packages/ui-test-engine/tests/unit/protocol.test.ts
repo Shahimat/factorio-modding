@@ -30,6 +30,14 @@ test('a complete native trace passes and a disabled-button result fails', () => 
   assert.equal(negative.find((check) => check.name === 'native lifecycle')?.passed, true);
 });
 
+test('a press-and-hold drag is an input of its own and takes the click place in the lifecycle', () => {
+  const drag = trace().map((item) => item.type === 'input' ? event({ type: 'input', action: 'mouse_drag' }) : item);
+  const input = drag[3];
+  if (!input || input.type !== 'input') throw new Error('the drag step must be an input');
+  assert.equal(input.action, 'mouse_drag');
+  assert.ok(checkTrace(drag, 'run-test').every((check) => check.passed));
+});
+
 test('missing, reordered, duplicated and foreign-run events cannot pass', () => {
   for (let i = 0; i < trace().length; i += 1) {
     assert.ok(checkTrace(trace().filter((_, index) => index !== i), 'run-test').some((check) => !check.passed));

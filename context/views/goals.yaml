@@ -12,10 +12,10 @@ goals:
     file: goal--orbital-route-dynamics.yaml
     status: planned
     one_liner: Вернуть игровое покрытие динамики маршрута (перелёты, короткие стоянки, ручной пропуск) после вывода FactorioTest gui-набора.
-  - key: orbital-v2-toggle
-    file: goal--orbital-v2-toggle.yaml
+  - key: orbital-assignment-logic
+    file: goal--orbital-assignment-logic.yaml
     status: active
-    one_liner: "Orbital Logistics v2 — назначения по specs/orbital-assignment-logic.md: обмен между платформами капсулами мода, с планетой — штатной логистикой."
+    one_liner: "Orbital Logistics — исполнения назначений по specs/orbital-assignment-logic.md тикетами T0–T9: пробы движка, статические секции, диспетчер капсул, приёмка, масштаб, снятие легаси."
   - key: toolchain
     file: goal--toolchain.yaml
     status: active

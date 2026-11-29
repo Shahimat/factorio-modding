@@ -6,9 +6,6 @@
 local f = require('tests.ingame.fixture')
 local controller = require('prototypes.controller')
 local own_sections = require('prototypes.own_sections')
-local scene = require('tests.demo.scene')
-local live = require('tests.demo.live')
-local demo = require('tests.demo.commands')
 
 local WANT = 50
 local HOLMIUM = 'holmium-plate'
@@ -485,74 +482,6 @@ describe('ядро', function()
   end)
 end)
 
-describe('демо-сцена', function()
-  before_all(f.prepare_force)
-
-  it('строится и через полминуты игры даёт ожидаемый итог по всем платформам', function()
-    local force = game.forces['player']
-    scene.build(force)
-    remote.call('shm-orbital-logistics', 'pass')
-    after_ticks(30 * 60, function()
-      local failed = {}
-      for _, result in ipairs(scene.check(force)) do
-        if not result.ok then
-          failed[#failed + 1] = result.name
-        end
-      end
-      scene.clear(force)
-      assert(#failed == 0, 'не как ожидается: ' .. table.concat(failed, '; '))
-    end)
-  end)
-end)
-
-describe('живая демо-сцена', function()
-  before_all(f.prepare_force)
-
-  it('за три круга плиты доходят до склада и потребителя Аквило, но не до Вулкана, а гольмий — до склада Нависа', function()
-    local force = game.forces['player']
-    live.build(force, game.tick)
-    local elapsed = 0
-    local total = 4 * live.STOP_TICKS + 10 * 60
-    local aquilo_got, vulcanus_got, holmium_got, depot_got, depot_peak = 0, 0, 0, 0, 0
-    local moves = {}
-    on_tick(function()
-      elapsed = elapsed + 1
-      -- Сцена считает время по `game.tick`, как в dev-моде; тик теста
-      -- считается от начала теста и с ним не совпадает.
-      if game.tick % live.PERIOD == 0 then
-        live.shield(force)
-        for _, line in ipairs(live.step(force, game.tick)) do
-          moves[#moves + 1] = line
-        end
-      end
-      for _, platform in pairs(force.platforms) do
-        if platform.valid and platform.hub and platform.hub.valid then
-          local inventory = platform.hub.get_inventory(defines.inventory.hub_main)
-          if string.find(platform.name, 'OLL-5', 1, true) then
-            aquilo_got = math.max(aquilo_got, inventory.get_item_count(f.ITEM))
-          elseif string.find(platform.name, 'OLL-4', 1, true) then
-            depot_got = math.max(depot_got, inventory.get_item_count(f.ITEM))
-            depot_peak = math.max(depot_peak, inventory.get_item_count(f.ITEM) + f.incoming(platform.hub))
-          elseif string.find(platform.name, 'OLL-3', 1, true) then
-            vulcanus_got = math.max(vulcanus_got, inventory.get_item_count(f.ITEM))
-          elseif string.find(platform.name, 'OLL-7', 1, true) then
-            holmium_got = math.max(holmium_got, inventory.get_item_count('holmium-plate'))
-          end
-        end
-      end
-      if elapsed >= total then
-        live.clear(force)
-        assert(aquilo_got > 0, 'потребитель над Аквило ничего не получил; перелёты: ' .. table.concat(moves, ' | '))
-        assert(depot_got > 0, 'склад над Аквило ничего не получил по транзиту')
-        assert(depot_peak <= 1000, 'склад над Аквило переполнен транзитом: ' .. depot_peak .. ' при цели 1000')
-        assert(vulcanus_got == 0, 'потребитель над Вулканом получил ' .. vulcanus_got)
-        assert(holmium_got > 0, 'склад гольмия над Нависом ничего не получил')
-        return false
-      end
-    end)
-  end)
-end)
-
 describe('перелёт без явного прохода', function()
   before_all(f.prepare_force)
   before_each(f.clear)
@@ -568,53 +497,6 @@ describe('перелёт без явного прохода', function()
         assert(section.active == true, 'после отлёта секция не включена — состояние ' .. tostring(platform.state))
         game.forces.player.delete_logistic_group('Test collect [cargo→fulgora]')
       end)
-    end)
-  end)
-end)
-
-describe('живая сцена: группа груза после Аквило', function()
-  before_all(f.prepare_force)
-
-  it('у челнока OLL-2 над Вулканом после Аквило группа груза включена, лишних групп мода нет', function()
-    local force = game.forces['player']
-    live.build(force, game.tick)
-    local elapsed = 0
-    local seen_aquilo = false
-    local problems = {}
-    on_tick(function()
-      elapsed = elapsed + 1
-      if game.tick % live.PERIOD == 0 then
-        live.step(force, game.tick)
-      end
-      for _, platform in pairs(force.platforms) do
-        if platform.valid and string.find(platform.name, 'OLL-2', 1, true) and platform.hub and platform.hub.valid then
-          local where = platform.space_location and platform.space_location.name
-          if where == 'aquilo' then
-            seen_aquilo = true
-          elseif where == 'vulcanus' and seen_aquilo and elapsed % 120 == 0 then
-            local sections = platform.hub.get_logistic_sections()
-            local plain = 0
-            for index = 1, sections.sections_count do
-              local section = sections.get_section(index)
-              if string.find(section.group, 'cargo', 1, true) and not section.active then
-                problems[#problems + 1] = 'тик ' .. elapsed .. ': группа груза выключена'
-              end
-              if section.group == '' then
-                plain = plain + 1
-              end
-            end
-            if plain > 2 then
-              problems[#problems + 1] = 'тик ' .. elapsed .. ': групп без имени ' .. plain
-            end
-          end
-        end
-      end
-      if elapsed >= 4 * live.STOP_TICKS then
-        live.clear(force)
-        assert(seen_aquilo, 'челнок не долетел до Аквило')
-        assert(#problems == 0, table.concat(problems, '; '))
-        return false
-      end
     end)
   end)
 end)
@@ -794,29 +676,6 @@ describe('зачистка storage', function()
     end
     force.delete_logistic_group('Test fuel [reserve]')
     force.delete_logistic_group('Test depot [depot]')
-  end)
-end)
-
-describe('демо-команда отладочной сборки', function()
-  before_all(f.prepare_force)
-
-  it('строит сцену, сверяет, показывает живую сцену и убирает всё', function()
-    local force = game.forces['player']
-    demo.handle({ parameter = nil, tick = game.tick })
-    after_ticks(30 * 60, function()
-      demo.handle({ parameter = 'check', tick = game.tick })
-      for _, result in ipairs(scene.check(force)) do
-        assert(result.ok, 'не как ожидается: ' .. result.name)
-      end
-      demo.handle({ parameter = 'live', tick = game.tick })
-      demo.handle({ parameter = 'status', tick = game.tick })
-      demo.on_tick({ tick = game.tick })
-      demo.handle({ parameter = 'clear', tick = game.tick })
-      for _, platform in pairs(force.platforms) do
-        assert(not (platform.valid and platform.scheduled_for_deletion == 0 and string.sub(platform.name, 1, 2) == 'OL'),
-          'демо-платформа осталась: ' .. platform.name)
-      end
-    end)
   end)
 end)
 

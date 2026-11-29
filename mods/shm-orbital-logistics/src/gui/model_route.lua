@@ -5,11 +5,9 @@ local route_logic = require('src.gui.overview_route')
 
 local model_route = {}
 
-local function place_link(name)
-  if prototypes.space_location[name] then
-    return { '', '[planet=' .. name .. ']' }
-  end
-  return { '', name }
+local function place_label(name)
+  local prototype = prototypes.space_location[name]
+  return prototype and prototype.localised_name or name
 end
 
 --- PlatformSchedule is a {current, records} snapshot, not a record array.
@@ -48,7 +46,6 @@ function model_route.build(platform, history, index)
       name = name,
       sprite = prototype and ('space-location/' .. name) or 'utility/questionmark',
       label = prototype and prototype.localised_name or name,
-      link = place_link(name),
     }
   end
   return {
@@ -56,6 +53,8 @@ function model_route.build(platform, history, index)
     loop = built.loop,
     active_stop = built.active_stop,
     active_leg = built.active_leg,
+    -- The observed flight leg in words, for the row status.
+    leg = from and to and { from = place_label(from), to = place_label(to) } or nil,
   }
 end
 

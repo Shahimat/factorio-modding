@@ -121,6 +121,7 @@ function apply.filter_patch(player, platform_index, id, patch)
     from = patch.from ~= nil and patch.from or filter.from,
     to = patch.to ~= nil and patch.to or filter.to,
     source = patch.source ~= nil and patch.source or filter.source,
+    sink = patch.sink ~= nil and patch.sink or filter.sink,
     proxy = patch.proxy ~= nil and patch.proxy or filter.proxy,
     supply = patch.supply ~= nil and patch.supply or filter.supply,
     items = patch.items ~= nil and patch.items or filter.items,
@@ -176,12 +177,13 @@ function apply.place_set(event)
   return set
 end
 
---- Предметы доски из её события: строки без имени пропускаются.
+--- Предметы доски из её события: строки без имени пропускаются; качество
+--- записи переносится (без поля — обычное).
 function apply.board_items(event)
   local items = {}
   for _, entry in ipairs(event.payload.items) do
     if entry.name then
-      items[#items + 1] = { name = entry.name, min = entry.min, pos = entry.pos }
+      items[#items + 1] = board_layout.copy_entry(entry, entry.pos)
     end
   end
   return items
@@ -189,31 +191,106 @@ end
 
 --- Новые предметы блока: встроенный блок хранит их в реестре, блок с
 --- ванильной группой пишет их в группу через временного участника на хабе.
+--- Один предмет — одно назначение (specs/orbital-assignment-logic.md):
+--- предмет, занятый другим назначением платформы, не добавляется — панель
+--- предупреждает красной строкой. true — записано.
 function apply.board_set(player, platform_index, id, index, items)
   local platform = platform_of(player, platform_index)
   local _, block = block_of(platform_index, id, index)
   if not (platform and block) then
-    return
+    return false
+  end
+  if apply.reject_foreign(player, platform, id, items) then
+    return false
   end
   if block.group then
     if not vanilla_groups.write(platform.hub, block.group, items) then
-      return
+      return false
     end
   else
     block.items = items
   end
   apply.filter_patch(player, platform_index, id, {})
+  return true
+end
+
+--- Предметы, занятые другим назначением платформы, в это назначение не
+--- идут: запись предупреждения и пересборка модели. true — отказано.
+function apply.reject_foreign(player, platform, id, items)
+  local foreign = filters.foreign_items(platform, id, items)
+  local key, holder = next(foreign)
+  if not key then
+    return false
+  end
+  storage.v2_notices = storage.v2_notices or {}
+  local force = storage.v2_notices[player.force.name] or {}
+  force[platform.index] = force[platform.index] or {}
+  force[platform.index][id] = { item = key, other = holder, tick = game.tick }
+  storage.v2_notices[player.force.name] = force
+  refresh_model(player)
+  return true
 end
 
 --- Перенос предмета на доске блока с позиции `from` на `to` (перетаскивание
 --- с зажатой кнопкой): раскладка читается из блока, а не из снимка панели.
+--- true — предмет переставлен.
 function apply.board_move(player, platform_index, id, index, from, to)
   local platform = platform_of(player, platform_index)
   local _, block = block_of(platform_index, id, index)
   local moved = platform and block and board_layout.move(apply.block_items(platform, block), from, to) or nil
-  if moved then
-    apply.board_set(player, platform_index, id, index, moved)
+  if not moved then
+    return false
   end
+  apply.board_set(player, platform_index, id, index, moved)
+  return true
+end
+
+--- Выбор предмета в пустом слоте: пара «предмет + качество» ложится на слот
+--- с нулём, и окно количества открывается сразу — как пристыкованная полоса
+--- числа в окне выбора игры (решение владельца 2026-11-28). Качество
+--- приходит от выбора игры; nil — обычное (решение владельца 2026-11-29:
+--- фильтры любого качества). `cursor` — экранная точка нажатия на слот, окно
+--- встаёт под ней. Пара, занятая другим назначением платформы, не
+--- добавляется — окно не открывается.
+function apply.board_pick(player, platform_index, id, index, name, quality, pos, cursor)
+  local platform = platform_of(player, platform_index)
+  local _, block = block_of(platform_index, id, index)
+  if not (platform and block) then
+    return
+  end
+  local added = board_layout.add(apply.block_items(platform, block), name, quality, 0, pos)
+  if not added then
+    return
+  end
+  apply.board_set(player, platform_index, id, index, added)
+  apply.open_amount(player, platform_index, id, index, pos, cursor)
+end
+
+--- Новое качество предмета на позиции слота — из окна количества. Такая же
+--- пара на другом слоте этого блока не пишется; пара, занятая другим
+--- назначением платформы, не пишется — панель предупреждает. true —
+--- качество записано.
+function apply.board_quality(player, platform_index, id, index, pos, quality)
+  local platform = platform_of(player, platform_index)
+  local _, block = block_of(platform_index, id, index)
+  local updated = platform and block and board_layout.set_quality(apply.block_items(platform, block), pos, quality) or nil
+  if not updated then
+    return false
+  end
+  return apply.board_set(player, platform_index, id, index, updated)
+end
+
+--- Другой предмет (имя, качество) на позиции слота — из ячейки окна
+--- количества. true — записано; false — пара та же, лежит на другом слоте
+--- блока или занята другим назначением платформы.
+function apply.board_swap(player, platform_index, id, index, pos, name, quality)
+  local platform = platform_of(player, platform_index)
+  local _, block = block_of(platform_index, id, index)
+  local updated = platform and block and board_layout.replace(apply.block_items(platform, block), pos, name, quality) or nil
+  if not updated then
+    return false
+  end
+  return apply.board_set(player, platform_index, id, index, updated)
 end
 
 --- Новый минимум предмета на позиции слота — окно количества.
@@ -227,9 +304,9 @@ function apply.board_min(player_index, platform_index, id, index, pos, value)
   end
 end
 
---- Окно количества предмета на слоте: предмет, текущий минимум, размер
---- стака (ползунок идёт стопками) и экранная точка клика — окно встаёт
---- рядом со слотом.
+--- Окно количества предмета на слоте: предмет с качеством, текущий минимум,
+--- размер стака (ползунок идёт стопками) и экранная точка клика — окно
+--- встаёт рядом со слотом.
 function apply.open_amount(player, platform_index, id, index, pos, cursor)
   local platform = platform_of(player, platform_index)
   local _, block = block_of(platform_index, id, index)
@@ -244,7 +321,7 @@ function apply.open_amount(player, platform_index, id, index, pos, cursor)
   local prototype = prototypes.item[entry.name]
   apply.mount_amount(player.index, {
     player = player.index, platform = platform_index, filter = id, block = index, pos = pos,
-    item = entry.name, value = entry.min or 0, stack = prototype and prototype.stack_size or 100,
+    item = entry.name, quality = entry.quality, value = entry.min or 0, stack = prototype and prototype.stack_size or 100,
     anchor = cursor and { x = cursor.x, y = cursor.y } or nil,
   })
 end
@@ -300,12 +377,17 @@ function apply.block_remove(player, platform_index, id, index)
   apply.filter_patch(player, platform_index, id, { blocks = blocks })
 end
 
---- Включение блока.
+--- Включение блока. Включённый блок с предметом, занятым другим
+--- назначением платформы, не включается — панель предупреждает.
 function apply.block_active(player, platform_index, id, index, active)
   local filter = registry_filter(platform_index, id)
   local blocks = filter and filters.copy_blocks(filter) or nil
   local block = blocks and blocks[index or 0] or nil
   if not block then
+    return
+  end
+  local platform = platform_of(player, platform_index)
+  if active == true and platform and apply.reject_foreign(player, platform, id, apply.block_items(platform, block)) then
     return
   end
   block.active = active == true
@@ -346,7 +428,7 @@ end
 local function copy_items(items)
   local copy = {}
   for position, entry in ipairs(items or {}) do
-    copy[position] = { name = entry.name, min = entry.min, pos = entry.pos }
+    copy[position] = board_layout.copy_entry(entry, entry.pos)
   end
   return copy
 end
@@ -372,6 +454,12 @@ function apply.group_set(player, platform_index, id, index, text, whole)
     return link_block(player, platform_index, id, index, nil, copy_items(items))
   end
   if platform.hub.force.get_logistic_group(name) then
+    -- One item — one assignment: a group that brings an item kept by
+    -- another assignment of this platform is not linked; the pane warns.
+    local linked = vanilla_groups.read(platform.hub.force, name) or {}
+    if apply.reject_foreign(player, platform, id, linked) then
+      return false
+    end
     return link_block(player, platform_index, id, index, name, nil)
   end
   if block.group and whole then
@@ -396,11 +484,12 @@ function apply.group_delete(player, name)
   vanilla_groups.busy = true
   force.delete_logistic_group(name)
   vanilla_groups.busy = false
+  -- Осиротевшие блоки остаются с предметами группы как безымянные; предмет,
+  -- занятый другим назначением, остаётся за назначением с меньшим номером.
   each_linked_block(force, name, function(other, filter, candidate)
     candidate.group = nil
     candidate.items = copy_items(items)
-    filter.items = filters.resolve(other, filter)
-    filters.write(other, filter, nil)
+    filters.resync(other)
   end)
   refresh_model(player)
   return true
@@ -452,8 +541,7 @@ function apply.block_rename(player, platform_index, id, index, text)
     candidate.group = name
     if not renamed[filter] then
       renamed[filter] = true
-      filter.items = filters.resolve(other, filter)
-      filters.write(other, filter, nil)
+      filters.resync(other)
     end
   end)
   refresh_model(player)

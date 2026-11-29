@@ -62,8 +62,58 @@ local function place_column(row, role, label_key, width)
   })
 end
 
+--- Получатель груза транспорта на «Куда» — радиокнопки «Отдаём: Планете /
+--- Платформам / Любому» (решение владельца 2026-11-28): площадке по её
+--- запросу, платформам капсулами мода или любому.
+local function sink_column(row, width)
+  return section({
+    caption('pane-sink'),
+    {
+      component = Radio.name,
+      key = 'v2sink' .. row.index,
+      props = {
+        name = 'shm_ol_v2_sink_' .. row.platform .. '_' .. row.index,
+        captions = {
+          { constants.PREFIX .. '.sink-planet' },
+          { constants.PREFIX .. '.sink-platforms' },
+          { constants.PREFIX .. '.sink-any' },
+        },
+        selected = row.sink == 'platforms' and 2 or (row.sink == 'planet' and 1 or 3),
+        direction = layout.radio_direction(width, 3),
+      },
+      on = { changed = 'sink_changed' },
+    },
+  })
+end
+
+--- Источник пополнения — радиокнопки «Планеты / Платформы / Любой
+--- источник», как «Импорт с» в окне хаба: у запаса — во всю панель, у
+--- транспорта — под «Откуда» в левой колонке мест.
+local function source_column(row, width)
+  return section({
+    caption('pane-source'),
+    {
+      component = Radio.name,
+      key = 'v2source' .. row.index,
+      props = {
+        name = 'shm_ol_v2_source_' .. row.platform .. '_' .. row.index,
+        captions = {
+          { constants.PREFIX .. '.source-planet' },
+          { constants.PREFIX .. '.source-platforms' },
+          { constants.PREFIX .. '.source-any' },
+        },
+        selected = row.source == 'platforms' and 2 or (row.source == 'any' and 3 or 1),
+        direction = layout.radio_direction(width, 3),
+      },
+      on = { changed = 'source_changed' },
+    },
+  })
+end
+
 --- Места по типу: запас — «Откуда», транспорт — «Откуда» и «Куда» в две
---- колонки, склад — «Где».
+--- колонки, склад — «Где». Колонки выровнены по содержимому (решение
+--- владельца 2026-11-29): слева под «Откуда» стоит «Источник», справа под
+--- «Куда» — получатель груза, и ряд не разъезжается по высоте.
 function views.places(row, inner)
   if row.kind == 'transport' then
     local half = math.floor((inner - layout.SECTION_GAP) / 2)
@@ -71,36 +121,28 @@ function views.places(row, inner)
       type = 'flow', direction = 'horizontal',
       style_mods = { horizontal_spacing = layout.SECTION_GAP, vertical_align = 'top' },
       children = {
-        { type = 'flow', direction = 'vertical', style_mods = { width = half }, children = { place_column(row, 'from', 'pane-from', half) } },
-        { type = 'flow', direction = 'vertical', style_mods = { width = half }, children = { place_column(row, 'to', 'pane-to', half) } },
+        { type = 'flow', direction = 'vertical',
+          style_mods = { width = half, vertical_spacing = layout.GAP },
+          children = { place_column(row, 'from', 'pane-from', half), source_column(row, half) } },
+        { type = 'flow', direction = 'vertical',
+          style_mods = { width = half, vertical_spacing = layout.GAP },
+          children = { place_column(row, 'to', 'pane-to', half), sink_column(row, half) } },
       },
     }
   end
   return section({ place_column(row, 'from', row.kind == 'depot' and 'pane-where' or 'pane-from', inner) })
 end
 
---- Пополнение: у запаса и транспорта — источник радиокнопками, как «Импорт
---- с» в окне хаба (планет может быть несколько — их выбирает пикер выше);
---- у склада — кого снабжает, тоже радиокнопками, и прокси.
-function views.intake(row)
+--- Пополнение: у запаса — источник радиокнопками (планет может быть
+--- несколько — их выбирает пикер выше); у склада — кого снабжает, тоже
+--- радиокнопками, и прокси. Источника транспорта здесь нет: он стоит в
+--- колонке мест (views.places).
+function views.intake(row, inner)
+  if row.kind == 'reserve' then
+    return source_column(row, inner)
+  end
   if row.kind ~= 'depot' then
-    return section({
-      caption('pane-source'),
-      {
-        component = Radio.name,
-        key = 'v2source' .. row.index,
-        props = {
-          name = 'shm_ol_v2_source_' .. row.platform .. '_' .. row.index,
-          captions = {
-            { constants.PREFIX .. '.source-planet' },
-            { constants.PREFIX .. '.source-platforms' },
-            { constants.PREFIX .. '.source-any' },
-          },
-          selected = row.source == 'platforms' and 2 or (row.source == 'any' and 3 or 1),
-        },
-        on = { changed = 'source_changed' },
-      },
-    })
+    return nil
   end
   return section({
     caption('pane-supply'),
@@ -118,6 +160,7 @@ function views.intake(row)
               { constants.PREFIX .. '.supply-planet' },
             },
             selected = row.supply == 'planet' and 2 or 1,
+            direction = layout.radio_direction(inner - layout.PROXY_ROW, 2),
           },
           on = { changed = 'supply_changed' },
         },
@@ -190,13 +233,16 @@ function views.block(row, block, inner)
           items = block.items,
           -- Live item data for the slots: name, stock on the hub, in transit.
           live = block.live,
+          -- A short slot goes red only where the assignment can take the
+          -- item now and the block is on.
+          accepts = row.intake_open == true and block.active ~= false,
           available = row.available,
           available_version = row.available_version,
           tags = { v2filter = row.index, card = row.platform, block = block.index },
           columns = layout.board_columns(inner),
           width = inner,
         },
-        on = { changed = 'quota_changed', edit = 'board_edit' },
+        on = { changed = 'quota_changed', edit = 'board_edit', picked = 'board_picked' },
       },
     },
   }
@@ -248,6 +294,25 @@ function views.state(row, inner)
       props = {
         name = 'shm_ol_filter_warning',
         caption = { constants.PREFIX .. '.warning-no-section' },
+        style_mods = { single_line = false, maximal_width = inner, font_color = { 1, 0.3, 0.3 } },
+      },
+    }
+  end
+  -- One item — one assignment: an item kept by another assignment of the
+  -- platform, and an addition refused for that reason, as red lines.
+  for _, notice in ipairs(row.notices or {}) do
+    -- The pair "item + quality" as the game's own rich text: with the
+    -- quality for another quality than normal.
+    local rich = notice.quality and notice.quality ~= 'normal'
+      and ('[item=' .. notice.item .. ',quality=' .. notice.quality .. ']') or ('[item=' .. notice.item .. ']')
+    children[#children + 1] = {
+      component = Label.name, key = 'notice-' .. notice.kind .. '-' .. (notice.key or notice.item),
+      props = {
+        name = 'shm_ol_filter_notice',
+        caption = { '', {
+          constants.PREFIX .. (notice.kind == 'duplicate' and '.warning-duplicate' or '.warning-rejected'),
+          rich, notice.other_caption,
+        } },
         style_mods = { single_line = false, maximal_width = inner, font_color = { 1, 0.3, 0.3 } },
       },
     }

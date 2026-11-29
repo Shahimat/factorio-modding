@@ -24,14 +24,26 @@ local drag = {}
 -- модалки событий не даёт, и предмет не должен оставаться в руке.
 local GHOST_TICKS = 60
 
--- player index -> { element, tooltip, platform, id, from, item, ghost, tick }
+-- A click counts as the end of a drag only this close to the move.
+local MOVED_TICKS = 2
+
+-- player index -> { element, visual, tooltip, platform, id, block, from, item, quality, ghost, tick }
 local armed = {}
 
+-- player index -> tick of the move made by a released drag. The game raises
+-- its click for the slot under the cursor right after the release (the move
+-- itself); that click would open the amount window, so the click handler
+-- asks whether to swallow it (decision of the owner, 2026-11-29).
+local moved = {}
+
 local function tags_of(element)
-  if not (element and element.valid) then
+  if not element then
     return nil
   end
-  return element.tags
+  -- The hover at the release of a drag may name an element the drop has
+  -- just recreated: a call on a destroyed element raises, so it is caught.
+  local ok, tags = pcall(function() return element.valid and element.tags or nil end)
+  return ok and tags or nil
 end
 
 --- Снять значок: убрать из руки предмет, если он там ещё наш.
@@ -39,7 +51,8 @@ local function drop_ghost(player_index)
   local current = armed[player_index]
   local player = game.get_player(player_index)
   local stack = player and player.cursor_stack or nil
-  if current and current.ghost and stack and stack.valid_for_read and stack.name == current.item then
+  if current and current.ghost and stack and stack.valid_for_read and stack.name == current.item
+    and stack.quality.name == (current.quality or 'normal') then
     stack.clear()
   end
   if current then
@@ -56,33 +69,46 @@ local function cancel(player_index)
     drop_ghost(player_index)
   end
   armed[player_index] = nil
-  local element = current.element
-  if element and element.valid then
-    element.toggled = false
-    element.tooltip = current.tooltip
+  local visual = current.visual or current.element
+  if visual and visual.valid then
+    visual.toggled = false
+    visual.tooltip = current.tooltip
   end
 end
 
 --- Нажатие левой кнопки (custom input): на заполненном слоте доски —
---- начать перенос. Любое другое нажатие завершает прежний.
+--- начать перенос. Любое другое нажатие завершает прежний. У неактивного
+--- слота под курсором его невидимая накладка (прозрачная кнопка): подсветка
+--- и подсказка нажатого слота ставятся на приглушённую кнопку рядом с ней.
+local function overlay_button(element)
+  return element.type == 'sprite-button' and string.match(element.name, '__hit_%d+$') ~= nil
+end
+
 function drag.press(player_index, element)
   cancel(player_index)
   local tags = tags_of(element)
   if not (tags and tags.board_slot and tags.board_filled and tags.v2filter and tags.card) then
     return
   end
+  local visual = element
+  if overlay_button(element) then
+    -- The press came to the overlay of a switched-off slot: the highlight
+    -- and the drag tooltip go to the dimmed button next to it.
+    visual = element.parent and element.parent.children[1] or element
+  end
   local current = {
-    element = element, tooltip = element.tooltip,
+    element = element, visual = visual, tooltip = visual.tooltip,
     platform = tags.card, id = tags.v2filter, block = tags.block, from = tags.board_row,
-    item = tags.board_item, tick = game.tick,
+    item = tags.board_item, quality = tags.board_quality, tick = game.tick,
   }
   armed[player_index] = current
-  element.toggled = true
-  element.tooltip = { constants.PREFIX .. '.board-drag-tooltip' }
+  visual.toggled = true
+  visual.tooltip = { constants.PREFIX .. '.board-drag-tooltip' }
   -- The game draws the item in hand itself: one piece, only into an empty hand.
   local player = game.get_player(player_index)
   local stack = player and player.cursor_stack or nil
-  if current.item and stack and player.is_cursor_empty() and stack.set_stack({ name = current.item, count = 1 }) then
+  if current.item and stack and player.is_cursor_empty()
+    and stack.set_stack({ name = current.item, quality = current.quality, count = 1 }) then
     current.ghost = true
   end
 end
@@ -102,8 +128,22 @@ function drag.hover(player_index, element)
   cancel(player_index)
   local tags = tags_of(element)
   if tags and tags.board_slot and tags.v2filter == pressed.id and tags.card == pressed.platform and tags.block == pressed.block then
-    apply.board_move(game.get_player(player_index), pressed.platform, pressed.id, pressed.block, pressed.from, tags.board_row)
+    if apply.board_move(game.get_player(player_index), pressed.platform, pressed.id, pressed.block, pressed.from, tags.board_row) then
+      moved[player_index] = game.tick
+    end
   end
+end
+
+--- Клик сразу после переноса — не действие слота: игра поднимает его для
+--- элемента под курсором в момент отпускания. true — клик глотается.
+function drag.swallows_click(player_index, element)
+  local tick = moved[player_index]
+  moved[player_index] = nil
+  if not tick or game.tick - tick > MOVED_TICKS then
+    return false
+  end
+  local tags = tags_of(element)
+  return tags ~= nil and tags.board_slot == true
 end
 
 --- Клик (нажатие и отпускание на одном элементе) завершает любой перенос:

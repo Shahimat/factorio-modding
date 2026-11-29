@@ -17,6 +17,8 @@ local own_sections = require('prototypes.own_sections')
 local snapshot = require('prototypes.snapshot')
 local depot = require('prototypes.depot')
 local filters = require('prototypes.filters')
+local pods = require('prototypes.pods')
+local dispatcher = require('prototypes.dispatcher')
 
 local controller = {}
 
@@ -26,11 +28,94 @@ local function enabled()
   return settings.global[controller.SETTING].value == true
 end
 
+--- Диспетчер капсул: один проход с бюджетом капсул. Индекс орбит держится
+--- по событиям — смена места платформы (controller.on_platform_changed) и
+--- правка назначений (filters.changed_hook), — и сверяется раз в круг
+--- (rebuild_portions), поэтому порция не читает положения всех платформ.
+local function dispatch(indexed, tick)
+  dispatcher.pass(indexed, tick)
+end
+
 --- Порций прохода: раз в `SLICE_TICKS` обрабатывается одна, полный круг —
 --- раз в секунду. Замер V-10: полный проход по 40 платформам с 4×40
 --- фильтрами стоит ~4 мс, порция — шестую часть.
 controller.SLICES = 6
 controller.SLICE_TICKS = 10
+
+--- Замер шагов порции (только у стенда): function(вид) -> function() —
+--- начало и конец замера шага; nil — шаги не измеряются.
+controller.meter = nil
+
+--- Легаси-склады ищутся по меткам в именах групп раз в столько кругов,
+--- пока направленного состояния нет, и каждый круг, когда оно есть: на
+--- карте с назначениями v2 поиск меток — чтение секций всех хабов только
+--- ради новых меток. Полный проход (remote.pass, смена настройки) ищет
+--- всегда.
+controller.LEGACY_SCAN_CIRCLES = 10
+local circles = 0
+
+--- Порции управляемых платформ по остатку индекса, список легаси-платформ
+--- и все живые платформы: пересобираются раз в круг при зачистке (и по
+--- правке назначений), чтобы порция не читала индексы всех платформ. Это
+--- производный кеш живых объектов: он одинаков у всех участников
+--- мультиплеера, потому что строится в одном тике из состояния игры, и в
+--- storage не хранится.
+local portions = nil
+
+local function rebuild_portions(all)
+  local managed = {}
+  for part = 0, controller.SLICES - 1 do
+    managed[part] = {}
+  end
+  local legacy, indexed = {}, {}
+  for _, platform in ipairs(all) do
+    local index = platform.index
+    indexed[#indexed + 1] = { index = index, platform = platform }
+    if filters.managed(platform) then
+      local list = managed[index % controller.SLICES]
+      list[#list + 1] = platform
+      -- Место платформы — в кеш записи (filters.locate), её роли — в индекс
+      -- орбит диспетчера: событие прилёта приходит не всегда (загрузка
+      -- сохранения, установка места скриптом), а порция контроллера и
+      -- проход диспетчера место больше не читают.
+      dispatcher.index(platform)
+    else
+      legacy[#legacy + 1] = platform
+    end
+  end
+  portions = { managed = managed, legacy = legacy, indexed = indexed, all = all }
+end
+
+--- Правка назначений платформы (filters.write, filters.remove): диспетчер
+--- переиндексирует её сразу, а порции круга пересобираются ближайшей
+--- порцией — платформа могла перейти между управляемыми и легаси.
+filters.changed_hook = function(platform)
+  dispatcher.index(platform)
+  portions = nil
+end
+
+local function legacy_due()
+  -- Без платформ вне реестра искать легаси-метки не в ком.
+  if portions and #portions.legacy == 0 then
+    return false
+  end
+  circles = circles + 1
+  if storage.depot_hubs and next(storage.depot_hubs) then
+    return true
+  end
+  return circles % controller.LEGACY_SCAN_CIRCLES == 1
+end
+
+--- Есть ли платформа в кеше круга (сравнение по индексу, без чтения API).
+local function has_platform(indexed, platform)
+  local index = platform.index
+  for _, entry in ipairs(indexed) do
+    if entry.index == index then
+      return true
+    end
+  end
+  return false
+end
 
 local function platforms()
   local list = {}
@@ -63,6 +148,7 @@ local function sweep()
   orbit.prune(alive)
   platform_state.prune(alive)
   cache.prune_hubs(hubs)
+  dispatcher.prune(alive)
   return list
 end
 
@@ -88,6 +174,14 @@ function controller.take_over(platform)
   if not filters.managed(platform) then
     return
   end
+  local entry = storage.v2[platform.index]
+  -- Перехват выполнен один раз: легаси-состояние на хабе с назначениями
+  -- больше не появляется, а порция контроллера зовёт перехват каждые
+  -- 10 тиков. После ре-дискавери и обновления мода флаг снимается
+  -- (filters.migrate, filters.rewrite_all).
+  if entry.taken_over then
+    return
+  end
   local hub = platform.hub
   if not (hub and hub.valid) then
     return
@@ -103,6 +197,7 @@ function controller.take_over(platform)
     platform_state.clear(platform.index)
   end
   orbit.drop(platform.index)
+  entry.taken_over = true
 end
 
 --- Обрабатывает переданные платформы. Соседей по орбите, не попавших в
@@ -182,13 +277,16 @@ local function process(list)
 end
 
 --- Полный проход по всем хабам всех сил: для тестов, `remote` и смены
---- настройки.
+--- настройки. Миграция реестра — до пересбора порций: восстановленные
+--- записи сразу попадают в управляемые.
 function controller.pass()
   local all = sweep()
   filters.migrate()
+  rebuild_portions(all)
   local prepared = enabled() and depot.prepare(all, snapshot.of_hub)
   process(all)
   if prepared then depot.dispatch(prepared) end
+  if enabled() then dispatch(portions.indexed, game.tick) end
   cache.prune_groups()
 end
 
@@ -197,40 +295,74 @@ function controller.slice(event)
   local slice = math.floor(event.tick / controller.SLICE_TICKS) % controller.SLICES
   if slice == 0 then
     -- Граница круга: зачистка записей удалённых платформ и исчезнувших
-    -- групп — окно `seen_groups` к этому моменту покрывает полный круг.
-    sweep()
+    -- групп — окно `seen_groups` к этому моменту покрывает полный круг —
+    -- и пересборка порций по списку зачистки.
+    local meter = controller.meter and controller.meter('slice-circle')
+    local all = sweep()
     cache.prune_groups()
+    rebuild_portions(all)
+    if meter then meter() end
   end
-  local all = platforms()
+  if not portions then
+    rebuild_portions(platforms())
+  end
+  -- Хаб под назначениями v2: перехват и включение по месту применяются
+  -- порционно, как легаси-решение; порция берётся из кеша круга.
+  local meter = controller.meter and controller.meter('slice-managed')
+  if enabled() then
+    for _, platform in ipairs(portions.managed[slice]) do
+      local hub = filters.hub_of(platform)
+      if hub and hub.valid then
+        controller.take_over(platform)
+        filters.apply(platform)
+      end
+    end
+  end
+  if meter then meter() end
   local list = {}
-  for _, platform in ipairs(all) do
-    if platform.index % controller.SLICES ~= slice then
-      -- не своя порция
-    elseif filters.managed(platform) then
-      -- Хаб под фильтрами v2: перехват и фазы применяются порционно, как
-      -- легаси-решение.
-      controller.take_over(platform)
-      filters.apply(platform)
-    else
+  for _, platform in ipairs(portions.legacy) do
+    if platform.index % controller.SLICES == slice and platform.valid and platform.hub and platform.hub.valid
+      and not filters.managed(platform) then
       list[#list + 1] = platform
     end
   end
   -- Prepare получает все платформы: карта живых хабов должна покрывать
-  -- каждую порцию, иначе зачистка стирает состояние чужих порций.
-  local prepared = slice == 0 and enabled() and depot.prepare(all, snapshot.of_hub)
+  -- каждую порцию, иначе зачистка стирает состояние чужих порций. Поиск
+  -- легаси-складов по меткам — по расписанию (legacy_due).
+  local prepared = slice == 0 and enabled() and legacy_due()
+    and depot.prepare(portions.all, snapshot.of_hub)
   if #list > 0 then
     process(list)
   end
   if prepared then depot.dispatch(prepared) end
+  meter = controller.meter and controller.meter('slice-dispatch')
+  if enabled() then dispatch(portions.indexed, event.tick) end
+  if meter then meter() end
 end
 
 --- Смена состояния одной платформы — прилёт, отлёт: обработать только её.
+--- Диспетчер узнаёт новое место сразу и делает проход по её орбите.
+--- Легаси-склады готовятся только при имеющемся направленном состоянии:
+--- искать новые метки по событию каждой платформы — чтение всех хабов.
 function controller.on_platform_changed(event)
   local platform = event.platform
   if platform and platform.valid and platform.hub and platform.hub.valid and platform.scheduled_for_deletion == 0 then
-    local prepared = enabled() and depot.prepare(platforms(), snapshot.of_hub)
+    filters.locate(platform)
+    local legacy_state = storage.depot_hubs ~= nil and next(storage.depot_hubs) ~= nil
+    local prepared = enabled() and legacy_state and depot.prepare(platforms(), snapshot.of_hub)
     process({ platform })
     if prepared then depot.dispatch(prepared) end
+    if enabled() then
+      dispatcher.index(platform)
+      -- Список платформ с индексами — из кеша круга; новая платформа,
+      -- которой в нём нет, перестраивает кеш.
+      local indexed = portions and portions.indexed or nil
+      if not indexed or not has_platform(indexed, platform) then
+        rebuild_portions(platforms())
+        indexed = portions.indexed
+      end
+      dispatcher.pass(indexed, event.tick)
+    end
   end
 end
 
@@ -238,6 +370,8 @@ end
 --- груза и фильтры v2. Вызывается выключением настройки — путь перед
 --- удалением мода.
 function controller.release_all()
+  pods.settle_pending()
+  dispatcher.reset()
   filters.release_all()
   depot.release_all()
   for _, platform in ipairs(platforms()) do
@@ -249,6 +383,7 @@ function controller.release_all()
   platform_state.reset()
   cache.reset()
   orbit.reset()
+  portions = nil
 end
 
 --- Миграции сохранений прежних версий: записи удалённых платформ и хабов
@@ -271,6 +406,10 @@ function controller.migrate()
   cache.prune_hubs(hubs)
   platform_state.migrate(by_index)
   filters.migrate()
+  -- Назначения переписываются по текущей схеме: роли прежней тумблерной
+  -- схемы (pull, lock) снимаются, статические секции включаются по месту.
+  filters.rewrite_all()
+  dispatcher.reset()
 end
 
 --- Жизненный цикл домена: смена конфигурации/версий модов.
@@ -289,6 +428,9 @@ function controller.on_setting_changed(event)
     return
   end
   if settings.global[controller.SETTING].value then
+    -- После включения секции назначений пишутся заново по сохранившемуся
+    -- реестру.
+    controller.migrate()
     controller.pass()
   else
     controller.release_all()

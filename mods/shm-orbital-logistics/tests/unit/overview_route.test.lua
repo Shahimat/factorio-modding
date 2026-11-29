@@ -56,4 +56,21 @@ describe('overview route loop', function()
     assert_eq(route.build(stops, 1, 'aquilo'), { stops = stops, loop = true })
     assert(route.build(stops, nil, nil, 'fulgora', 'nauvis').active_leg == 3)
   end)
+
+  it('a loop that does not fit is a window around the centre, closing into a circle', function()
+    -- Ten stops, the centre at the first: three on the left close over the end.
+    assert_eq(route.window(10, 1, 3), { 8, 9, 10, 1, 2, 3, 4 })
+    -- The centre in the middle of the schedule.
+    assert_eq(route.window(10, 5, 3), { 2, 3, 4, 5, 6, 7, 8 })
+    -- The centre near the end: three on the right close over the start.
+    assert_eq(route.window(10, 9, 3), { 6, 7, 8, 9, 10, 1, 2 })
+    -- A narrow header shows fewer stops on each side.
+    assert_eq(route.window(10, 5, 1), { 4, 5, 6 })
+    assert_eq(route.window(10, 5, 0), { 5 })
+    -- Everything that fits in one line is no window.
+    assert(route.window(7, 1, 3) == nil)
+    assert(route.window(3, 2, 3) == nil)
+    -- Without a centre the first stop is the centre.
+    assert_eq(route.window(5, nil, 1), { 5, 1, 2 })
+  end)
 end)

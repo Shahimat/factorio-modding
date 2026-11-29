@@ -1,8 +1,6 @@
 -- The hub or landing pad window closed — the modal regains its remembered
 -- size and position.
-local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
-local gui_engine = require('gui-engine.init')
 local engine_api = require('src.gui.engine')
 
 local function guarded(handle)
@@ -23,12 +21,9 @@ local function handle(event)
   if not (player and key and engine_api.window_location_saved(key)) then
     return
   end
-  local size = layout.window(engine_api.screen_width(player), engine_api.screen_height(player))
-  engine_api.window_set_props(key, {
-    platforms = gui_engine.ref({ constants.MODEL_FORCES, player.force.name, 'platforms' }),
-    width = size and size.width or 1100,
-    height = size and size.height or 800,
-  })
+  -- The same props as at the opening: the model reference, the sizes and the
+  -- planet of the pipette.
+  engine_api.window_set_props(key, engine_api.window_args(player).props)
   engine_api.window_location_restore(key)
 end
 

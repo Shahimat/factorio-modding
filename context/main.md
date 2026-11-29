@@ -5,282 +5,538 @@
 и `.agents/skills/startup/SKILL.md`. Это не dump фактов и не журнал прогресса.
 Запись снимается только после переноса знания или явной отмены основания.
 
-## 2026-11-27, пауза владельца — шестой раунд сделан, не застейджен и не закоммичен
+## 2026-11-29, второй раунд правок по живому прогону — T21–T26 сделаны, ждут записи и живого прогона
 
-Приоритет: живой прогон владельца по manual test-orbital-manually (новые
-и изменённые шаги 1–3, 7–9, 19, 21), затем решение по открытым вопросам
-ниже. В индексе по-прежнему пять тикетов прежней сессии (запись ниже);
-правки этой сессии лежат поверх них в рабочей копии незастейдженными, в
-тех же файлах — разделять или коммитить одним, решает владелец.
+Сделано по шести замечаниям владельца после живого прогона раунда T17–T20
+(решения — CHANGELOG 2026-11-29): «Источник» транспорта стоит под «Откуда»
+в одном ряду с «Куда» и «Отдаём» (T21); текста положения в строке платформы
+нет — положение читается подсветкой и тултипами (T22); окно числа больше не
+открывается при нажатии на приглушённый слот, перенос с него работает —
+накладка стала прозрачной кнопкой игры, клик после переноса глотается (T23);
+качество сквозное — предмет есть пара «имя + качество» в реестре, секциях
+хаба, недостаче, капсулах и панели, пустой слот предлагает нативный выбор
+игры «предмет с качеством», окно числа — вторая модалка фильтра с ячейкой
+выбора, кнопкой качества, ползунком, полем и галочкой (T25; замечание про
+счёт качества T24 закрыто им же — см. ниже); пипетка Q (T26; уточнение
+владельца — пипетка это состояние курсора с иконкой, как в игре): над
+остановкой маршрута или планетой пикера кладёт в курсор скрытый предмет
+«иконка планеты», над заполненным слотом — одну штуку пары «предмет +
+качество»; пикеры не меняются, левый клик по пустому «+» или выбранной
+планете вставляет или заменяет, «+» всегда на месте. Канон —
+entity orbital-logistics (абзац «Качество», слот, пипетка), behaviors
+orbital-v2-detail-edits, orbital-one-item-one-assignment,
+orbital-route-shows-schedule-loop, specs/orbital-assignment-logic.md
+(правило качества); engine-факты — engine-ui-simulations (накладка
+switched-off слота, жест переноса, клавишный custom input без element,
+control_press); движок и стенд — entities gui-engine (PROPERTY_NIL) и
+ui-test-engine (шаги drag_to и control).
 
-Сделано, канон обновлён:
+T24 — что показала проверка: `LuaInventory.get_contents()` хаба качество
+различает (ключи `имя|качество`), а счёт вёлся только по обычному качеству
+по прежнему правилу (T11); снимок владельца «4.0k при 2.0k обычных и 2.0k
+редких» на стенде не воспроизвёлся (100 обычных + 100 редких → 2.0k,
+run-7Lr0Ri). С T25 слот считает качество своей пары. Если в живой игре
+тултип снова покажет сумму — нужен снимок с количеством плит каждого
+качества на платформе.
 
-- Дизайн: `specs/orbital-assignment-logic.md` — единственный документ
-  дизайна (правила владельца дословно + исполнение капсулами мода, «один
-  предмет — одно назначение», количества, границы, сценарии приёмки).
-  `specs/orbital-toggle-design.md` удалён из рабочей копии по решению
-  владельца (записи раундов не ведутся; удаление не застейджено). Ссылки
-  переведены: цель orbital-v2-toggle, entity, gui README, заголовок
-  `prototypes/filters.lua`, CHANGELOG 2026-11-27.
-- Визуальные замечания 1–7 из живой игры: выбор типа глифом, урна группы у
-  карандаша, тултип слота (имя, наличие/в пути, описание игры), груз в
-  пути (обводка и число), только доступные предметы в пустом слоте, клик
-  по остановке маршрута, значок переноса предметом в руке. Устройство и
-  решения — entity orbital-logistics (v2_scheme), behavior
-  orbital-v2-detail-edits и новый orbital-route-stop-opens-remote-view.
-- Замер капсул 50/200/300 платформ: факты 2026-11-27 в entity
-  engine-space-platforms (порция 25 получателей с бюджетом 6 — 0,22 мс;
-  потолок задаёт получатель, ~0,35 капсулы/с), пробы `pods`/`hatches` и
-  починенный раннер в `poc/shm-orbital-logistics-probe/depot/`.
-- gui-engine: статические свойства (`static` + `static_version`) для
-  длинного фильтра выбора — README, entity, behavior
-  gui-engine-reactive-components.
+Файлы по тикетам (лежат нестейдженными поверх стейджа T0–T5 и раундов
+T10–T20 в тех же путях; делят одни файлы):
 
-Проверки: unit Lua мода 118/118, gui-engine 40/40; нативный профиль
-orbital-v2 PASS `.work/ui-test-engine/run-vxdLig`, negative FAIL/1
-`run-zvznVg`; gui-engine native PASS `run-ra8J0U`; профиль orbital PASS
-`run-g9oD3u`; `npm run check` зелёный. Одноразовые пробы значка —
-`.work/ol-probe/` (раннер `run-probe.mts` со спекой из /tmp, эфемерно):
-`run-dragghost-hMF5vC` — рука берёт предмет на нажатии, очищается после
-переноса, отмены, клика и через 60 тиков без событий; `run-itemsdump-*`.
+- T21 — `shared/detail_views.lua` (source_column, places), feat/
+  `platform_detail_gui.lua` (сборка панели без nil-элементов);
+- T22 — feat/`platform_row_gui.lua`, `src/gui/model.lua` (поля status и
+  location_label сняты), ключи status-orbit/status-flight/status-flight-leg
+  ×11 локалей (удалены);
+- T23 — `shared/drag.lua` (swallows_click, overlay_button),
+  `events/on_gui_click.lua`, `widget/filter_board_gui.lua` (накладка —
+  `universe_planet_button`), `shared/apply.lua` (board_move возвращает
+  true), `packages/ui-test-engine` (`drag_to` в scenario-driver.lua,
+  action `mouse_drag` в protocol.ts и его тесте), профиль (шаг drag);
+- T25 — prototypes/`item.lua` (`key_of`, `quality_of`),
+  `vanilla_groups.lua`, `filters.lua` (пара в resolve, own_items,
+  foreign_of, compile, deficit, normalize, same_slots, write_section,
+  rediscover_items), `dispatcher.lua`, `pods.lua` (capacity/send с
+  качеством); `shared/board_layout.lua` (пара, set_quality, replace),
+  `shared/detail_model.lua`, `shared/detail_views.lua` (предупреждение с
+  качеством), `widget/filter_board_gui.lua` (`item-with-quality`, маркер,
+  теги board_quality), feat/`amount_gui.lua` (вторая модалка),
+  `shared/apply.lua` (board_quality, board_swap, board_pick с качеством),
+  feat/`platform_detail_gui.lua`, `overview_layout.lua` (AMOUNT_WIDTH),
+  `shared/drag.lua` (призрак с качеством); ключи amount-item-tooltip,
+  amount-quality-tooltip ×11; `packages/gui-engine` (`PROPERTY_NIL` в
+  shared/constants.lua, render.lua, tests/unit/render.test.lua); адаптер
+  (debug_board_quality, debug_close_amount), профиль; спека.
+- T26 — `custom_inputs.lua` (`shm-ol-pipette`), `src/gui/pipette_items.lua`
+  (скрытые предметы пипетки: планеты со своей иконкой, запас 16 предметов
+  со значком луны для спутников; `data.lua` их подключает),
+  `shared/constants.lua` (INPUT_PIPETTE, PIPETTE_ITEM, PIPETTE_MOON,
+  PIPETTE_MOONS), `shared/pipette.lua` (рука как пипетка: отложенная
+  укладка предмета, отпускание, выметание заглушек; для стенда —
+  `force`), `shared/hover.lua`, `events/on_pipette.lua`,
+  `events/on_cursor_stack_changed.lua`, `events/on_gui_leave.lua`,
+  `events/on_gui_hover.lua`, `src/gui/engine.lua` (закрытие модалки
+  отпускает пипетку; после отчёта — on_load сохранения без хранилища мода
+  больше не падает; unit-тест tests/unit/engine_lifecycle.test.lua),
+  `control.lua` (крючки on_player_cursor_stack_changed и шаг тика pipette),
+  `widget/places_picker_gui.lua` (действия press/remove под пипеткой),
+  `widget/route_bar_gui.lua` (тег route_place, hover), адаптер
+  (debug_pipette, debug_pipette_planet), профиль; ключ pipette-moon и
+  [controls] shm-ol-pipette ×11; `packages/ui-test-engine` (шаг `control` в
+  scenario-driver.lua, action `control` в protocol.ts). Снято после
+  уточнения владельца: проп `paste` вниз до пикеров, крючок publish в
+  хранилище движка, кнопка-планета вместо «+`.
 
-Ждут решения владельца (не в очереди задач):
+  После второго отчёта — «?» в пикере (префиксы заглушек совпадали:
+  заглушка луны читалась как планета `moon-1`; планеты модов без
+  одиночного `icon` попадали в запас лун): префиксы разведены
+  (`shm-ol-planet-<имя>`, `shm-ol-pipette-moon-N`,
+  `shm-ol-pipette-planet-N` — запас для планет без своей иконки;
+  `pipette_items.lua` берёт иконку из `icon` или первого слоя `icons`),
+  пикер вставляет только существующее расположение, unit-тест
+  tests/unit/pipette.test.lua. После третьего — стенд «вис» на шаге вставки
+  с открытым окном «Set the filter»: закрытие окна игры пересозданием «+» в
+  обработчике клика было гонкой; вставка перенесена на нажатие кнопки
+  (`events/on_filter_press.lua` dispatch'ит действие пикера с synthetic
+  event до обработки клика игрой, «+» пересоздаётся всегда при планете в
+  руке, клик по «+» при планете в руке глотается) — окно выбора игры не
+  открывается; PASS — run-sAdPdO (184 строки PASS; также run-dleHxe и два
+  параллельных экземпляра run-xNCu3d, run-A94U92), negative FAIL/1 —
+  run-dHdXpw; world-набор assignments PASS run-assignments-KrHnmp (155),
+  negative FAIL/1 run-assignments-Jzok08; неизвестное имя не попадает в
+  пикер — проверка профиля, заглушки спутника и планеты без иконки — unit
+  (tests/unit/pipette.test.lua; на стенде нет ни одного спутника).
 
-- Значок переноса: предмет в руке настоящий — до 60 тиков после
-  отпускания вне модалки игрок может потратить его действием без событий
-  мода (один предмет). После живого прогона решить: оставить, сжечь окно
-  или снять значок.
-- Обслуживает ли диспетчер капсул запросы ванильных платформ без
-  назначений (флаг отдачи платформам всегда выключен) — записано в
-  description цели.
-- Технические предметы чужих модов без `hidden` в выборе (насос
-  «invisible-throughput-limiter-pump») — правило не выбрано; записано в
-  description цели.
+Проверки на финальном коде (Factorio 2.1.25 Linux x64): world-набор
+assignments PASS `.work/ui-test-engine/run-assignments-KrHnmp` (155
+проверок), негативный FAIL/1 `run-assignments-Jzok08`; профиль orbital-v2
+PASS `run-sAdPdO` (184 строки PASS; шаги drag и control драйвера;
+дополнительно PASS run-dleHxe и два параллельных экземпляра run-xNCu3d,
+run-A94U92), негативный FAIL/1 `run-dHdXpw`; unit Lua мода 143/143,
+gui-engine 41/41; `npm run check`, `check:mod`, `check-lua` зелёные.
+После первого отчёта
+раунда владелец принёс три вещи: ошибка on_load сохранения без хранилища
+мода («attempt to index field 'model'» — исправлена, unit-тест
+engine_lifecycle), ошибка загрузки `Unknown flag "hidden"` у предмета
+пипетки (hidden — свойство), и замечание к пипетке: «+» с кнопкой-планетой
+выглядел как мгновенная копия в оба пикера и убирал пустой фильтр —
+пипетка переделана на состояние курсора (см. T26).
+
+Что стенд не видит — закрыть живым прогоном manual test-orbital-manually:
+окна выбора игры из мода (список «предмет с качеством» и список качеств,
+шаги 7–8), сама рука пипетки — иконка планеты в курсоре после Q, предмет
+в курсоре после Q над слотом и вставка кликом по пустому слоту (тестовый
+игрок симуляции не держит предмет — на стенде рука подменена; шаги 6–7),
+тултип с качеством и маркер качества на слоте (шаг 21), перенос с
+приглушённого слота и правый клик по нему (шаги 9, 21), «Источник» под
+«Откуда» (шаг 19), отсутствие текста положения в строке и окно маршрута
+(шаги 1, 22). Тем же прогоном закрываются непроверенные вживую шаги
+прежних раундов (разделы ниже).
+
+Ждут решения владельца (вне очереди задач):
+
+- Спутники планет (например, Мулуна) создаются игрой на лету, без прототипа
+  на стадии данных и без файла иконки, а иконка предмета — только файл:
+  в курсоре у спутника общий значок луны (`signal-moon`), какая именно
+  луна в руке, мод помнит. Если нужен настоящий вид каждого спутника в
+  курсоре — только свои картинки в моде (отдельный тикет).
+- Вторая модалка сделана как выбор владельца «нативный выбор игры»: клик
+  по пустому слоту открывает список игры с качеством, после выбора — окно
+  числа (ячейка, качество, ползунок, поле, галочка); клик по ячейке окна
+  меняет предмет. Если нужен список внутри самой модалки — отдельный тикет.
+- «Отдаём» на широкой модалке идёт в ряд (влезает); столбиком — только в
+  узкой панели (`layout.radio_direction`). Если столбик нужен всегда — одна
+  константа.
+- Открытые вопросы раздела 2026-11-28 — все в силе. Предохранитель «вызов
+  имени, не объявленного в файле» — одноразовый скрипт вне репозитория.
+
+Следующее по очереди — T6 цели orbital-assignment-logic: снять
+легаси-контроллер, направленные склады и оставшийся FactorioTest-набор.
+
+Сообщения коммитов раунда (по одному на тикет, в порядке):
+
+```
+fix(orbital): keep the source radio under the places row of a transport
+
+- move the source radio of a transport into the places row, under From, so the row with To and the delivery radio does not push it down
+- add the absent intake view of a transport without a gap in the pane and check the radio in place with the native profile
+- record the layout in the entity, the behavior and the manual
+```
+
+```
+feat(orbital): drop the position text from the platform row
+
+- remove the orbit and flight status label from the row header: the position reads from the highlighted stop or arrow and their tooltips
+- drop the status and location fields of the row snapshot and the three locale keys in 11 languages
+- check the leg tooltip with the native profile and record the decision in the behavior, the entity and the manual
+```
+
+```
+fix(orbital): let a drag start on a switched-off slot without opening the amount window
+
+- make the overlay of a switched-off slot a transparent button of the game: a non-button overlay raised its click at the press and no hover at the release, so the window opened at once and the item never moved
+- swallow the click the game raises right after a drag move
+- give the stand a drag step (mouse down, move, mouse up) with its protocol action, check the drag from a switched-off slot in the native profile and record the engine facts
+```
+
+```
+feat(orbital): let a filter hold an item of any quality
+
+- make an assignment item the pair "item + quality" through the registry, the hub sections, the shortage, the pod dispatcher and the panel counts, with records without a quality read as normal
+- offer the game's own item-with-quality choice in an empty slot and show the quality mark of a slot; make the amount window the second modal of a filter with the item cell, the quality choice, the slider, the field and the confirm, and apply the pair rule of one item — one assignment
+- let the engine reset a property to nil, cover the pair rules with unit tests and the quality flow with the native profile, and record the rule in the spec, the behaviors, the entity and the changelog
+```
+
+```
+feat(orbital): add the pipette for planets and filter items
+
+- bind Q as a non-consuming input: over a route stop or a picker planet it puts the hidden item "planet icon" of that place into the player's hand (a moon or a planet without an icon of its own gets a pooled icon), over a filled slot one piece of the pair "item + quality"; the element under the cursor is the last hovered one since a key input names none, and the hand is filled a few ticks later so the pipette of the game does not clear it
+- keep the pickers unchanged under the pipette and paste the planet at the press of the button on their "+" (the "+" is recreated, so the chooser of the game never opens) or over a chosen planet, accept known space locations only, sweep the proxy items out of the player's inventories once the hand lets them go, and keep the load of a save without the gui storage of the mod safe
+- give the stand a key step with its protocol action, cover the proxy kinds with a unit test, check the key and the paste with the native profile (the hand of the simulation player is emulated) and record the design in the behaviors, the entity and the manual
+```
+
+## 2026-11-29, раунд правок по живому прогону — T17–T20 сделаны, ждут записи и живого прогона
+
+Сделано по четырём замечаниям владельца после живого прогона раунда
+T10–T16 (решения — CHANGELOG 2026-11-29): «Отдаём» перенесён под «Куда»
+(T17); тултип перелёта и статус «В полёте: <откуда> → <куда>» — словами,
+без иконок в тултипах (T18); модалка — 55 % экрана до 1100, длинный цикл
+расписания — скользящим окном вместо переноса строками, радиокнопки в узкой
+панели столбиком (T19); неактивный слот приглушён, как выключенная секция
+хаба, клик и наведение принимает невидимая накладка (T20). Канон — entity
+orbital-logistics, behaviors orbital-route-shows-schedule-loop,
+orbital-v2-detail-edits; engine-факты — engine-ui-simulations (приглушение
+выключенного sprite-button и накладка empty-widget; метка native locator за
+краем ячейки с отрицательными отступами).
+
+Файлы по тикетам (лежат нестейдженными поверх стейджа T0–T5 и раунда
+T10–T16 в тех же путях; делят одни файлы — разделять или идти одним
+коммитом, решает владелец):
+
+- T17 — `shared/detail_views.lua` (sink_column), профиль orbital-v2;
+- T18 — `src/gui/model_route.lua` (place_label, route.leg),
+  `widget/route_bar_gui.lua` (тултипы плеч), `feat/platform_row_gui.lua`
+  (status-flight-leg), ключ ×11 локалей, unit `overview_route.test.lua`,
+  профиль (платформа `loop`, LOOP_STOPS);
+- T19 — `overview_layout.lua` (window, route_reach, radio_direction,
+  PROXY_ROW), `overview_route.lua` (window), `route_bar_gui.lua`,
+  `radio_gui.lua` (проп direction), `detail_views.lua`, unit
+  `overview_layout.test.lua` и `overview_route.test.lua`, профиль;
+- T20 — `shared/slot_state.lua`, `widget/filter_board_gui.lua` (накладка
+  `__hit_`), `shared/drag.lua`, board-slot-tooltip ×11, unit
+  `slot_state.test.lua`, `tests/ui/adapter.lua` (журнал hover,
+  debug_hovers), профиль, `packages/ui-test-engine/src/profiles.ts`.
+
+Проверки на финальном коде (Factorio 2.1.25 Linux x64): world-набор
+assignments PASS `.work/ui-test-engine/run-assignments-6DMrwV` (155
+проверок), негативный FAIL/1 `run-assignments-8BLXj8`; профиль orbital-v2
+PASS `run-XNuHw2` (173 проверки), негативный FAIL/1 `run-JL9s8k`; unit Lua
+135/135; `npm run check`, `check:mod`, `check-lua` (101 файл) зелёные.
+Снимок `run-uen33f/script-output/ui-test/after.png` просмотрен: приглушённый
+слот и окно маршрута выглядят как задумано.
+
+Что стенд не видит — закрыть живым прогоном manual test-orbital-manually:
+окно маршрута и его сдвиг при прилёте, тултип стрелки и статус в полёте
+(шаги 1, 22); ширина окна и радиокнопки столбиком у суженной рядом с хабом
+модалки (шаги 1, 5, 25); клик, правый клик и тултип приглушённого слота
+(шаги 8, 21); «Отдаём» под «Куда» (шаги 19, 35). Тем же прогоном
+закрываются непроверенные вживую шаги прежних раундов (разделы ниже).
+
+Ждут решения владельца (вне очереди задач):
+
+- «Отдаём» на широкой модалке идёт в ряд — в колонку «Куда» помещается;
+  столбиком — только в узкой панели (`layout.radio_direction`, порог 310).
+  Если столбик нужен всегда — одна константа.
+- Открытые вопросы раздела 2026-11-28 ниже — все в силе. Предохранитель
+  «вызов имени, не объявленного в файле» этого раунда — одноразовый скрипт
+  вне репозитория, в toolchain не переносился.
+
+Следующее по очереди — T6 цели orbital-assignment-logic: снять
+легаси-контроллер, направленные склады и оставшийся FactorioTest-набор.
+
+Сообщения коммитов раунда (по одному на тикет, в порядке):
+
+```
+feat(orbital): put the delivery radio of a transport under its destination
+
+- move the delivery radio from its own block into the To column right under the planet picker, so the receiver of the cargo reads next to the place it is delivered to
+- add the column to the places view of the detail panel and keep the planet picker unchanged
+- check the radio in place with the native profile and record the layout in the entity, the behavior and the manual
+```
+
+```
+feat(orbital): name the flight legs of the route in words
+
+- give each route arrow a tooltip with the names of its two planets as text, and the active one the flight from the last visited planet to the next one
+- word the flight status of the platform row as the names of both planets instead of a row of icons
+- cover the labels with unit tests and a third platform with a schedule loop in the native profile, and record the wording in the behavior, the entity and the manual
+```
+
+```
+feat(orbital): show a long schedule loop as a window and narrow the modal
+
+- replace the wrapping of a loop that does not fit the header with a window of three stops and arrows on each side of the current stop, the last visited one in flight, closing over the ends of the schedule behind a leading arrow
+- take 55 percent of the screen for the modal up to 1100 and lay the source, delivery and supply radios out in a column where the row does not fit
+- cover the window, the reach and the radio direction with unit tests and a third platform with sixteen stops in the native profile, and record the design in the behavior, the entity and the changelog
+```
+
+```
+feat(orbital): give a board slot an inactive, dimmed state
+
+- dim a slot the way the game dims a switched-off hub section wherever the assignment cannot take the item now: in flight, away from its intake orbit or with its group switched off, with the minimum in grey, while transit and short keep their looks
+- keep the slot working through an invisible overlay that takes the click, the tooltip and the hover in place of the switched-off button, and highlight the dimmed button under it while a drag is armed
+- state the rule as a pure function with a unit test, check the overlay with a native click, a hover and a confirm in the profile, and record the design in the locale, the entity, the behavior and the manual
+```
+
+## 2026-11-28, раунд правок по живому прогону — T10–T16 сделаны, ждут записи и повторного живого прогона
+
+Сделано по семи замечаниям владельца после живого прогона T4 (решения — в
+описании цели orbital-assignment-logic и CHANGELOG 2026-11-28): демо-команда
+снята целиком (T10), слот считает только обычное качество (T11), слот как
+слот запроса хаба — число справа внизу, без синего числа, красный при
+недостаче (T12), хаб и взгляд по клику на имя (T13), окно числа сразу после
+выбора предмета (T14), «Отдаём: Планете / Платформам / Любому» у транспорта
+(T15), фокус поля имени окна группы (T16). Канон — entity orbital-logistics,
+behaviors orbital-v2-detail-edits, orbital-platform-name-opens-hub,
+orbital-assignment-planet-exchange, orbital-assignment-pod-exchange;
+правило получателя — в specs/orbital-assignment-logic.md.
+
+Файлы по тикетам раунда (T0–T5 застейджены владельцем, раунд лежит поверх
+ними в рабочей копии; файлы тикетов делят одни и те же пути):
+
+- приёмка T4 — behaviors orbital-assignment-*, orbital-dispatcher-fits-tick-budget,
+  orbital-v2-detail-edits, CHANGELOG, цель, этот handoff;
+- T10 — control.lua, tests/debug.lua, tests/demo/* (удалены),
+  tests/ingame/{core,suite}.lua и network.lua (удалён), unit-тест сети
+  (удалён), описание debug-настройки в 11 локалях, src/gui/README.md,
+  поля debug/demo/demo_network сущности, behaviors orbital-depot-filled-from-planet,
+  orbital-transit-into-depot, orbital-demo-network… (удалён), manual
+  run-orbital-demo (удалён), ссылки в test-orbital-manually и индексе;
+- T11 — shared/detail_model.lua, профиль orbital-v2;
+- T12 — shared/slot_state.lua (новый) и его unit-тест,
+  widget/filter_board_gui.lua, styles.lua, overview_layout.lua,
+  detail_model.lua, detail_views.lua, board-slot-tooltip в 11 локалях;
+- T13 — feat/platform_row_gui.lua, profiles.ts;
+- T14 — filter_board_gui.lua, detail_views.lua, feat/platform_detail_gui.lua,
+  shared/apply.lua, src/gui/engine.lua, tests/ui/adapter.lua;
+- T15 — prototypes/filters.lua, dispatcher.lua, detail_model.lua,
+  detail_views.lua, platform_detail_gui.lua, apply.lua, семь ключей в 11
+  локалях, unit-тесты filters/dispatcher, tests/ui/assignment-world.lua,
+  adapter.lua, depot-run.ts, спека;
+- T16 — src/gui/engine.lua (find_in_window), adapter.lua (debug_find).
+
+Проверки на финальном коде (Factorio 2.1.25 Linux x64): world-набор
+assignments PASS `.work/ui-test-engine/run-assignments-0TdERo` (21 проба,
+155 проверок), негативный FAIL/1 `run-assignments-TwZcww`; профиль
+orbital-v2 PASS `run-d7uI4H` (166 проверок, 29 настоящих кликов),
+негативный FAIL/1 `run-JVcAuH`; unit Lua 132/132; `npm run check`,
+`check:mod` и `check-lua` (101 файл) зелёные.
+
+Что стенд не видит — закрыть живым прогоном manual test-orbital-manually:
+выравнивание числа слота и вид слота в полёте (шаг 21), окно числа после
+выбора предмета (шаги 7–8), сам фокус поля имени окна группы (шаг 11),
+переход из образа персонажа по имени платформы (шаг 25), «Отдаём» (шаг 35).
+
+Ждут решения владельца (вне очереди задач):
+
+- Пересборка снимков модалки при открытом окне на 300 платформах — десятки
+  миллисекунд раз в секунду (отдельно не измерялось; при закрытом окне
+  снимки больше не строятся). Заводить ли тикет «деталь только раскрытых
+  строк» — по живому прогону (шаг 43).
+- Пересечение целей: тикет ol-storage-hygiene (orbital-behavior-fixes, high)
+  доводит очистку storage.platforms / storage.cache.hubs / storage.orbit, а
+  T6 убирает их владельцев. Предложение: критерий 1 закрыть снятием легаси в
+  T6, в ol-storage-hygiene оставить критерий 2 (tags.places, nil-фрейм).
+- Подсказка для toolchain (согласовать отдельной задачей): статический
+  предохранитель «вызов имени, не объявленного в файле» для Lua перед
+  грузовыми прогонами — потерянное определение `read` в dispatcher.lua
+  прошло lint и unit-тесты.
+- `Unknown key: "shm-orbital-logistics.now"` и `…now-inactive` на
+  скриншоте владельца: в текущем коде производителей этих ключей нет
+  (удалены 24.11), в логе последней сессии их нет; воспроизводится ли на
+  текущей сборке — неизвестно. Если да — прислать скриншот.
+- Из прежних записей: значок переноса (настоящий предмет в руке до 60
+  тиков) — после живого прогона решить; правило для технических предметов
+  чужих модов без `hidden`; README для портала; перенос правок skills
+  (gui-lua, lua-editing) в источник ai-prompts.
+
+Следующее по очереди — T6 цели orbital-assignment-logic: снять
+легаси-контроллер, направленные склады и оставшийся FactorioTest-набор.
+
+Сообщения коммитов раунда (по одному на тикет, в порядке):
+
+```
+docs(orbital): accept the assignment execution by the owner's live run
+
+- record the live run of the owner in the assignment behaviors, confirm the slice threshold of the tick budget and queue the fix round of the live feedback
+```
+
+```
+chore(orbital): remove the legacy demo command with all its dependencies
+
+- delete the demo scenes, their command, tick step and observers together with the in-game and unit tests that depended on them
+- require the test modules only under the debug setting so a release zip loads, and describe the debug setting accordingly in all 11 locales
+- drop the demo manual and behavior and record the removal in the entity and the index
+```
+
+```
+fix(orbital): count only normal-quality items on the assignment board
+
+- read the stock and the cargo in transit of the normal quality, the one the assignments count, for the slot tooltip and the status line
+- cover the count with a probe of the native profile holding normal and rare plates on the hub
+- state the normal-quality scope of the assignments in the entity and the behavior
+```
+
+```
+feat(orbital): show the board slot like a vanilla request slot
+
+- put the minimum in the bottom right corner of the slot, drop the blue in-transit number from the icon and keep the count in the tooltip
+- outline a slot with cargo on the way and paint a slot red when its stock is short with nothing on the way, only where the assignment may take the item now
+- cover the slot state with a unit test and the slot look with the native profile, and update the tooltip, the manual and the docs
+```
+
+```
+fix(orbital): bring the view to the platform when its name opens the hub
+
+- enter the remote view of the platform's surface for a remote controller too, not only for a character, so the hub opens with its platform in sight
+- check a native click on the name from the remote view of a planet in the orbital-v2 profile and record the behavior
+```
+
+```
+feat(orbital): open the amount window right after a pick in an empty slot
+
+- add the picked item with a zero minimum and open its amount window at once under the point of the press that opened the chooser, with the slot outlined while the window is open
+- keep the right click clearing the slot and the left click opening a new value, and skip the window when another assignment holds the item
+- check the pick through the production path of the board in the native profile and record the flow in the behavior, the manual and the docs
+```
+
+```
+feat(orbital): let a transport choose who receives its cargo at To
+
+- add the delivery radio of the transport — the planet, the platforms or either — stored in the assignment, with the former behavior for records without the field
+- lock the pad out at To and keep the dispatcher as supplier for platforms only, and drop the transport from the dispatcher for the planet only, with status lines naming the receiver
+- cover the rule with unit tests, two probes of the assignment world and a native click in the orbital-v2 profile, and record it in the spec, the behaviors, the manual and the changelog
+```
+
+```
+fix(orbital): focus the name field of the group window
+
+- look the element up in the open popup window of the player as well as in the modal, so the focus request of the group window finds its name field
+- check the lookup from the native profile while the window is open and record the fix in the entity and the manual
+```
+
+## 2026-11-28, закрытие сессии — исполнение назначений T0–T5 сделано
+
+Работа T0–T5 застейджена владельцем, коммита ещё нет; живой прогон T4
+принят (шаги 30–43 manual test-orbital-manually — всё сошлось), решения —
+выше. Сообщения коммитов пяти тикетов — ниже в этом разделе. Непроверенные
+вживую шаги прежних раундов (1–3, 7–9, 19, 21, 26, 28; первым — шаг 8)
+закрывает тот же manual.
+Тикеты T0–T5 делят
+файлы: `prototypes/filters.lua` (T1, T3, T5), `prototypes/controller.lua`
+(T2, T5), документация сущности и behaviors (все пять) — разделять или
+идти одним коммитом, решает владелец. Файлы по тикетам:
+
+- T0 — `poc/shm-orbital-logistics-probe/depot/{static,intake}.lua`, `run.ts`,
+  `run.test.ts`, README прототипа, `docs/entities/engine-space-platforms.yml`.
+- T1 — `prototypes/filters.lua` (compile, предикаты места, apply, миграция
+  pull/lock), `src/gui/modal/shared/detail_model.lua`, локали ×11,
+  `tests/unit/filters.test.lua`, `tests/e2e/orbital-v2.spec.lua`.
+- T2 — `prototypes/pods.lua`, `prototypes/dispatcher.lua`, проводка в
+  `controller.lua`, `tests/unit/dispatcher.test.lua`,
+  `tests/ui/assignment-world.lua`, адаптер (`debug_filter_add`).
+- T3 — `filters.lua` (own_items, resync), `shared/apply.lua`,
+  `shared/detail_views.lua`, локали ×11 (`warning-rejected`,
+  `warning-duplicate`), адаптер (`debug_board_set`, `debug_notices`).
+- T5 — `prototypes/controller.lua`, `dispatcher.lua`, `filters.lua`
+  (hub_of, locate, remove → hook), `src/gui/model.lua`, `src/gui/engine.lua`,
+  `src/gui/README.md`, `tests/ui/perf-world.lua`, `tests/ui/depot-run.ts`
+  (suite perf), адаптер (`debug_filter_remove`, perf_*),
+  `tests/unit/dispatcher_pass.test.lua`, `packages/ui-test-engine/src/profiles.ts`,
+  шаг 42–43 manual, behavior orbital-dispatcher-fits-tick-budget.
+
+Канон: устройство и замер — entity orbital-logistics (assignment_scheme,
+controller.assignment_slices, testing), правила — specs/orbital-assignment-logic.md,
+поведение — behaviors orbital-assignment-planet-exchange,
+orbital-assignment-pod-exchange, orbital-one-item-one-assignment,
+orbital-dispatcher-fits-tick-budget (все verified: true по стенду; живая
+игра принята T4). Очередь: цель orbital-assignment-logic — остались T6–T9.
+
+Проверки на финальном коде (Factorio 2.1.25 Linux x64): `npm run check`
+зелёный (typecheck, test, check-secrets, check-docs, validate); unit Lua мода
+131/131; `npm run check-lua` — 108 файлов без ошибок. Стенд:
+perf PASS `.work/ui-test-engine/run-perf-Kfeb4T`; assignments PASS
+`run-assignments-QdFd7v` (19 проб, 141 проверка), негативный FAIL/1
+`run-assignments-i3Mg0O`; легаси-склады (набор all) PASS
+`run-depot-production-EdPsUG` (690/690), негативный FAIL
+`run-depot-production-LA2Vwm`; orbital-v2 PASS `run-YzTJNL` (152 проверки),
+негативный FAIL/1 `run-pX6ogM`.
+
+Решено владельцем 2026-11-28: порог порции T5 — в среднем ≤ 2 мс и не более
+5 % дороже 4 мс (подтверждён); демо-команда `/shm-orbital-demo` — снята
+(T10). Открытые вопросы — в разделе раунда правок выше.
+
+Из прежних записей (2026-11-25, 2026-11-27) осталось в силе:
+
+- Живой прогон владельца по шагам 1–3, 7–9, 19, 21, 26, 28; шаг 26 — окно
+  выбора предмета в хабе (behavior orbital-hub-chooser-stays-open, verified:
+  false — нативно сцена не воспроизводится).
+- Значок переноса: предмет в руке настоящий — до 60 тиков после отпускания
+  вне модалки игрок может потратить его действием без событий мода (один
+  предмет). После живого прогона решить: оставить, сжечь окно или снять значок.
+- Технические предметы чужих модов без `hidden` в выборе — правило не выбрано.
 - Мод README (описание для портала) под новые возможности не правился.
+- Локальные правки поставляемых skills (gui-lua — «стиль frame не принимает
+  spacing», lua-editing — разделение `prototypes/` и `src/gui/`) не перенесены
+  в источник ai-prompts: перенести отдельной сессией в его корне или принять
+  расхождение (покажет source-sync).
+- Стенд не может осмотреть ванильное окно хаба в simulation — устройство
+  ванильных групп и окна группы сверяется только живым прогоном.
 
-Факты движка исследования 2026-11-25 (флаг хаба, нулевой фильтр от
-площадки, minimum_delivery_count, точка отдачи хаба) помечены в entity
-engine-space-platforms «журналы утрачены — повторить»: сценарии жили в
-/tmp и пропали. Перед опорой на них в диспетчере — перенести пробы в
-`poc/shm-orbital-logistics-probe/depot/` и повторить.
+Снято как выполненное или потерявшее основание: сообщения коммитов прошлых
+раундов (работа закоммичена — 200b884); обслуживание ванильных платформ без
+назначений (решение владельца 2026-11-28 №4 — только назначения, принято
+пробой «vanilla platform not served»); факты движка 2026-11-25 «журналы
+утрачены — повторить» (повторены пробами T0, записаны в
+engine-space-platforms); замер капсул 50/200/300 платформ — там же.
 
-Сообщения коммитов новых тикетов (по одному на тикет; визуальные правки
-лежат в одних файлах — допускается один коммит по объединённому
-сообщению в конце):
-
-```
-docs(orbital): make the assignment logic spec the single design document
-
-- add the pod-based execution, the one-item rule, quantities, boundaries and acceptance scenarios to the owner's assignment rules
-- remove the toggle design document and point the goal, the entity and the GUI readme at the single spec
-- add the move to the new design, the pod dispatcher and the one-item check to the goal queue
-```
+Сообщения коммитов тикетов (по одному на тикет):
 
 ```
-test(orbital): measure the cost of mod cargo pods on 50, 200 and 300 platforms
+test(orbital): probe static sections and capsule intake before the assignment execution
 
-- fix the PoC runner path and add the pods and hatches probes with a summary and tests
-- record the pod costs, the hatch cadence and the throughput ceiling as engine facts
+- add the static and intake probes to the depot PoC and cover the runner contract with a Node test
+- record the section and slot limits, the planet request with import_from, the lock next to a request, the capsule and rocket race and the pad drop as engine facts
 ```
 
 ```
-feat(gui-engine): add static properties written only when their version changes
+feat(orbital): compile assignments into static sections enabled by location
 
-- keep heavy element values such as a long chooser filter out of the per-pass diff
-- cover creation, a version change, recreation and a missing version with a unit test and describe the feature in the README and the entity
+- compile an assignment into a planet request per intake planet and a hold lock, written once and switched only by the platform location and the shortage
+- keep the hub giving flag off for a hub with assignments and migrate the pull and lock roles of the toggle scheme
+- show the assignment state by the new location predicates in all 11 locales
+- cover the compilation and the predicates with unit tests and the section editing with the native profile
 ```
 
 ```
-fix(orbital): pick the assignment type from the glyph alone and keep the group trash by the pencil
+feat(orbital): carry the cargo between platforms by dispatcher pods
 
-- make the pencil edit the name only and let the type glyph open the type strip, where a click applies the type at once and closes it
-- place the group trash as the pencil's square right after it
-- check both row modes and the trash placement in the native profile and update the manual and the docs
+- index the accepting and giving hubs of an orbit and run a pass every ten ticks with a pod budget and alternating recipients
+- send a pod with the exact shortage by real cargo pods, let depots take from transports only, exclude transport circulation and hold the proxy depot cargo for collectors
+- add the dispatcher policy unit tests, the assignment world acceptance on an ordinary map and the pod exchange record
 ```
 
 ```
-feat(orbital): show the item, its stock and its delivery on a board slot
+feat(orbital): keep one item in one assignment
 
-- name the item in the slot tooltip next to the stock on the platform, the cargo in transit, the mod hints and the game's own item tooltip
-- outline a slot with cargo in transit like an active hub slot and show the in-transit count in its corner
-- verify the tooltip data in the native profile and describe the slot in the entity, the behavior and the manual
+- refuse an item held by another assignment of the hub with a red line naming that assignment
+- keep the item with the lower assignment number on an external edit of a shared group and return it once released
+- cover the rule with unit tests, a probe of the assignment world, a step of the native profile and the behavior record
 ```
 
 ```
-feat(orbital): offer only available items in an empty board slot
+perf(orbital): keep the assignment controller and pod dispatcher within the tick budget
 
-- list the items the force can get by the game's unlock rule, drop hidden prototypes and refresh the list after a research
-- keep the long filter out of the per-pass diff through the static properties of gui-engine and cover the rule with unit tests and the native profile
-```
-
-```
-feat(orbital): open the planet of a route stop in remote view on click
-
-- switch the player to remote view on the surface of the stop and keep the modal open
-- verify the controller, the surface and the modal with a native click and record the behavior
-```
-
-```
-feat(orbital): show the dragged slot under the cursor
-
-- put one piece of the item into an empty hand for the time of a drag and clear the hand on every end of the drag
-- drop the icon after sixty ticks when the release gives no event
-- accept the gesture and the hand states by a one-off native probe and record the engine facts
-```
-
-Объединённое сообщение, если визуальные тикеты идут одним коммитом:
-
-```
-feat(orbital): polish the assignment detail per the sixth live round
-
-- make the pencil edit the name only and let the type glyph open the type strip, where a click applies the type at once and closes it
-- place the group trash as the pencil's square right after it
-- name the item in the slot tooltip next to the stock, the cargo in transit, the mod hints and the game's own item tooltip, and outline a slot with cargo in transit
-- offer only available items in an empty slot and open the planet of a route stop in remote view on click
-- show the dragged slot under the cursor as an item in the player's hand and clear the hand on every end of the drag
-- verify the changes in the native profile and record the behavior, the engine facts and the manual steps
-```
-
-## 2026-11-25, закрытие сессии — пять тикетов сделаны, ждут коммита и живого прогона
-
-Приоритет: коммит владельца, затем живой прогон по manual
-test-orbital-manually. В рабочей копии без коммита лежат пять тикетов
-(сообщения ниже, в порядке): четвёртый раунд v2-детали по шести замечаниям
-(застейжен владельцем), исправление коллизии имён в gui-engine,
-восстановление gui-engine после ошибки отрисовки, пятый раунд v2-детали по
-двенадцати замечаниям теста и проводка тика (исправлена при закрытии по «да»
-владельца). Файлы разделимы по путям: движок — `packages/gui-engine/**` с его
-behaviors и `docs/entities/gui-engine.yml`; мод —
-`mods/shm-orbital-logistics/**`, `packages/ui-test-engine/**` и документация
-Orbital; общие — `CHANGELOG.md`, `context/index.yml`, `context/main.md`.
-Проводка тика делит с пятым раундом `control.lua`, `tests/e2e/orbital-v2.spec.lua`
-и документацию Orbital; свои файлы — `src/gui/tick.lua`,
-`tests/unit/tick.test.lua`, `tools/lib/lua-dialect.ts` с тестом, convention
-`testing`. Новые файлы без индекса — `src/gui/tick.lua`,
-`src/gui/events/on_confirm.lua`, `src/gui/modal/feat/group_gui.lua`,
-`tests/unit/tick.test.lua`; `segment_gui.lua` удалён.
-
-Проводка тика (сделано): `control.lua` подписывал на `on_tick` четыре
-обработчика, а игра оставляет только последнюю подписку (факт —
-engine-ui-simulations, проба run-GMYXkM). В живой игре из-за этого окно
-количества вставало в левый верхний угол (жалоба владельца №6 из теста
-2026-11-24), не шёл секундный проход движка и модели, не работал ремонт
-кнопки меню; нативный стенд этого не видел — в simulation модовый `on_tick`
-не тикает, хуки раздаёт драйвер. Теперь `control.lua` подписывает один
-диспетчер `src/gui/tick.lua` (шаги: модель, движок, кнопка, фокус, демо),
-lint отклоняет повторную подписку на событие в одном файле (правило
-`duplicate-event-handler`, convention `testing`), профиль зовёт диспетчер
-через remote `on_game_tick`. Вживую исправление ещё не проверялось — шаг 8
-manual: окно количества под слотом доказывает, что тик мода работает.
-
-Пятый раунд (решения владельца 2026-11-25, канон — behavior
-orbital-v2-detail-edits, entity orbital-logistics, specs/orbital-toggle-design.md):
-сущность мода в интерфейсе и документации — «назначение» (en assignment; в
-коде и реестре осталось `filter`), группы предметов оформлены как секции
-хаба (имя или «[Группа не назначена]», карандаш с окном «Изменить
-логистическую группу», красная урна, «Добавить группу» всегда), пустые
-группы не убираются сами — урна снимает любую, новое назначение получает
-одну пустую группу; окно количества — под щёлкнутым слотом по координате
-клика, ползунок стопок 0–9, Enter при любом фокусе; снабжение склада —
-радиокнопки; слоты планет — размера слотов доски. Другая первопричина
-симптомов того теста — коллизия имён в gui-engine при сдвиге позиционных
-ключей пикера планет (44 ошибки «already present» в журнале владельца,
-радиокнопки обе отмечены): исправлена, движок восстанавливает упавший root
-следующим проходом. Прежние записи handoff сняты: «после Lua-ошибки рендера
-модалка застревает» — задачи нет; «уехавшая кнопка закрытия» — артефакт
-пробы; старый zip в каталоге модов владелец удалил.
-
-Проверки сессии: `npm run check` зелёный; unit Lua мода 114/114,
-gui-engine 39/39; нативный orbital-v2 PASS `.work/ui-test-engine/run-ZpIpW1`
-(23 клика и шаг before с диспетчером тика), negative FAIL/1 `run-qLZD42`;
-прежний профиль orbital PASS
-`run-Oc1Pbf`; gui-engine native 10/10 `run-Y16xkz`, negative FAIL/1
-`run-hot3fk`. Одноразовые пробы (суть — в verified_note
-orbital-v2-detail-edits и в claims engine-ui-simulations): вид всплывающих
-окон `run-mASDQt`, единицы координаты клика на scale 2 `run-odxmmc`, события
-скриптовых записей `run-rMpR3n`, коллизия до/после `run-ntWqNT` /
-`run-HHZNuR`, замена обработчика `run-GMYXkM`. Пробы запускались скриптом вне
-репозитория (`/tmp/opencode/ol-probe/run-probe.ts` — обёртка над
-`prepareProfileFiles` и `runProcess` профиля orbital-v2 со спекой из /tmp,
-без правки `profiles.ts`); /tmp эфемерен — при необходимости пересобрать по
-`runPreparedPoc`.
-
-Стенд не может осмотреть ванильное окно хаба (в 2.1.25 оно не видно модам в
-simulation и не рисуется на снимке, исходники — в бинарнике): устройство
-ванильных групп взято со скриншотов владельца и строк `core/locale`;
-само ванильное окно «Изменить логистическую группу» владелец не показывал —
-устройство окна группы собрано из строк игры и вики.
-
-Блокеры той же цели: живой прогон владельца по manual
-test-orbital-manually — в профиле не подаются ввод текста, клавиша Enter,
-Ctrl при подтверждении, выбор предмета, правый клик, зажатие, ползунок и
-выбор в списке (шаги 1–25 и 28; первым — шаг 8); шаг 26 — окно выбора
-предмета в хабе больше не закрывается само (behavior
-orbital-hub-chooser-stays-open, verified: false: нативно сцена не
-воспроизводится). Владельцу перед прогоном перезапускать игру: в моде новая
-привязка клавиши (стадия data).
-
-Ждёт решения владельца (вне очереди задач, из прежней записи):
-
-- локальные правки поставляемых skills не перенесены в источник ai-prompts
-  (он вне корня этого проекта): gui-lua — фраза «стиль frame не принимает
-  spacing» (2026-11-24), lua-editing — разделение `prototypes/` и `src/gui/`;
-  сверка source-sync покажет расхождение SHA этих двух файлов — перенести
-  правки в источник отдельной сессией в его корне или принять расхождение.
-
-Решения 2026-11-24 уже в каноне: PNG-oracle кольца и склада в ui-test-engine
-помечены `@deprecated`, удаление — low-тикет ui-engine-deprecated; changelog
-мода и версия 1.0.0 — тикет цели orbital-v2-toggle. Лист кандидатов глифов
-`.work/orbital-icons/` (эфемерный) больше не нужен — выбор сделан и
-перенесён в `tools/lib/orbital-art.ts`.
-
-Сообщения коммитов:
-
-```
-feat(orbital): make the v2 detail work like the vanilla filter grid
-
-- write hub sections and the menu button only on change so an open item chooser in the hub stays open
-- move "+ Filter" into the list header and filter removal into a red trash of its row
-- switch the intake source to three radio buttons like the hub's import selector
-- keep the items of a filter in blocks that link to vanilla logistic groups of the force, each with an on/off checkbox, a group selector, a rename pencil and a trash
-- lay the board out in rows of ten with kept slot positions and a row added when the last slot is taken
-- drag a filled slot with the left button held: a custom input reports the press and the release hover drops the item
-- open an amount window with a slider, a value field and a check mark on a click on a filled slot and shorten big counts
-- redraw the kind glyphs as a shield, a planet with a crate and a crate with an arrow
-- cover slot positions, count captions, blocks and the drag input with unit tests and extend the native profile by the amount window, the group link and the block switch
-- record the engine input and logistic group facts and the owner's decisions in the entities, behaviors, spec, goal and changelog
-```
-
-```
-fix(gui-engine): dispose recreated children before creating any new child
-
-- reconcile disposes every old child that cannot be reused before the first new one is created, so a shifted positional key cannot collide with the name of a later sibling
-- cover the name collision with a unit test and record the disposal order in the entity, the behavior and the README
-```
-
-```
-fix(gui-engine): rebuild a root whose render failed without freezing the others
-
-- refresh gives every root its own turn, resets a failed one to its root element and rebuilds it on the next pass while the error still reaches the caller
-- cover the reset with a unit test and a native e2e test and describe the recovery in the entity, the behaviors and the README
-```
-
-```
-feat(orbital): lay the assignment groups out like the hub's sections
-
-- name the mod's entity assignment in the UI of all 11 locales and in the docs, with [Group not assigned] for a group without a name
-- show each item group as a hub section with a checkbox, a name, a pencil and a red trash, keep Add group always under the groups and let the trash remove any group while empty ones stay
-- open a Change logistic group window from the pencil with the name, the list of the force's groups, group deletion and Ctrl to rename the whole group
-- place the amount window under the clicked slot by the click position, with a slider of whole stacks from 0 to 9 and Enter confirming at any focus
-- make the depot supply radio buttons and the planet slots the size of the item slots, and let the place picker follow the registry through props
-- extend the native profile by the planet shift, the source radios, the group pencil, Add group and the group trash
-- record the engine facts, the spec round, the manual, the goal and the changelog
-```
-
-```
-fix(orbital): run the per-tick steps through one on_tick handler
-
-- call the model, engine, open-button and focus steps from a single dispatcher, because the game keeps one handler per event and only the last of four subscriptions ran
-- reject a repeated subscription for the same event in one file in the Lua lint and cover the dispatcher with unit tests
-- let the native profile call the dispatcher through remote and describe the wiring in the entity, the behaviors, the goal and the testing convention
+- add a perf suite on 300 platforms with profiler lines per handler and cover the dispatcher pass with unit tests on a fake world
+- cache the circle portions, the platform hub and location and the donor stock of a pass, re-index a hub at once when its assignments change and build the modal snapshots only while the modal is open
+- record the thresholds, the measurement and the new manual steps in the behavior, the entities and the changelog
 ```

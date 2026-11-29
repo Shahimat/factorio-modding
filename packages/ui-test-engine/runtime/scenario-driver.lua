@@ -11,6 +11,8 @@ local host_age = 0
 local host_failed = false
 local observed = {}
 local targets = {}
+-- The second element of a drag step: where the button goes up.
+local drag_targets = {}
 local capture_at = scenario.capture or {before = 120, after = 420}
 local actions = scenario.actions or {{locate_at = 120, click_at = 150, query = scenario.target}}
 
@@ -152,16 +154,52 @@ remote.add_interface("shm-ui-test-engine", {
         if age == action.locate_at then
           if action.before then action.before(player) end
           targets[index] = action.element and locator.prepare(action.element(player)) or {query = action.query}
+          if action.drag_to then
+            drag_targets[index] = locator.prepare(action.drag_to(player))
+          end
         elseif age == action.locate_at + 1 then
           local position = locator.position(targets[index])
           assert(game.simulation.move_cursor{position = position, speed = 1000}, "Cursor did not reach target")
           emit{type = "located", step = action.id, position = position}
+        elseif age == action.click_at - 3 and action.control then
+          -- A fresh approach for a key: the cursor leaves the element it
+          -- rested on (it may have been destroyed since) and comes to the
+          -- target again, so the target raises its hover.
+          game.simulation.move_cursor{position = {1000, 1000}, speed = 10000}
+        elseif age == action.click_at - 1 and action.control then
+          local position = locator.position(targets[index])
+          assert(game.simulation.move_cursor{position = position, speed = 1000}, "Cursor did not reach the target again")
         elseif age == action.click_at then
-          game.simulation.mouse_click()
-          emit{type = "input", action = "mouse_click", step = action.id}
-        elseif age == action.click_at + 5 then
+          if action.drag_to then
+            -- A press-and-hold drag: the button goes down on the target of
+            -- the step, the cursor moves to the second element, the button
+            -- goes up there — one input event for the whole gesture.
+            game.simulation.mouse_down()
+          elseif action.control then
+            -- A control of the game (a key) pressed with the cursor on the
+            -- target: the only way to send a key; the mods are notified.
+            game.simulation.control_press{ control = action.control, notify = true }
+            emit{type = "input", action = "control", step = action.id}
+          else
+            game.simulation.mouse_click()
+            emit{type = "input", action = "mouse_click", step = action.id}
+          end
+        elseif age == action.click_at + 3 and action.drag_to then
+          local position = locator.position(drag_targets[index])
+          assert(game.simulation.move_cursor{position = position, speed = 1000}, "Cursor did not reach the drag target")
+        elseif age == action.click_at + 12 and action.drag_to then
+          -- The button goes up with the cursor resting on the target for a
+          -- few ticks: the game raises the hover of the element under the
+          -- cursor at the release.
+          game.simulation.mouse_up()
+          emit{type = "input", action = "mouse_drag", step = action.id}
+        elseif age == (action.drag_to and action.click_at + 17 or action.click_at + 5) then
           game.simulation.move_cursor{position = {1000, 1000}, speed = 10000}
           locator.clear(targets[index])
+          if drag_targets[index] then
+            locator.clear(drag_targets[index])
+            drag_targets[index] = nil
+          end
           if action.after then action.after(player) end
         end
       end

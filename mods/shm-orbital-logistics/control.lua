@@ -19,17 +19,19 @@ local on_gui_value_changed = require('src.gui.events.on_gui_value_changed')
 local on_gui_opened = require('src.gui.events.on_gui_opened')
 local on_gui_closed = require('src.gui.events.on_gui_closed')
 local on_gui_hover = require('src.gui.events.on_gui_hover')
+local on_gui_leave = require('src.gui.events.on_gui_leave')
 local on_filter_press = require('src.gui.events.on_filter_press')
 local on_confirm = require('src.gui.events.on_confirm')
+local on_cursor_stack_changed = require('src.gui.events.on_cursor_stack_changed')
+local on_pipette = require('src.gui.events.on_pipette')
 local on_slot_changed = require('src.gui.events.on_slot_changed')
 local on_research = require('src.gui.events.on_research')
 local apply = require('src.gui.modal.shared.apply')
 local drag = require('src.gui.modal.shared.drag')
-local debug_events = require('tests.demo.debug_events')
+local pipette = require('src.gui.modal.shared.pipette')
 local constants = require('src.gui.modal.shared.constants')
 
 local debug_build = settings.startup['shm-orbital-logistics-debug'] ~= nil
-local demo = nil
 
 -- Модалка: клик кнопки открытия, click/selection/elem внутри окна,
 -- открытие и закрытие окон хабов (сдвиг модалки). Нажатие левой кнопки —
@@ -46,8 +48,11 @@ script.on_event(defines.events.on_gui_value_changed, on_gui_value_changed.handle
 script.on_event(defines.events.on_gui_opened, on_gui_opened.handle)
 script.on_event(defines.events.on_gui_closed, on_gui_closed.handle)
 script.on_event(defines.events.on_gui_hover, on_gui_hover.handle)
+script.on_event(defines.events.on_gui_leave, on_gui_leave.handle)
 script.on_event(constants.INPUT_DRAG, on_filter_press.handle)
 script.on_event(constants.INPUT_CONFIRM, on_confirm.handle)
+script.on_event(constants.INPUT_PIPETTE, on_pipette.handle)
+script.on_event(defines.events.on_player_cursor_stack_changed, on_cursor_stack_changed.handle)
 
 -- Кнопка открытия в общей рамке mod-gui.
 script.on_event(defines.events.on_player_created, open_button.on_player_created)
@@ -127,11 +132,11 @@ tick.add('focus', apply.on_tick)
 tick.add('drag', drag.on_tick, function(err)
   log('OL-GUI-ERROR on_tick drag: ' .. tostring(err))
 end)
+-- Пипетка: отложенный предмет (планета или пара слота) ложится в пустую руку.
+tick.add('pipette', pipette.on_tick, function(err)
+  log('OL-GUI-ERROR on_tick pipette: ' .. tostring(err))
+end)
 script.on_event(defines.events.on_tick, tick.run)
-if debug_build then
-  -- Наблюдатели считают настоящие отправления/доставки демо-сети.
-  debug_events.register_debug_events()
-end
 if debug_build and script.active_mods['shm-ui-test-engine'] then
   require('tests.ui.adapter').register()
 end
@@ -140,7 +145,7 @@ end
 -- window are removed with the feature freeze; see src/gui/legacy/lines.lua.
 
 -- `pass` — пройти контроллером сейчас, не дожидаясь секунды: так тот, кто
--- только что поставил метки скриптом (демо-сцена, другой мод), не даёт ванили
+-- только что поставил метки скриптом (стенд, другой мод), не даёт ванили
 -- отдать груз до первого прохода.
 remote.add_interface('shm-orbital-logistics', {
   pass = controller.pass,
@@ -150,15 +155,6 @@ remote.add_interface('shm-orbital-logistics', {
   -- проверить проводку тика (в simulation модовый on_tick не тикает).
   on_game_tick = tick.run,
 })
-
--- Настройка «Режим отладки» и демо-команда — только в отладочной сборке.
-if debug_build and settings.startup['shm-orbital-logistics-debug'].value then
-  demo = require('tests.demo.commands')
-  demo.register()
-  -- Шаг демо идёт тем же диспетчером: вторая подписка на on_tick заменила бы
-  -- обработчики мода.
-  tick.add('demo', demo.on_tick)
-end
 
 -- Стенд для тестов внутри игры — только в отладочной сборке: сценарии
 -- запускает мод `factorio-test`, когда он включён. В релизе `tests/` нет, и

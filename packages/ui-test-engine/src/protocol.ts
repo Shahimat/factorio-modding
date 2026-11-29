@@ -33,7 +33,7 @@ export type NativeEvent = Envelope & (
   | ({ readonly type: 'test-end' } & TestResult)
   | { readonly type: 'capture-request'; readonly role: CaptureRole }
   | { readonly type: 'located'; readonly position: { readonly x: number; readonly y: number }; readonly step?: string }
-  | { readonly type: 'input'; readonly action: 'mouse_click'; readonly step?: string }
+  | { readonly type: 'input'; readonly action: 'mouse_click' | 'mouse_drag' | 'control'; readonly step?: string }
   | { readonly type: 'result'; readonly checks: readonly Assertion[]; readonly frame?: GuiFrame }
   | { readonly type: 'checkpoint'; readonly checks: readonly Assertion[]; readonly frame: GuiFrame }
   | { readonly type: 'capture'; readonly role: 'before' | 'after' }
@@ -117,9 +117,11 @@ export function parseEvent(line: string): NativeEvent | undefined {
       const point = record(value['position']);
       return { ...envelope, type, ...step, position: { x: number(point['x']), y: number(point['y']) } };
     }
-    case 'input':
-      if (value['action'] !== 'mouse_click') throw new Error('[protocol] unsupported input');
-      return { ...envelope, type, ...step, action: 'mouse_click' };
+    case 'input': {
+      const action = value['action'];
+      if (action !== 'mouse_click' && action !== 'mouse_drag' && action !== 'control') throw new Error('[protocol] unsupported input');
+      return { ...envelope, type, ...step, action };
+    }
     case 'checkpoint':
     case 'result': {
       const checks = value['checks'];

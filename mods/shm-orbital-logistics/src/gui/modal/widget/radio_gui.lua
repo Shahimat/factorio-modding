@@ -4,7 +4,10 @@
 -- The game does not group radiobuttons: a click checks the clicked one on
 -- its own, and a script write that unchecks the former one raises no event
 -- (engine-ui-simulations). So the owner passes the new selection back, and
--- a click on the already selected option changes nothing.
+-- a click on the already selected option changes nothing. The direction
+-- prop lays the options out in a row or in a column: the owner sets it by
+-- the width it has (decision of the owner, 2026-11-29 — a column when the
+-- row does not fit).
 local gui = require('gui-engine.init')
 local layout = require('src.gui.overview_layout')
 
@@ -15,6 +18,7 @@ local Radio = {
     captions = {},
     selected = 1,
     enabled = true,
+    direction = 'horizontal',
   },
   actions = {
     change = function(ctx, event)
@@ -42,8 +46,10 @@ local Radio = {
       }
     end
     return {
-      type = 'flow', name = ctx.props.name, direction = 'horizontal',
-      style_mods = { horizontal_spacing = layout.SECTION_GAP, vertical_align = 'center' },
+      type = 'flow', name = ctx.props.name, direction = ctx.props.direction,
+      style_mods = ctx.props.direction == 'vertical'
+        and { vertical_spacing = layout.GAP }
+        or { horizontal_spacing = layout.SECTION_GAP, vertical_align = 'center' },
       children = children,
     }
   end,

@@ -42,4 +42,25 @@ constants.INPUT_DRAG = 'shm-ol-filter-drag'
 -- whatever has the focus (the game's own confirm event needs the field).
 constants.INPUT_CONFIRM = 'shm-ol-confirm'
 
+-- The custom input bound to Q: the game's pipette key over the planets of
+-- the route and the pickers and over the items of the board.
+constants.INPUT_PIPETTE = 'shm-ol-pipette'
+
+-- The hidden item "planet icon" of the planet pipette: the name is this
+-- prefix plus the name of the planet or space location with an icon
+-- (src/gui/pipette_items.lua). The prefixes of the three item kinds do not
+-- start with each other: the kind of a proxy is read by its prefix.
+constants.PIPETTE_ITEM = 'shm-ol-planet-'
+
+-- The hidden items "moon icon" of the planet pipette — a pool for the moons
+-- the game creates at runtime out of a planet procession: the name is this
+-- prefix plus a number; which moon is in the hand is remembered per player.
+constants.PIPETTE_MOON = 'shm-ol-pipette-moon-'
+constants.PIPETTE_MOONS = 16
+
+-- The hidden items "planet icon" for planets without an icon of their own
+-- (a modded planet): a pool as well.
+constants.PIPETTE_GENERIC = 'shm-ol-pipette-planet-'
+constants.PIPETTE_GENERICS = 16
+
 return constants

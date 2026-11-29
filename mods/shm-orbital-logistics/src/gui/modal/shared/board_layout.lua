@@ -4,7 +4,11 @@
 -- array order. The array stays sorted by position, so the hub sections
 -- list the items in board order. A row is added as soon as the last slot of
 -- the previous row is taken: the last row always keeps a free slot.
--- Pure functions, no game access; the unit tests are next to the mod tests.
+-- An item is the pair "name + quality" (decision of the owner,
+-- 2026-11-29): one pair sits on the board once. Pure functions, no game
+-- access; the unit tests are next to the mod tests.
+
+local item = require('prototypes.item')
 
 local board_layout = {}
 
@@ -42,12 +46,17 @@ function board_layout.slots(items, columns)
   return { placed = placed, position = position, last = last, rows = math.floor(last / columns) + 1, columns = columns }
 end
 
+--- Копия записи: имя, качество (у записи без поля — обычное), минимум.
+function board_layout.copy_entry(entry, pos)
+  return { name = entry.name, quality = entry.quality or 'normal', min = entry.min, pos = pos }
+end
+
 --- Копия предметов с явными позициями каждой записи.
 function board_layout.copy(items, columns)
   local layout = board_layout.slots(items, columns)
   local copy = {}
   for index, entry in ipairs(items) do
-    copy[index] = { name = entry.name, min = entry.min, pos = layout.position[index] }
+    copy[index] = board_layout.copy_entry(entry, layout.position[index])
   end
   return copy, layout
 end
@@ -58,7 +67,7 @@ function board_layout.sorted(items, columns)
   local layout = board_layout.slots(items, columns)
   local by_position = {}
   for index, entry in ipairs(items) do
-    by_position[layout.position[index]] = { name = entry.name, min = entry.min, pos = layout.position[index] }
+    by_position[layout.position[index]] = board_layout.copy_entry(entry, layout.position[index])
   end
   local result = {}
   for pos = 1, layout.last do
@@ -90,16 +99,27 @@ function board_layout.move(items, from, to, columns)
   return board_layout.sorted(copy, columns)
 end
 
---- Новый предмет на позицию `pos` (слот, по которому выбран предмет) или в
---- конец. nil — предмет уже на доске.
-function board_layout.add(items, name, min, pos, columns)
+--- Пара «имя + качество» уже на доске (запись без качества — обычное).
+function board_layout.holds(items, name, quality)
+  local key = item.key(name, quality or 'normal')
   for _, entry in ipairs(items) do
-    if entry.name == name then
-      return nil
+    if item.key_of(entry) == key then
+      return true
     end
   end
+  return false
+end
+
+--- Новый предмет (имя, качество; у записи без качества — обычное) на
+--- позицию `pos` (слот, по которому выбран предмет) или в конец. nil — пара
+--- уже на доске.
+function board_layout.add(items, name, quality, min, pos, columns)
+  quality = quality or 'normal'
+  if board_layout.holds(items, name, quality) then
+    return nil
+  end
   local copy = board_layout.copy(items, columns)
-  copy[#copy + 1] = { name = name, min = min or 0, pos = pos }
+  copy[#copy + 1] = { name = name, quality = quality, min = min or 0, pos = pos }
   return board_layout.sorted(copy, columns)
 end
 
@@ -122,6 +142,45 @@ function board_layout.set_min(items, pos, min, columns)
     return nil
   end
   copy[index].min = min
+  return board_layout.sorted(copy, columns)
+end
+
+--- Новое качество предмета на позиции `pos`. nil — позиции на доске нет
+--- или такая пара уже на доске (в другом слоте).
+function board_layout.set_quality(items, pos, quality, columns)
+  local copy, layout = board_layout.copy(items, columns)
+  local index = layout.placed[pos]
+  if index == nil or quality == copy[index].quality then
+    return nil
+  end
+  if board_layout.holds(copy, copy[index].name, quality) then
+    return nil
+  end
+  copy[index].quality = quality
+  return board_layout.sorted(copy, columns)
+end
+
+--- Другой предмет (имя, качество; без качества — обычное) на позицию `pos`,
+--- минимум записи сохраняется. nil — позиции на доске нет, пара та же,
+--- либо такая пара уже лежит на другом слоте.
+function board_layout.replace(items, pos, name, quality, columns)
+  quality = quality or 'normal'
+  local copy, layout = board_layout.copy(items, columns)
+  local index = layout.placed[pos]
+  if index == nil then
+    return nil
+  end
+  local key = item.key(name, quality)
+  if item.key(copy[index].name, copy[index].quality) == key then
+    return nil
+  end
+  for other, entry in ipairs(copy) do
+    if other ~= index and item.key(entry.name, entry.quality) == key then
+      return nil
+    end
+  end
+  copy[index].name = name
+  copy[index].quality = quality
   return board_layout.sorted(copy, columns)
 end
 

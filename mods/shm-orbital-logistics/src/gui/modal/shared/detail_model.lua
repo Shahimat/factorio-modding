@@ -20,25 +20,53 @@ local STATUS_ICONS = {
   off = 'utility/status_blue',
 }
 
---- Фаза фильтра по текущему месту: цвет статуса и ключ подписи. В полёте
---- приём с платформ закрыт, транспорт держит груз, склад не работает.
+--- Строка состояния по текущему месту — предикатам назначения (чистая
+--- часть prototypes/filters): цвет статуса и ключ подписи. В полёте приём
+--- закрыт и груз держится. Запас над планетой вне «Откуда» только держит
+--- груз; транспорт на планете из обоих списков и принимает, и отдаёт; склад
+--- вне рабочих орбит хранит груз, с прокси — сначала снабжает заборщиков.
 local function status_of(filter, location)
+  local prefix = constants.PREFIX
   if location == nil then
-    return 'off', { constants.PREFIX .. '.state-flight-' .. filter.kind }
+    return 'off', { prefix .. '.state-flight-' .. filter.kind }
   end
   if filter.kind == 'reserve' then
-    return 'held', { constants.PREFIX .. '.state-reserve-' .. filter.source }
+    if filters.takes_from_planet(filter, location) or filters.takes_pods(filter, location) then
+      return 'held', { prefix .. '.state-reserve-' .. filter.source }
+    end
+    return 'held', { prefix .. '.state-reserve-held' }
   end
   if filter.kind == 'transport' then
-    local locked = filters.phase(filter, 'lock', location)
-    if next(filter.to) == nil then
-      return locked and 'held' or 'working',
-        { constants.PREFIX .. (locked and '.state-transport-source' or '.state-transport-open') }
+    local intake = filters.takes_from_planet(filter, location)
+    local give = filters.gives_to_pad(filter, location)
+    -- «Отдаём: Платформам» — площадке здесь не отдаётся, груз уходит
+    -- капсулами мода: строка состояния называет получателя.
+    local give_pods = filters.transport_gives(filter, location)
+    if intake and (give or give_pods) then
+      return 'working', { prefix .. (give and '.state-transport-both' or '.state-transport-both-platforms') }
     end
-    return locked and 'held' or 'working',
-      { constants.PREFIX .. (locked and '.state-transport-held' or '.state-transport-dest') }
+    if give or give_pods then
+      local open = next(filter.to) == nil
+      local key
+      if give then
+        key = open and '.state-transport-open' or '.state-transport-dest'
+      else
+        key = open and '.state-transport-open-platforms' or '.state-transport-dest-platforms'
+      end
+      return 'working', { prefix .. key }
+    end
+    if intake then
+      return 'held', { prefix .. '.state-transport-source' }
+    end
+    return 'held', { prefix .. '.state-transport-held' }
   end
-  return 'working', { constants.PREFIX .. (filter.supply == 'planet' and '.state-depot-down' or '.state-depot-up') }
+  if not filters.working(filter, location) then
+    return 'held', { prefix .. '.state-depot-held' }
+  end
+  if filter.supply == 'planet' then
+    return 'working', { prefix .. (filter.proxy and '.state-depot-down-proxy' or '.state-depot-down') }
+  end
+  return 'working', { prefix .. (filter.proxy and '.state-depot-up-proxy' or '.state-depot-up') }
 end
 
 local function sorted_names(set)
@@ -68,11 +96,38 @@ function detail_model.build_v2(platform, snap)
     local filter = entry.filters[id]
     local stored, incoming = 0, 0
     for _, quota in ipairs(filter.items) do
-      local key = item.key(quota.name, nil)
+      -- Остаток и груз в пути считаются по паре «имя + качество» записи —
+      -- той же, по которой назначение пишет секции хаба.
+      local key = item.key_of(quota)
       stored = stored + (snap.contents[key] or 0)
       incoming = incoming + (snap.incoming[key] or 0)
     end
     local status, caption = status_of(filter, snap.location)
+    -- Приём разрешён на этом месте (хотя бы один путь): только тогда
+    -- нехватающий слот доски краснеет (shared/slot_state).
+    local intake_open = filters.takes_from_planet(filter, snap.location) or filters.takes_pods(filter, snap.location)
+    -- Один предмет — одно назначение (пара «имя + качество»): предметы,
+    -- оставшиеся за другим назначением платформы, и отказанное добавление —
+    -- красные строки панели с именем предмета и того назначения.
+    local notices = {}
+    for key, holder in pairs(filter.duplicates or {}) do
+      local name, quality = item.split(key)
+      notices[#notices + 1] = { kind = 'duplicate', item = name, quality = quality, key = key, other = holder }
+    end
+    local force_notices = storage.v2_notices and storage.v2_notices[platform.force.name]
+    local notice = force_notices and force_notices[platform.index] and force_notices[platform.index][id]
+    if notice and (filters.item_owner(platform, notice.item) or id) ~= id then
+      local name, quality = item.split(notice.item)
+      notices[#notices + 1] = { kind = 'rejected', item = name, quality = quality, key = notice.item, other = notice.other }
+    end
+    table.sort(notices, function(a, b)
+      return a.kind == b.kind and a.key < b.key or a.kind < b.kind
+    end)
+    for _, line in ipairs(notices) do
+      local holder = entry.filters[line.other]
+      line.other_caption = holder and (holder.name ~= '' and holder.name or { constants.PREFIX .. '.filter-unnamed', line.other })
+        or tostring(line.other)
+    end
     -- Blocks of the filter: an inline item list or a vanilla logistic group
     -- of the force (read live; a missing group shows as empty and broken).
     local blocks = {}
@@ -84,11 +139,12 @@ function detail_model.build_v2(platform, snap)
       local live = {}
       for _, entry in ipairs(items or {}) do
         -- Живые данные предмета читаются один раз на блок: имя и описание
-        -- для тултипа, остаток в хабе и груз в пути — для слота.
-        if entry.name and live[entry.name] == nil then
-          local key = item.key(entry.name, nil)
+        -- для тултипа, остаток в хабе и груз в пути — для слота; всё по
+        -- паре «имя + качество» записи.
+        local key = item.key_of(entry)
+        if entry.name and live[key] == nil then
           local prototype = prototypes.item[entry.name]
-          live[entry.name] = {
+          live[key] = {
             label = prototype and prototype.localised_name or entry.name,
             stored = snap.contents[key] or 0,
             incoming = snap.incoming[key] or 0,
@@ -111,7 +167,7 @@ function detail_model.build_v2(platform, snap)
       name = filter.name,
       -- Без имени фильтр показывается локализованным «Фильтр N».
       caption = filter.name ~= '' and filter.name or { constants.PREFIX .. '.filter-unnamed', id },
-      group = filters.group_name(platform.index, filter, 'lock'),
+      group = filters.group_name(platform.index, filter, filters.HOLD),
       kind = filter.kind,
       kind_index = V2_KIND_INDEX[filter.kind],
       from_names = sorted_names(filter.from),
@@ -119,13 +175,16 @@ function detail_model.build_v2(platform, snap)
       from_set = filter.from,
       to_set = filter.to,
       source = filter.source,
+      sink = filters.sink_of(filter),
       proxy = filter.proxy,
       supply = filter.supply,
       quota = filter.items,
       blocks = blocks,
       broken = filter.broken ~= nil,
+      notices = notices,
       status_icon = '[img=' .. STATUS_ICONS[status] .. ']',
       status_caption = caption,
+      intake_open = intake_open == true,
       incoming = incoming,
       stored = stored,
       -- The items an empty slot may take: one shared list per force, its

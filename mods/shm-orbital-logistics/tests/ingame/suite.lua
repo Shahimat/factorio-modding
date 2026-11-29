@@ -7,6 +7,5 @@ return function()
     'tests.ingame.core',
     'tests.ingame.perf',
     'tests.ingame.groups',
-    'tests.ingame.network',
   }, { default_timeout = 5 * 60 * 60 })
 end

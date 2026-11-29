@@ -22,6 +22,7 @@ local views = require('src.gui.modal.shared.detail_views')
 local apply = require('src.gui.modal.shared.apply')
 
 local SOURCE_KEYS = { 'planet', 'platforms', 'any' }
+local SINK_KEYS = { 'planet', 'platforms', 'any' }
 local SUPPLY_KEYS = { 'platform', 'planet' }
 
 --- Фильтр и блок из ключа дочернего компонента доски ("v2board<фильтр>_<блок>").
@@ -140,6 +141,9 @@ local PlatformDetail = {
     source_changed = function(ctx, event)
       apply.event_patch(game.get_player(ctx.player_index), ctx.props.platform.index, event, 'v2source', { source = SOURCE_KEYS[event.payload.selected] })
     end,
+    sink_changed = function(ctx, event)
+      apply.event_patch(game.get_player(ctx.player_index), ctx.props.platform.index, event, 'v2sink', { sink = SINK_KEYS[event.payload.selected] })
+    end,
     supply_changed = function(ctx, event)
       apply.event_patch(game.get_player(ctx.player_index), ctx.props.platform.index, event, 'v2supply', { supply = SUPPLY_KEYS[event.payload.selected] })
     end,
@@ -156,6 +160,14 @@ local PlatformDetail = {
       -- The click position anchors the amount window next to the slot.
       local id, block = board_source(event)
       apply.open_amount(game.get_player(ctx.player_index), ctx.props.platform.index, id, block, event.payload.pos, event.payload.cursor)
+    end,
+    board_picked = function(ctx, event)
+      -- A pick in an empty slot adds the item with its quality and opens its
+      -- amount window at once, anchored at the point of the press that
+      -- opened the chooser.
+      local id, block = board_source(event)
+      apply.board_pick(game.get_player(ctx.player_index), ctx.props.platform.index, id, block,
+        event.payload.name, event.payload.quality, event.payload.pos, event.payload.cursor)
     end,
     block_add = function(ctx, event)
       local id = event.element.tags.v2filter or ctx:get('selected')[ctx.props.platform.index]
@@ -290,12 +302,17 @@ local PlatformDetail = {
     -- Right card: the selected filter's pane, or the empty hint.
     local pane = {}
     if selected then
-      pane = {
-        views.places(selected, inner_pane),
-        views.intake(selected, inner_pane),
-        views.items(selected, inner_pane),
-        views.state(selected, inner_pane),
-      }
+      -- The source radio of a transport lives in its places row, so the
+      -- intake view of a transport is absent. The nodes are added one by
+      -- one: a nil inside a list would cut the pane short.
+      local places = views.places(selected, inner_pane)
+      local intake = views.intake(selected, inner_pane)
+      local items = views.items(selected, inner_pane)
+      local state = views.state(selected, inner_pane)
+      pane[#pane + 1] = places
+      if intake then pane[#pane + 1] = intake end
+      pane[#pane + 1] = items
+      pane[#pane + 1] = state
     else
       pane[1] = {
         component = Label.name, key = 'filters-empty',

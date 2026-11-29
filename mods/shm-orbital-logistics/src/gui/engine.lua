@@ -11,6 +11,7 @@ local Amount = require('src.gui.modal.feat.amount_gui')
 local Group = require('src.gui.modal.feat.group_gui')
 local apply = require('src.gui.modal.shared.apply')
 local items_available = require('prototypes.items_available')
+local pipette = require('src.gui.modal.shared.pipette')
 
 local engine_api = {}
 
@@ -89,6 +90,12 @@ function engine_api.store()
   return engine.store
 end
 
+--- Открыта ли модалка у игрока: снимки модели нужны только открытому окну,
+--- закрытому секундная пересборка не нужна.
+function engine_api.modal_open(player_index)
+  return engine ~= nil and engine:window_open(constants.ROOT_KEY .. player_index) or false
+end
+
 function engine_api.dispatch(name, event)
   if not engine then
     return false
@@ -142,8 +149,10 @@ function engine_api.toggle_modal(player)
     engine_api.model.refresh_force(player.force.name)
   end
   if engine:window_open(engine_api.window_args(player).key) then
-    -- Окно количества живёт поверх модалки и уходит вместе с ней.
+    -- Окно количества живёт поверх модалки и уходит вместе с ней; пипетка
+    -- планет (предмет-заглушка в руке) отпускается.
     engine_api.close_amount(player.index)
+    pipette.release(player)
     engine:close_window(engine_api.window_args(player).key)
     return
   end
@@ -178,15 +187,35 @@ local function popup_location(player, width, height, anchor)
   }
 end
 
+--- Слот доски, чьё окно количества открыто: имя доски и слота — те же, что
+--- строит detail_views и доска группы.
+local function amount_slot(player, props)
+  if not props.platform then
+    return nil
+  end
+  local slot = engine_api.find_in_window(player,
+    'shm_ol_v2_quota_' .. props.platform .. '_' .. props.filter .. '_' .. props.block .. '__slot_' .. props.pos)
+  return slot and slot.valid and slot or nil
+end
+
 --- Открыть всплывающее окно игрока поверх модалки: новый корень на каждый
 --- вызов, одно окно на игрока. Положение считается заранее и ставится со
 --- следующего тика — место только что созданного кадра игра назначает сама
---- в конце тика создания (факт движка — engine-ui-simulations).
+--- в конце тика создания (факт движка — engine-ui-simulations). Слот, чьё
+--- окно количества открыто, подсвечен нативным toggled, пока окно открыто
+--- (решение владельца 2026-11-28 — как активный слот выбора в окне хаба).
 local function open_popup(player, kind, name, key, props, size)
   engine_api.close_amount(player.index)
   local location = popup_location(player, size[1], size[2], props.anchor)
   local ok, err = pcall(engine.open_window, engine, { host = player.gui.screen, name = name, key = key, props = props })
-  popups[player.index] = { kind = kind, key = key }
+  local slot = nil
+  if kind == 'amount' then
+    slot = amount_slot(player, props)
+    if slot then
+      pcall(function() slot.toggled = true end)
+    end
+  end
+  popups[player.index] = { kind = kind, key = key, slot = slot }
   pending[player.index] = { location = location, deadline = game.tick + POPUP_TICKS }
   if not ok then
     error(err, 0)
@@ -204,8 +233,12 @@ function engine_api.open_group(player, props)
   apply.focus(player.index, 'shm_ol_group_name')
 end
 
---- Закрыть всплывающее окно игрока.
+--- Закрыть всплывающее окно игрока; подсветка слота количества гаснет.
 function engine_api.close_amount(player_index)
+  local popup = popups[player_index]
+  if popup and popup.slot and popup.slot.valid then
+    pcall(function() popup.slot.toggled = false end)
+  end
   popups[player_index] = nil
   pending[player_index] = nil
   if not engine then
@@ -311,10 +344,17 @@ function engine_api.window_location_restore(key)
   end
 end
 
---- Элемент по имени внутри модалки игрока.
+--- Элемент по имени внутри модалки игрока или его всплывающего окна
+--- (окно группы живёт отдельным корнем на gui.screen — поле имени окна
+--- группы получает фокус после клика по карандашу).
 function engine_api.find_in_window(player, name)
   local frame = engine and engine:window_element(constants.ROOT_KEY .. player.index) or nil
-  return find_named(frame, name)
+  local found = find_named(frame, name)
+  if not found then
+    local popup = popups[player.index]
+    found = popup and engine and find_named(engine:window_element(popup.key), name) or nil
+  end
+  return found
 end
 
 --- Доменная декларация жизненного цикла gui: новая игра.
@@ -326,6 +366,8 @@ end
 
 --- Доменная декларация жизненного цикла gui: загрузка сохранения.
 function engine_api.on_load()
+  -- Хранилище мода появляется в on_init новой игры или при смене конфигурации:
+  -- в сохранении, куда мод поставили позже, его ещё нет.
   engine_api.attach(storage.gui_engine, storage.model)
 end
 

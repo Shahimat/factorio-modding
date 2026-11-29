@@ -4,8 +4,70 @@
 local open_button = require('src.gui.btn-modal-open.button')
 local apply = require('src.gui.modal.shared.apply')
 local controller = require('prototypes.controller')
+local dispatcher = require('prototypes.dispatcher')
 local own_sections = require('prototypes.own_sections')
+local tick = require('src.gui.tick')
+local drag = require('src.gui.modal.shared.drag')
+local pipette = require('src.gui.modal.shared.pipette')
 local adapter = {}
+
+-- Hover log (dev-only): the names of the elements the cursor hovered with
+-- the tick — the stand checks that an overlay of an inactive slot raises
+-- hover events. The hover handler of the mod reads drag.hover at the call.
+local hovers = {}
+local production_hover = drag.hover
+drag.hover = function(player_index, element)
+  if element and element.valid and #hovers < 500 then
+    hovers[#hovers + 1] = { name = element.name, tick = game.tick }
+  end
+  return production_hover(player_index, element)
+end
+
+-- Perf probe (dev-only): the mod's own handlers are re-subscribed through
+-- profilers — the game keeps one handler per event per mod, so the wrapped
+-- subscription replaces the production one for the measuring session only.
+-- Lua cannot read the profiler numbers, so every sample is one log line.
+local perf_window = 'idle'
+local perf_running = false
+
+local function metered(kind, run)
+  return function(event)
+    local profiler = helpers.create_profiler(true)
+    profiler.restart()
+    run(event)
+    profiler.stop()
+    log({ '', 'OL_PERF ' .. kind .. ' ' .. perf_window .. ' total=', profiler })
+  end
+end
+
+-- The stand subscribes each handler once; after the probe the same handlers
+-- delegate to the production functions without a profiler.
+local function perf_tick(event)
+  if perf_running then
+    metered('tick', tick.run)(event)
+  else
+    tick.run(event)
+  end
+end
+
+local function perf_slice(event)
+  if perf_running then
+    metered('slice', controller.slice)(event)
+  else
+    controller.slice(event)
+  end
+end
+
+--- A meter of one step of the slice or of the dispatcher pass: the step
+--- calls the returned function when it is done.
+local function part_meter(kind)
+  local profiler = helpers.create_profiler(true)
+  profiler.restart()
+  return function()
+    profiler.stop()
+    log({ '', 'OL_PERF ' .. kind .. ' ' .. perf_window .. ' total=', profiler })
+  end
+end
 
 local function platform_traces()
   local traces = {}
@@ -58,7 +120,7 @@ function adapter.register()
         local filters = {}
         for id, filter in pairs(entry.filters) do
           filters[#filters + 1] = { id = id, name = filter.name, kind = filter.kind,
-            from = from_names(filter.from), source = filter.source, supply = filter.supply, proxy = filter.proxy,
+            from = from_names(filter.from), source = filter.source, sink = filter.sink, supply = filter.supply, proxy = filter.proxy,
             items = filter.items, blocks = filter.blocks }
         end
         out.v2[tostring(index)] = { next_id = entry.next_id, filters = filters }
@@ -72,10 +134,79 @@ function adapter.register()
     debug_filter = function(player_index, platform_index, patch)
       apply.filter_patch(assert(game.get_player(player_index)), platform_index, patch.id, patch)
     end,
+    -- Dev-only: a new assignment through the production path of the add
+    -- button; returns its id. The world acceptance has no modal to click.
+    debug_filter_add = function(player_index, platform_index)
+      local player = assert(game.get_player(player_index))
+      local entry = storage.v2 and storage.v2[platform_index]
+      local before = entry and entry.next_id or 1
+      apply.filter_add(player, platform_index)
+      entry = assert(storage.v2[platform_index])
+      local id = 0
+      for key in pairs(entry.filters) do
+        if key > id then id = key end
+      end
+      assert(id == before or entry.filters[id] ~= nil, 'New assignment was not registered')
+      return id
+    end,
+    -- Dev-only: removing an assignment through the production path of the
+    -- delete button — the world acceptance has no modal to click.
+    debug_filter_remove = function(player_index, platform_index, id)
+      apply.filter_remove(assert(game.get_player(player_index)), platform_index, id)
+    end,
     -- Dev-only: a slot drag and a group link through the production path —
     -- the native driver has no mouse-down/mouse-up and no drop-down choice.
     debug_board_move = function(player_index, platform_index, id, block, from, to)
       apply.board_move(assert(game.get_player(player_index)), platform_index, id, block, from, to)
+    end,
+    -- Dev-only: the focus lookup of the mod — the element by name inside
+    -- the modal or its popup window, the way apply.on_tick searches it.
+    debug_find = function(player_index, name)
+      local element = apply.find_element and apply.find_element(assert(game.get_player(player_index)), name) or nil
+      return element and element.valid and element.type or nil
+    end,
+    -- Dev-only: names of the hovered elements since a tick, the latest last.
+    debug_hovers = function(since_tick)
+      local names = {}
+      for _, entry in ipairs(hovers) do
+        if entry.tick >= since_tick then names[#names + 1] = entry.name .. '@' .. entry.tick end
+      end
+      return names
+    end,
+    -- Dev-only: a pick in an empty board slot through the production path of
+    -- the board — the native driver cannot pick in the game's item chooser.
+    -- `quality` is optional (nil — the normal quality).
+    debug_board_pick = function(player_index, platform_index, id, block, name, pos, x, y, quality)
+      apply.board_pick(assert(game.get_player(player_index)), platform_index, id, block, name, quality, pos, { x = x, y = y })
+    end,
+    -- Dev-only: the quality button of the amount window through its
+    -- production path — the native driver cannot choose in the game's list.
+    debug_board_quality = function(player_index, platform_index, id, block, pos, quality)
+      return apply.board_quality(assert(game.get_player(player_index)), platform_index, id, block, pos, quality)
+    end,
+    -- Dev-only: close the amount window as a click outside it does.
+    debug_close_amount = function(player_index)
+      apply.close_amount(player_index)
+    end,
+    -- Dev-only: the planet pipette of the stand. The test player of a
+    -- Factoriopedia simulation holds no item in the cursor — the game drops
+    -- it in the same tick — so the hand is emulated: `debug_pipette` puts a
+    -- planet into the emulated hand (nil releases it), `debug_pipette_planet`
+    -- reads what the pickers will see as the hand.
+    debug_pipette = function(player_index, planet)
+      pipette.force(player_index, planet)
+    end,
+    debug_pipette_planet = function(player_index)
+      return pipette.planet(assert(game.get_player(player_index))) or ''
+    end,
+    -- Dev-only: the board items of a block through the production path of a
+    -- pick or a right click — the one-item rule rejects a foreign item here.
+    debug_board_set = function(player_index, platform_index, id, block, items)
+      apply.board_set(assert(game.get_player(player_index)), platform_index, id, block, items)
+    end,
+    -- Dev-only: the refused additions of every force as JSON.
+    debug_notices = function()
+      return helpers.table_to_json(storage.v2_notices or {})
     end,
     -- Dev-only: the typed group name through the production confirm path of
     -- the change-group window — the native driver cannot type.
@@ -89,6 +220,26 @@ function adapter.register()
     set_enabled = function(value)
       assert(type(value) == 'boolean', 'Expected a boolean setting value')
       settings.global[controller.SETTING] = { value = value }
+    end,
+    -- Dev-only perf probe: name the measuring window, start and stop the
+    -- profilers around the production per-tick and per-slice handlers.
+    perf_window = function(name)
+      perf_window = name
+    end,
+    perf_start = function()
+      -- The game keeps one handler per event per mod: these subscriptions
+      -- replace the production ones for the measuring session. The steps
+      -- of a slice and of a dispatcher pass are metered as their own kinds.
+      perf_running = true
+      controller.meter = part_meter
+      dispatcher.meter = part_meter
+      script.on_event(defines.events.on_tick, perf_tick)
+      script.on_nth_tick(controller.SLICE_TICKS, perf_slice)
+    end,
+    perf_stop = function()
+      perf_running = false
+      controller.meter = nil
+      dispatcher.meter = nil
     end,
   })
 end

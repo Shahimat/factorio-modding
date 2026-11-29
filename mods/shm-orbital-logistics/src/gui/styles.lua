@@ -14,26 +14,18 @@ data.raw['gui-style'].default['shm_ol_mod_button'] = {
 }
 
 -- Число минимума в слоте доски предметов: подпись без фона поверх нижней
--- части иконки, шрифтом счётчика — как число запроса в окне хаба. Крупные
--- числа сокращаются порядком (1.0k, 1.0M).
+-- части иконки, шрифтом счётчика — как число в слоте инвентаря, в правом
+-- нижнем углу (решение владельца 2026-11-28). Крупные числа сокращаются
+-- порядком (1.0k, 1.0M).
 data.raw['gui-style'].default['shm_ol_board_caption'] = {
   type = 'label_style',
   parent = 'label',
   font = 'count-font',
   font_color = { 1, 1, 1 },
-  horizontal_align = 'left',
+  horizontal_align = 'right',
   vertical_align = 'bottom',
   left_padding = 0,
-  right_padding = 0,
+  right_padding = 3,
   top_padding = 0,
   bottom_padding = 0,
-}
-
--- Число «в пути» в правом нижнем углу слота доски: та же подпись счётчиком,
--- синим и с выравниванием вправо — как груз в пути в окне хаба.
-data.raw['gui-style'].default['shm_ol_board_transit'] = {
-  type = 'label_style',
-  parent = 'shm_ol_board_caption',
-  font_color = { 0.35, 0.65, 1 },
-  horizontal_align = 'right',
 }

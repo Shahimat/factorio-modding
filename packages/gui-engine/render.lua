@@ -60,7 +60,9 @@ function render.patch(element, before, after, old_mods, mods, default_style)
   for _, key in ipairs(VALUE.keys(before)) do
     if after[key] == nil and not creation_only(before, key) and key ~= "style" then
       local default = CONSTANTS.PROPERTY_DEFAULTS[key]
-      assert(default ~= nil, "[gui-engine] unsupported property reset: " .. key)
+      -- A property of PROPERTY_NIL resets to nil: the API reads nil as "show nothing".
+      local resets_to_nil = CONSTANTS.PROPERTY_NIL[key] == true
+      assert(default ~= nil or resets_to_nil, "[gui-engine] unsupported property reset: " .. key)
       element[runtime_property(before, key)] = default
     end
   end

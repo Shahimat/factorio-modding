@@ -118,6 +118,9 @@ function snapshot.of_hub(hub, include_circuit)
     local section = sections.get_section(index)
     if (section.is_manual or include_circuit) and not own_sections.is_service(section.group) and not (own and own.index == index) then
       local group = section.group or ''
+      -- Группа замечена в этом круге: её кеш фильтров переживёт зачистку
+      -- исчезнувших групп, иначе каждое включение модалки читает их заново.
+      cache.mark_group(hub, group)
       list[#list + 1] = {
         index = index,
         section = section,

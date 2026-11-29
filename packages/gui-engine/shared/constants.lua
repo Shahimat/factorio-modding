@@ -32,6 +32,8 @@ local PROPERTY_DEFAULTS = {
   caption = "", text = "", tooltip = "", visible = true, enabled = true,
   state = false, toggled = false, selected_index = 0,
 }
+-- Свойства, чей сброс — nil (API: «nil, чтобы не показывать»).
+local PROPERTY_NIL = { quality = true }
 
 return {
   SCHEMA_VERSION = SCHEMA_VERSION,
@@ -44,4 +46,5 @@ return {
   VIEW_KEYS = VIEW_KEYS,
   GUI_ACTIONS = GUI_ACTIONS,
   PROPERTY_DEFAULTS = PROPERTY_DEFAULTS,
+  PROPERTY_NIL = PROPERTY_NIL,
 }

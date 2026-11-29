@@ -53,6 +53,11 @@ styles: |
   Тонкая оболочка над style/style_mods. Смена именованного стиля сбрасывает
   LuaStyle overrides, поэтому поправки накладываются повторно. Не все runtime
   свойства или их reset универсальны; текущая граница перечислена в API.
+  Сброс свойства, исчезнувшего из узла, идёт по `PROPERTY_DEFAULTS`
+  (shared/constants.lua: caption, text, tooltip, visible, enabled, state,
+  toggled, selected_index); `quality` у sprite-button сбрасывается в nil
+  (`PROPERTY_NIL`, 2026-11-29 — «nil, чтобы не показывать» по API); иное
+  исчезнувшее свойство — ошибка «unsupported property reset».
   CSS, собственный layout и substyles не реализуются.
 static: |
   Поля `static` с `static_version` (2026-11-27): тяжёлое значение

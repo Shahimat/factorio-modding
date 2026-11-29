@@ -7,7 +7,7 @@ import { parsePerfSample, stats, summarizePerf, throughput, type PerfSample } fr
 
 const entry = fileURLToPath(new URL('./run.ts', import.meta.url));
 
-for (const args of [['unknown'], ['managed', 'unexpected']]) {
+for (const args of [['unknown'], ['managed', 'unexpected'], ['static', 'extra'], ['intake', '300']]) {
   test(`rejects invalid probe arguments before launching Factorio: ${args.join(' ')}`, () => {
     const result = spawnSync(process.execPath, [entry, ...args], { encoding: 'utf8', timeout: 10_000 });
     assert.equal(result.status, 1);

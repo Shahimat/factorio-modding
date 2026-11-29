@@ -1,7 +1,10 @@
 -- Feature component: one platform row of the modal. The header keeps the
--- expand toggle, the hub-opening controls, the status and the always
--- visible route loop; expanding reveals the detail component. Row expansion
--- is component state and survives save/load with the engine storage.
+-- expand toggle, the hub-opening controls and the always visible route
+-- loop; expanding reveals the detail component. Row expansion is component
+-- state and survives save/load with the engine storage. The row carries no
+-- position text (decision of the owner, 2026-11-29): where the platform is
+-- and which leg it flies read from the highlighted stop or arrow and their
+-- tooltips.
 
 local gui = require('gui-engine.init')
 local layout = require('src.gui.overview_layout')
@@ -22,13 +25,17 @@ local PlatformRow = {
       ctx:set('expanded', not ctx:get('expanded'))
     end,
     open_hub = function(ctx)
-      -- A hub window opens only from remote view: a character on a planet
-      -- silently fails to open a foreign surface, so enter remote view first.
+      -- The name and the row icon open the hub and bring the view to its
+      -- platform from any controller: a character on a planet and a remote
+      -- view of another platform alike (remark of the owner, 2026-11-28).
+      -- A hub window opens only from the platform's surface or from a
+      -- remote view of it; other controllers just get the window.
       local player = game.get_player(ctx.player_index)
       local platform = player and player.force.platforms[ctx.props.platform.index]
       local hub = platform and platform.valid and platform.hub
       if player and hub and hub.valid then
-        if player.controller_type == defines.controllers.character then
+        local kind = player.controller_type
+        if kind == defines.controllers.character or kind == defines.controllers.remote then
           player.set_controller({ type = defines.controllers.remote, surface = hub.surface, position = hub.position })
         end
         player.opened = hub
@@ -56,9 +63,6 @@ local PlatformRow = {
     local expanded = ctx:get('expanded')
     local toggle_sprite = expanded and 'utility/collapse' or 'utility/expand'
     local toggle_key = expanded and 'collapse' or 'expand'
-    local status_caption = platform.status == 'orbit'
-      and { constants.PREFIX .. '.status-orbit', platform.location_label }
-      or { constants.PREFIX .. '.status-flight' }
     local header = {
       type = 'flow', name = 'shm_ol_row_header', direction = 'horizontal',
       style_mods = { horizontal_spacing = layout.HEADER_GAP, vertical_align = 'center' },
@@ -83,10 +87,6 @@ local PlatformRow = {
         },
         { component = RouteBar.name, key = 'route', props = { route = platform.route, width = ctx.props.width },
           on = { pressed = 'open_planet' } },
-        {
-          type = 'label', name = 'shm_ol_row_status', caption = status_caption,
-          style_mods = { single_line = false },
-        },
       },
     }
     local children = { header }
