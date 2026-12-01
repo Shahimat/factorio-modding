@@ -103,16 +103,17 @@
    cat /tmp/factorio-latest-releases.json
    ```
 
-   Ожидаемо: JSON с актуальными stable/experimental. Дорожка релизов
-   проекта — `2.1`; список поддерживаемых версий задан в
-   [`FACTORIO_VERSION_TRACKS`](../../tools/lib/conventions.ts).
+   Ожидаемо: JSON с актуальными stable/experimental. Сверь установленную
+   игру с `target.factorio_versions` в [реквизитах проекта](../project.yml):
+   указатель ведёт к дорожке, которую принимает `validate`.
 
-5. Войди в аккаунт factorio.com. Имя аккаунта — `Shahimat`, именно оно будет
-   показано автором на мод-портале (поле `author` из `info.json` портал
-   игнорирует).
+5. Войди в аккаунт factorio.com, указанный в `author.mod_portal_account`
+   [реквизитов проекта](../project.yml), и сверь публичный профиль по
+   `external.mod_portal_profile`. Портал показывает автором аккаунт
+   загрузившего; `author` в `info.json` нужен игре.
 
-6. Выпусти **один** API-ключ на https://factorio.com/profile и отметь у него
-   сразу три usage:
+6. Открой `external.api_keys` из [реквизитов проекта](../project.yml).
+   Выпусти **один** API-ключ и отметь у него сразу три usage:
 
    - `ModPortal: Publish Mods` — первая публикация нового мода;
    - `ModPortal: Upload Mods` — новые релизы существующих модов;
@@ -128,15 +129,13 @@
    export FACTORIO_UPLOAD_API_KEY=...
    ```
 
-   Имя переменной именно такое — его читает CLI `fmtk`, и оно имеет
-   приоритет над хранилищем ключей системы. Этим же именем пользуются примеры `curl` в
-   руководствах по [первой публикации](publish-new-mod.md) и [выпуску релиза](release-mod.md), чтобы не держать три
-   разных имени под один ключ.
+   Это имя использует CLI `fmtk` с приоритетом над хранилищем системы; его
+   же задаёт `API_KEY_VAR` [клиента портала](../../tools/lib/portal-upload.ts).
+   Варианты для `publish:mod` и FMTK — в [правилах работы с ключом](../../.agents/skills/mod-release/references/secrets.md).
 
-   В git ключ не попадает никогда — см. последний сценарий
-   [проверки публикации](../data/verification-cases/release-published-via-api.yml).
-
-   Проверить ключ и его usage, ничего не создавая и не меняя:
+   Перед пробой прав проверь **анонимным GET** `https://mods.factorio.com/api/mods/<name>`,
+   что тестовое имя для Upload и Edit не существует (`404`), а для Publish
+   занято (`200`). Если ответы другие, подставь в пробы подходящие имена:
 
    ```bash
    # Upload: на несуществующий мод ждём UnknownMod
@@ -157,8 +156,7 @@
 
    Читать ответ так: `UnknownMod` / `ModAlreadyExists` — ключ валиден и usage
    на месте; `Forbidden` — у ключа нет этого usage; `InvalidApiKey` — ключ
-   не тот или удалён. Ни один из трёх запросов ничего не создаёт: мод
-   появляется только после второго шага с загрузкой zip.
+   не тот или удалён. На этом проба заканчивается.
 
 8. Проверь Node и npm (инструменты репозитория на TypeScript в strict-режиме):
 

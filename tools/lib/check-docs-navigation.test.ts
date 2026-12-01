@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import { entry, fixture, goal, populatedFixture } from './check-docs-fixture.ts';
 import { checkIndex, checkQueue } from './check-docs-navigation.ts';
+import { REQUIRED_STRUCTURES } from './docs-model.ts';
 
 test('queue accepts an empty ordered list and a program, subgoal and standalone goal', async (t) => {
   const { root, put } = await fixture(t);
@@ -86,29 +87,9 @@ test('requires canonical data, manuals and goals routes; checks actual files in 
   await put(file, { ...index, data: [{ key: 'components', path: '.oc/data/engine-facts/index.yaml', summary: 'X' }] });
   problems = (await checkIndex(root)).problems;
   assert.ok(problems.some((p) => /key и путь/.test(p.message)));
-  await put(file, { data: [], manuals: {}, goals: null, specs: [] });
+  await put(file, { data: [], manuals: {}, goals: null });
   problems = (await checkIndex(root)).problems;
-  for (const name of ['components', 'verification-cases', 'engine-facts', 'manuals', 'goals', 'specs']) {
+  for (const name of [...REQUIRED_STRUCTURES, 'manuals', 'goals']) {
     assert.ok(problems.some((p) => p.severity === 'error' && p.message.includes(name)), name);
-  }
-});
-
-test('spec registration covers author-named Markdown files once and permits several specs for one mod', async (t) => {
-  const { root, put, text, index } = await populatedFixture(t);
-  const sample = index.specs.sample;
-  const second = { ...sample, path: 'specs/Second_req.md', one_liner: 'Another aspect' };
-  await text(second.path, '# Another request\n');
-  await text('specs/diagram.drawio', 'Diagram\n');
-  await put('.oc/index.yml', { ...index, plans: {}, specs: { sample, detail: second } });
-  assert.deepEqual((await checkIndex(root)).problems, []);
-  await put('.oc/index.yml', { ...index, specs: { sample, detail: { ...second, mod_name: 'shm-other' } } });
-  assert.ok((await checkIndex(root)).problems.some((p) => /mod_name.*не соответствует mod_key/.test(p.message)));
-  await put('.oc/index.yml', { ...index, specs: {
-    sample: { ...sample, mod_key: ' ', mod_name: null, one_liner: '' },
-    duplicate: sample, wrong: { ...sample, path: 'specs/../specs/Second_req.md' },
-  } });
-  const { problems } = await checkIndex(root);
-  for (const expected of [/mod_key/, /mod_name/, /one_liner/, /дубликат path/, /отсутствует.*\.\.\//, /нет записи.*Second_req.md/]) {
-    assert.ok(problems.some((p) => p.severity === 'error' && expected.test(p.message)), String(expected));
   }
 });

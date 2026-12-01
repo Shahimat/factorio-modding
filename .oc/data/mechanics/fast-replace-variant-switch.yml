@@ -1,0 +1,11 @@
+id: fast-replace-variant-switch
+title: Переключение режима заменой варианта прототипа
+rules:
+  - Режим определять по варианту прототипа. Если нужный вариант уже установлен, возвращать ту же сущность.
+  - Перед заменой запоминать настройки сущности и игроков, у которых она открыта. На той же поверхности создавать нужный вариант с `fast_replace = true`, сохраняя позицию, направление, силу и качество.
+  - При замене призрака создавать `entity-ghost` с `inner_name` выбранного варианта и переносить метки. После успешной замены восстанавливать сохранённые свойства своего типа сущности и переводить открытые окна на замену.
+used_by:
+  - component: advanced-belts
+    source: mods/shm-advanced-belts/runtime/switch.lua
+  - component: k2-full-hand-switcher
+    source: mods/shm-k2-superior-inserters-full-hand-switcher/runtime/switch.lua

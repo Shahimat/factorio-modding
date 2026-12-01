@@ -205,8 +205,10 @@ facts:
       После снятия запроса нулевой planet-guard удержал груз от планеты, а
       полученный груз хаб смог отдать платформе. Проверены многопредметный
       блок iron+copper и несколько циклов набора/выдачи.
-      Это не доказательство независимого пополнения всех предметов одним
-      переключателем active: он выключает количественный запрос всего блока.
+      В пробе «down proxy on late copper» поздняя медь не пополнилась
+      независимо от железа даже с доступным донором в последнем окне.
+      Этот критерий остался FAIL (код 1): active выключает
+      количественный запрос всего блока.
     checked_on: "2.1.24 Linux x64, 2026-11-14 — depot/native.lua, реальные native pods, трассировка отправлений и локальное переключение блока при incoming"
   - claim: |
       Явный pod с хаба под all/min=0 и пустым import_from доставил реальный
@@ -311,11 +313,10 @@ facts:
       повторов; cargo bay, другие орбиты и headless не проверялись.
     checked_on: "2.1.25 Linux x64, 2026-11-27 — run-depot-pods-50-pcAQHW, run-depot-pods-200-6hLb46, run-depot-pods-300-m9dmgo, depot/pods.lua: все хабы требуют непрерывно, получатели осушаются скриптом"
 
-  # Группа ниже — итогы исследования 2026-11-25 к новому дизайну назначений
-  # (specs/orbital-assignment-logic.md). Журналы тех прогонов утрачены
-  # 2026-11-27; 2026-11-28 выводы повторены пробами static и intake
-  # (poc/shm-orbital-logistics-probe/depot/) и записаны ниже с прогонами.
-  # Неповторённое помечено в самом утверждении.
+  # Исследование от 2026-11-25 к правилам назначений Orbital Logistics
+  # (.oc/data/specs/orbital-assignment-logic.yml). Журналы тех прогонов утрачены
+  # 2026-11-27. Часть наблюдений повторена 2026-11-28 пробами static и intake;
+  # их исходники указаны в sources. Неповторённое помечено в самих утверждениях.
   - claim: |
       Флаг хаба providing_to_other_platforms = false запрещает только
       отдачу платформам: приём с платформ, ракеты и явные капсулы идут.
@@ -357,8 +358,9 @@ facts:
   - claim: |
       Хаб принимает до 100 логистических секций; в одну секцию помещается
       не меньше 342 фильтров — по одному на каждый предмет игры, предел
-      не достигнут. Второй слот с тем же предметом в одной секции не
-      принимается (см. V-14b), поэтому предел измерялся разными предметами.
+      не достигнут. Второй слот с тем же предметом и качеством в одной
+      секции не принимается (первый прогон K-06 мода), поэтому в этой
+      пробе слоты заполнялись разными предметами.
     checked_on: "2.1.25 Linux x64, 2026-11-28 — static, «limits», run-depot-probe-9TEV5y: add_section до отказа, две секции по 342 разных предметов"
   - claim: |
       Планетный запрос с import_from другой планеты не вызывает ракету
@@ -426,5 +428,21 @@ facts:
 
 sources:
   runtime_api: https://lua-api.factorio.com/2.1.24/runtime-api.json
-paths:
-  poc/shm-orbital-logistics-probe/depot/: воспроизводимые capability-пробы собственным process/protocol-контуром; не production и не приёмка GUI
+  # Исторические снимки в Git. Даты и условия игровых наблюдений — в checked_on.
+  # FactorioTest: V-00…V-09 и V-11…V-15 записывали наблюдения [OBS].
+  transfers: cadffbd48b60:poc/shm-orbital-logistics-probe/tests/transfers.lua
+  transfers_fixture: cadffbd48b60:poc/shm-orbital-logistics-probe/tests/fixture.lua
+  transfers_observations: cadffbd48b60:poc/shm-orbital-logistics-probe/README.md
+  # V-10 измерял старый контроллер мода на 40 платформах.
+  controller_v10: 021df56fdc43:mods/shm-orbital-logistics/tests/ingame/perf.lua
+  # Снятый зонд на обычной карте без мода Orbital Logistics (process/protocol).
+  baseline: 021df56fdc43:poc/shm-orbital-logistics-probe/depot/baseline.lua
+  native: 021df56fdc43:poc/shm-orbital-logistics-probe/depot/native.lua
+  native_result: 021df56fdc43:poc/shm-orbital-logistics-probe/README.md
+  outputs: 021df56fdc43:poc/shm-orbital-logistics-probe/depot/outputs.lua
+  managed: 021df56fdc43:poc/shm-orbital-logistics-probe/depot/managed.lua
+  hatches: 200b884e0ed9:poc/shm-orbital-logistics-probe/depot/hatches.lua
+  pods: 200b884e0ed9:poc/shm-orbital-logistics-probe/depot/pods.lua
+  pods_summary: 200b884e0ed9:poc/shm-orbital-logistics-probe/depot/pods-summary.ts
+  static: 651abb8a6c57:poc/shm-orbital-logistics-probe/depot/static.lua
+  intake: 651abb8a6c57:poc/shm-orbital-logistics-probe/depot/intake.lua

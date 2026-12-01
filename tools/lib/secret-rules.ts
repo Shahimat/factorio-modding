@@ -56,8 +56,7 @@ export const MUST_BE_IGNORED = [
   'secrets/key.txt',
   'node_modules/x',
   'dist/x',
-  // Рабочее пространство пруфов и ревью спек-программ.
-  // Внутри — логи игры и скриншоты с абсолютными путями.
+  // Пруфы, ревью целей и архивные вердикты по прежним планам остаются вне git.
   '.work/proofs/program/goal/d1-log.txt',
   '.work/review/goal/round-01.md',
   '.work/plan-review/program/iter-01--verify-01.md',

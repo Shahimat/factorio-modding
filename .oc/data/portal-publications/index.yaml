@@ -1,0 +1,18 @@
+key: portal-publications
+title: Публикации модов на портале Factorio
+summary: Страницы опубликованных модов, подтверждённые версии, даты проекта и источник последней сверки.
+namespace: delivery
+skill: mod-release
+records:
+  - id: advanced-belts
+    file: advanced-belts.yml
+    summary: Релизы Advanced Belts.
+  - id: k2-fuels
+    file: k2-fuels.yml
+    summary: Релизы форка K2-fuels.
+  - id: k2-full-hand-switcher
+    file: k2-full-hand-switcher.yml
+    summary: Релизы переключателя полной руки манипуляторов Krastorio2.
+  - id: orbital-logistics
+    file: orbital-logistics.yml
+    summary: Релизы Orbital Logistics.

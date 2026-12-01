@@ -204,16 +204,16 @@ test('canonical references preserve old PASS/FAIL evidence while allowing runtim
   await fixture(async (root) => {
     const runs = join(root, 'runs');
     const canonical = join(root, 'canonical');
-    const references = ['run-ref-md', 'run-ref-yml', 'run-ref-yaml', 'run-ref-html'];
+    const references = ['run-ref-md', 'run-ref-fact', 'run-ref-goal', 'run-ref-case'];
     const kept: FixtureRun[] = [];
     for (let i = 0; i < references.length; i++) kept.push(await run(runs, references[i]!, { passed: i === 0, time: i }));
     const newest = await run(runs, 'run-new-pass', { time: 20 });
     for (let i = 1; i <= 4; i++) await run(runs, `run-new-fail-${i}`, { passed: false, time: 20 + i });
     await tree(canonical, {
       'README.md': '.work/ui-test-engine/run-ref-md/report.json',
-      'entities/engine.yml': 'proof: run-ref-yml',
-      'context/goal.yaml': 'proof: .work/ui-test-engine/run-ref-yaml/process.log',
-      'explanation/proof.html': '<a href=".work/ui-test-engine/run-ref-html/script-output/ui-test/after.png">proof</a>',
+      '.oc/data/engine-facts/engine-ui-simulations.yml': 'checked_on: run-ref-fact',
+      '.oc/goals/goal--orbital-route-dynamics.yaml': 'note: .work/ui-test-engine/run-ref-goal/process.log',
+      '.oc/data/verification-cases/orbital-route-shows-schedule-loop.yml': 'source: .work/ui-test-engine/run-ref-case/report.json',
     });
     const protectedRunIds = await referencedRunIds([canonical]);
     assert.deepEqual([...protectedRunIds].sort(), references.slice().sort());

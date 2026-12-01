@@ -42,10 +42,11 @@ Under the Factorio Terms of Service (https://factorio.com/terms-of-service):
 
 ## Notice on graphics of this mod
 
-`thumbnail.png` and `graphics/tips-route.png` are derived from Factorio
-icons (Space Age): the space platform hub icon and the starmap images of
-Nauvis and Vulcanus, scaled and composed by `tools/orbital-art.ts` of the
-source repository. `graphics/gui-button.png` is derived from
+`thumbnail.png` uses the Factorio space platform hub icon.
+`graphics/tips-route.png` uses that icon, the Space Age cargo bay icon
+(`cargo-bay.png`), and the starmap images of Nauvis and Vulcanus. These
+icons are scaled and composed by `tools/orbital-art.ts` of the source
+repository. `graphics/gui-button.png` is derived from
 `thumbnail.png`; `graphics/route-arrow.png`,
 `graphics/route-arrow-active.png` and the kind glyphs
 `graphics/kind-reserve.png`, `graphics/kind-transport.png` and

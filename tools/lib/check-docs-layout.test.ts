@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { rm } from 'node:fs/promises';
+import { rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
@@ -9,8 +9,13 @@ import { checkProject } from './check-docs-context.ts';
 import { entry, fixture, goal, populatedFixture } from './check-docs-fixture.ts';
 import { checkLayers } from './check-docs-layers.ts';
 import { checkIndex, checkQueue } from './check-docs-navigation.ts';
+import { REQUIRED_STRUCTURES } from './docs-model.ts';
 import { REPO_ROOT } from './packages.ts';
 import { countErrors, type Problem } from './problems.ts';
+
+function checkData(root: string) {
+  return promisify(execFile)(join(REPO_ROOT, 'node_modules/.bin/ai'), ['data', 'check'], { cwd: root });
+}
 
 async function layers(root: string) {
   const project = await checkProject(root);
@@ -27,14 +32,43 @@ const componentFile = '.oc/data/components/sample.yml';
 const caseFile = '.oc/data/verification-cases/works.yml';
 const topicFile = '.oc/data/engine-facts/engine-sample.yml';
 
-test('discovers and checks real records in all three structures on an isolated root', async (t) => {
+test('discovers and checks real records in every project structure on an isolated root', async (t) => {
   const { root } = await populatedFixture(t);
-  const { stdout } = await promisify(execFile)(join(REPO_ROOT, 'node_modules/.bin/ai'), ['data', 'check'], { cwd: root });
-  assert.match(stdout, /\b3 structures, 3 records\b/);
+  const { stdout } = await checkData(root);
+  assert.match(stdout, /\b6 structures, 6 records\b/);
   assert.deepEqual((await checkProject(root)).problems, []);
   assert.deepEqual((await checkIndex(root)).problems, []);
   assert.deepEqual(await checkQueue(root), []);
-  assert.deepEqual(await layers(root), { problems: [], componentCount: 1, caseCount: 1, engineTopicCount: 1 });
+  assert.deepEqual(await layers(root), {
+    problems: [], componentCount: 1, caseCount: 1, engineTopicCount: 1,
+    specCount: 1, pointCount: 1, mechanicCount: 1, publicationCount: 1,
+  });
+});
+
+test('a mod and a library can have indexed YAML specs without a root specs directory', async (t) => {
+  const { root, structure, put, component, spec } = await populatedFixture(t);
+  const library = { id: 'arithmetic', kind: 'library', title: 'Arithmetic', namespace: 'fixture', verification_cases: [] };
+  await structure('components', [component, library]);
+  await structure('specs', [
+    spec,
+    {
+      id: 'arithmetic-api', component: library.id, title: 'Arithmetic API',
+      points: [{ id: 'sum', rule: 'Return the sum of the operands.' }],
+    },
+    {
+      id: 'arithmetic-errors', component: library.id, title: 'Errors',
+      points: [{ id: 'division', rule: 'Reject division by zero.' }],
+    },
+  ]);
+  await assert.rejects(stat(join(root, 'specs')), { code: 'ENOENT' });
+  await checkData(root);
+  assert.deepEqual((await checkIndex(root)).problems, []);
+  const { problems, specCount, pointCount } = await layers(root);
+  assert.deepEqual(problems, []);
+  assert.equal(specCount, 3);
+  assert.equal(pointCount, 3);
+  await put('.oc/data/components/arithmetic.yml', { ...library, tiers: ['turbo'] });
+  await assert.rejects(checkData(root), /arithmetic\.yml:.*additional properties: tiers\b/);
 });
 
 test('legacy docs and context cannot make a missing .oc pass', async (t) => {
@@ -50,7 +84,7 @@ test('legacy docs and context cannot make a missing .oc pass', async (t) => {
   expectError((await checkIndex(root)).problems, '.oc/index.yml', /не читается/);
   expectError(await checkQueue(root), '.oc/goals/goals.yaml', /не читается/);
   const result = await layers(root);
-  for (const key of ['components', 'verification-cases', 'engine-facts']) {
+  for (const key of REQUIRED_STRUCTURES) {
     expectError(result.problems, `.oc/data/${key}/index.yaml`, /не читается/);
   }
   assert.equal(result.componentCount + result.caseCount + result.engineTopicCount, 0);
@@ -58,7 +92,7 @@ test('legacy docs and context cannot make a missing .oc pass', async (t) => {
 
 test('neither metadata alone nor an index row without its record counts as populated', async (t) => {
   const { root, put, text } = await populatedFixture(t);
-  for (const key of ['components', 'verification-cases', 'engine-facts']) {
+  for (const key of REQUIRED_STRUCTURES) {
     await put(`.oc/data/${key}/index.yaml`, { key, records: [] });
   }
   let result = await layers(root);
@@ -109,7 +143,7 @@ test('reference lists reject wrong types, duplicates, unknown manuals and engine
   const { root, put, component, verificationCase } = await populatedFixture(t);
   await put(componentFile, {
     ...component, verification_cases: 'works', manuals: ['absent'], engine_facts: ['engine-absent'],
-    components: ['absent-related'], engine_evidence: '.oc/data/engine-facts/absent.yml',
+    components: ['absent-related'],
   });
   await put(caseFile, { ...verificationCase, components: ['sample', 2] });
   const result = await layers(root);
@@ -117,7 +151,6 @@ test('reference lists reject wrong types, duplicates, unknown manuals and engine
   expectError(result.problems, caseFile, /components:.*список id/);
   expectError(result.problems, componentFile, /manuals\/absent\.md/);
   expectError(result.problems, componentFile, /engine-absent/);
-  expectError(result.problems, componentFile, /engine_evidence/);
   expectError(result.problems, componentFile, /absent-related/);
   await put(componentFile, { ...component, manuals: ['setup', 'setup'] });
   expectError((await layers(root)).problems, componentFile, /manuals: дубликат/);
@@ -132,7 +165,7 @@ test('enabled features use exact feature_refs or words in linked cases; absence 
   ]);
   await structure('verification-cases', [
     { ...verificationCase, feature_refs: ['explicit-quota'], scenarios: [{ given: 'a BUFFER', when: 'action', then: 'output' }] },
-    { ...verificationCase, id: 'elsewhere', components: ['outside'], scenarios: [{ given: 'handoff', when: 'action', then: 'output' }] },
+    { ...verificationCase, id: 'elsewhere', components: ['outside'], spec_points: undefined, scenarios: [{ given: 'handoff', when: 'action', then: 'output' }] },
   ]);
   const { problems } = await layers(root);
   assert.equal(countErrors(problems), 0);
@@ -151,7 +184,7 @@ test('explicit feature_refs must exist on at least one linked component, regardl
   ]);
   const joint = { ...verificationCase, components: ['sample', 'partner'], feature_refs: ['shared-counter'] };
   await structure('verification-cases', [
-    joint, { ...verificationCase, id: 'elsewhere', components: ['outside'], feature_refs: ['foreign-counter'] },
+    joint, { ...verificationCase, id: 'elsewhere', components: ['outside'], spec_points: undefined, feature_refs: ['foreign-counter'] },
   ]);
   assert.deepEqual((await layers(root)).problems, []);
   await put(caseFile, { ...joint, feature_refs: ['shared-counter', 'foreign-counter', 'unknown-counter'] });
@@ -192,15 +225,129 @@ test('component skill links need SKILL.md; goal links need real goal or program 
   expectError(problems, componentFile, /goals:.*context\/views/);
 });
 
-test('a spec used by a component or case must be registered; a component may have no spec', async (t) => {
-  const { root, put, component, verificationCase } = await populatedFixture(t);
-  await put(componentFile, { ...component, spec: 'none' });
+test('required and additional data indexes can omit skill or name an installed SKILL.md', async (t) => {
+  const { root, index, put, structure, text, spec } = await populatedFixture(t);
+  const dir = '.oc/data/measurements';
+  const route = { key: 'measurements', path: `${dir}/index.yaml`, summary: 'Measured values' };
+  const metadata = {
+    key: route.key, title: 'Measurements', summary: route.summary,
+    records: [{ id: 'speed', file: 'speed.yml', summary: 'Measured speed' }],
+  };
+  await put('.oc/index.yml', { ...index, data: [...index.data, route] });
+  await put(route.path, metadata);
+  await text(`${dir}/schema.json`, JSON.stringify({ type: 'object', required: ['id', 'value'] }));
+  await put(`${dir}/speed.yml`, { id: 'speed', value: 10 });
+  assert.deepEqual((await checkIndex(root)).problems, []);
+
+  const skill = 'local-rules';
+  await structure('specs', [spec], { skill });
+  await put(route.path, { ...metadata, skill });
+  const { problems } = await checkIndex(root);
+  for (const file of ['.oc/data/specs/index.yaml', route.path]) {
+    expectError(problems, file, /skill:.*\.agents\/skills\/local-rules\/SKILL\.md/);
+  }
+  await text(`.agents/skills/${skill}/SKILL.md`, '# Local rules\n');
+  await checkData(root);
+  assert.deepEqual((await checkIndex(root)).problems, []);
+  // The extra record follows its own schema and needs no component title or links.
   assert.deepEqual((await layers(root)).problems, []);
-  await put(componentFile, { ...component, spec: 'specs/missing.md' });
-  await put(caseFile, { ...verificationCase, spec: 'specs/other.md' });
+
+  // A path that resolves to the installed skill still isn't a skill ID.
+  for (const invalid of [null, '', 'Local_Rules', '../skills/local-rules']) {
+    await put(route.path, { ...metadata, skill: invalid });
+    expectError((await checkIndex(root)).problems, route.path, /skill:.*kebab-case/);
+  }
+  await put('.oc/index.yml', { ...index, data: [...index.data, { ...route, key: 'wrong' }] });
+  const invalidRoute = await checkIndex(root);
+  assert.equal(countErrors(invalidRoute.problems), 1);
+  expectError(invalidRoute.problems, '.oc/index.yml', /key и путь/);
+});
+
+test('the real component and verification-case schemas reject the obsolete spec field', async (t) => {
+  const { root, put, component, verificationCase } = await populatedFixture(t);
+  const oldPath = 'specs/sample.md';
+  await put(componentFile, { ...component, spec: oldPath });
+  await assert.rejects(checkData(root), /components\/sample\.yml:.*additional properties: spec\b/);
+  await put(componentFile, component);
+  await put(caseFile, { ...verificationCase, spec: oldPath });
+  await assert.rejects(checkData(root), /verification-cases\/works\.yml:.*additional properties: spec\b/);
+});
+
+test('point addresses are stable within each spec and may belong to a library', async (t) => {
+  const { root, put, structure, component, spec, verificationCase } = await populatedFixture(t);
+  const library = { id: 'library', kind: 'library', title: 'Library', namespace: 'fixture', verification_cases: ['works'] };
+  await structure('components', [component, library]);
+  const librarySpec = { ...spec, id: 'library-api', component: library.id, points: [
+    { id: 'another', rule: 'A separate requirement.' }, ...spec.points,
+  ] };
+  await structure('specs', [spec, librarySpec]);
+  await put(caseFile, {
+    ...verificationCase, components: [component.id, library.id], spec_points: ['delivery#refill', 'library-api#refill'],
+  });
+  assert.deepEqual((await layers(root)).problems, []);
+
+  // The same local ID in two specs is valid. Linking another owner's point or a missing ID is not.
+  await structure('components', [component, { ...library, verification_cases: [] }]);
+  await put(caseFile, { ...verificationCase, spec_points: ['library-api#refill', 'delivery#absent', 'refill'] });
   const { problems } = await layers(root);
-  expectError(problems, componentFile, /нет регистрации пути/);
-  expectError(problems, caseFile, /нет регистрации пути/);
+  assert.equal(countErrors(problems), 3);
+  expectError(problems, caseFile, /владелец "library-api#refill"/);
+  expectError(problems, caseFile, /неизвестный пункт "delivery#absent"/);
+  expectError(problems, caseFile, /неизвестный пункт "refill"/);
+});
+
+test('duplicate point IDs, unknown owners and unknown mechanics cannot pass as a valid spec', async (t) => {
+  const { root, put, spec } = await populatedFixture(t);
+  const file = '.oc/data/specs/delivery.yml';
+  await put(file, { ...spec, component: 'missing', points: [
+    ...spec.points, { id: 'refill', rule: 'A different requirement.', mechanics: ['absent'] },
+    { id: 'no-rule' },
+  ] });
+  const { problems } = await layers(root);
+  expectError(problems, file, /component:.*missing/);
+  expectError(problems, file, /дубликат id "refill"/);
+  expectError(problems, file, /механика "absent"/);
+  expectError(problems, file, /points\[2\].*rule/);
+  await put(file, { ...spec, points: [] });
+  expectError((await layers(root)).problems, file, /points:.*непустой/);
+});
+
+test('implementations point to a real component and a source file; a card may point to a directory', async (t) => {
+  const { root, put, component, mechanic } = await populatedFixture(t);
+  const file = '.oc/data/mechanics/quota.yml';
+  await put(componentFile, { ...component, paths: { 'mods/sample/': 'Module' } });
+  assert.deepEqual((await layers(root)).problems, []);
+  await put(componentFile, { ...component, paths: { 'missing/': 'Module' } });
+  await put(file, { ...mechanic, used_by: [
+    { component: 'missing', source: 'mods/sample/transfer.lua' },
+    { component: component.id, source: 'mods/sample/' },
+    { component: component.id, source: '../outside' },
+  ] });
+  const { problems } = await layers(root);
+  expectError(problems, componentFile, /paths:.*missing/);
+  expectError(problems, file, /component:.*missing/);
+  expectError(problems, file, /source: не найден файл "mods\/sample\/"/);
+  expectError(problems, file, /source: нужен относительный путь/);
+  await put(file, { ...mechanic, used_by: [] });
+  expectError((await layers(root)).problems, file, /used_by: нужна ссылка/);
+});
+
+test('portal records describe mods and list each version only once with a real date', async (t) => {
+  const { root, put, component, publication } = await populatedFixture(t);
+  const file = '.oc/data/portal-publications/sample.yml';
+  await put(componentFile, { ...component, kind: 'library' });
+  await put(file, { ...publication, checked_at: '1900-02-29', releases: [
+    ...publication.releases,
+    { version: '1.0.0', date: '2000-02-29', note: 'Second confirmation.' },
+    { version: '1.0.1', date: '2000-04-31', note: 'Invalid date.' },
+  ] });
+  const { problems } = await layers(root);
+  expectError(problems, file, /не соответствует компоненту-моду/);
+  expectError(problems, file, /checked_at: нужна календарная дата/);
+  expectError(problems, file, /версия "1\.0\.0" повторяется/);
+  expectError(problems, file, /releases\[2\].*календарная дата/);
+  await put(file, { ...publication, releases: [] });
+  expectError((await layers(root)).problems, file, /releases: нужен непустой/);
 });
 
 test('checks record and structure namespaces, required text and real observations', async (t) => {
@@ -268,7 +415,7 @@ test('namespace limits are inclusive and only exceedances warn; one engine topic
     await structure('components', [
       { ...component, verification_cases: activeCases.map((item) => item.id) }, ...components.slice(0, 6 + extra),
     ]);
-    await structure('engine-facts', [engineTopic, ...topics.slice(0, 6 + extra)], 'engine');
+    await structure('engine-facts', [engineTopic, ...topics.slice(0, 6 + extra)], { namespace: 'engine' });
     const { problems } = await layers(root);
     assert.equal(countErrors(problems), 0);
     assert.equal(problems.length, extra * 3);
@@ -326,6 +473,11 @@ test('project requires nonblank identity, stack and reality lists, and a real co
     const { problems } = await checkProject(root);
     assert.equal(countErrors(problems), 4);
     for (const field of Object.keys(invalid)) expectError(problems, file, new RegExp(`^${field}:`));
+  }
+  // The release manual reads this value directly; a missing field would otherwise print "undefined".
+  for (const license of [undefined, {}, { mod_portal_enum: ' ' }]) {
+    await put(file, { ...project, license });
+    expectError((await checkProject(root)).problems, file, /license\.mod_portal_enum/);
   }
   for (const synced_at of [undefined, null, ' ', '1900-02-29', '2000-04-31', 20000229, '2400-02-29']) {
     const sync = { ...project.sync, contract: { ...project.sync.contract, synced_at } };

@@ -10,7 +10,9 @@ export const PROJECT_FILE = '.oc/project.yml';
 export const MANUALS_DIR = '.oc/manuals';
 export const GOALS_DIR = '.oc/goals';
 export const QUEUE_FILE = `${GOALS_DIR}/goals.yaml`;
-export const REQUIRED_STRUCTURES = ['components', 'verification-cases', 'engine-facts'] as const;
+export const REQUIRED_STRUCTURES = [
+  'components', 'verification-cases', 'engine-facts', 'specs', 'mechanics', 'portal-publications',
+] as const;
 export type StructureKey = typeof REQUIRED_STRUCTURES[number];
 
 export function structureDir(key: string): string {

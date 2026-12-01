@@ -27,13 +27,13 @@ verified_note: >-
   размеры 37×37, отсутствие старой кнопки в gui.top и три реальных
   production-owned GUI-события. Пруф —
   .work/ui-test-engine/run-ee8xOm/report.json. Кнопка вынесена в
-  src/gui/btn-modal-open/button.lua (ensure вызывается фасадом при
+  src/gui/btn-modal-open/button.lua (в том раунде ensure вызывался при
   on_init/on_configuration_changed/on_player_created и ежесекундно);
   перенос и ремонт размеров на месте сохранены. Историческая проверка
   FactorioTest (открытие/закрытие, перенос, ремонт, сохранность соседа) —
-  раунд orbital-02, набор tests/ingame/gui.lua выведен из стенда при
+  раунд orbital-02, набор `021df56fdc43:mods/shm-orbital-logistics/tests/ingame/gui.lua` выведен из стенда при
   переходе GUI на модалку. Ежесекундный ремонт кнопки в живой игре зависел
   от проводки on_tick (до 2026-11-25 работала только последняя из четырёх
-  подписок — `.oc/data/components/orbital-logistics.yml`); после исправления вживую не
+  подписок — `.oc/data/engine-facts/engine-ui-simulations.yml`); после исправления вживую не
   перепроверялся, создание кнопки на on_init, on_configuration_changed и
   on_player_created не было затронуто.

@@ -1,14 +1,17 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
 
 import { stringify } from 'yaml';
 
+import { REQUIRED_STRUCTURES, type StructureKey } from './docs-model.ts';
+import { REPO_ROOT } from './packages.ts';
+
 interface FixtureRecord extends Record<string, unknown> {
   id: string;
-  title: string;
+  title?: string;
 }
 
 export function entry(key: string, extra: Record<string, unknown> = {}) {
@@ -33,16 +36,15 @@ export async function fixture(t: TestContext) {
   async function put(file: string, data: unknown) {
     await text(file, stringify(data));
   }
-  async function structure(key: string, records: readonly FixtureRecord[], namespace?: string) {
+  async function structure(
+    key: StructureKey, records: readonly FixtureRecord[], metadata: { namespace?: string; skill?: string } = {},
+  ) {
     const dir = `.oc/data/${key}`;
-    // У схемы фикстуры только id: проектные гарантии должны сработать независимо от её строгости.
-    await text(`${dir}/schema.json`, JSON.stringify({
-      $schema: 'https://json-schema.org/draft/2020-12/schema',
-      type: 'object', required: ['id'], properties: { id: { type: 'string' } },
-    }));
+    const schema = `${dir}/schema.json`;
+    await text(schema, await readFile(join(REPO_ROOT, schema), 'utf8'));
     await put(`${dir}/index.yaml`, {
-      key, title: key, summary: key, namespace,
-      records: records.map(({ id, title }) => ({ id, file: `${id}.yml`, summary: title })),
+      key, title: key, summary: key, ...metadata,
+      records: records.map(({ id, title }) => ({ id, file: `${id}.yml`, summary: title ?? id })),
     });
     await Promise.all(records.map((row) => put(`${dir}/${row.id}.yml`, row)));
   }
@@ -58,6 +60,7 @@ export async function populatedFixture(t: TestContext) {
   );
   const project = {
     name: 'fixture', summary: 'Documentation fixture', stack: ['typescript'], reality: ['this-repo'],
+    license: { mod_portal_enum: 'default_unlicense' },
     namespaces: { fixture: 'Fixture', engine: 'Engine' },
     sync: {
       index_source: 'https://example.invalid/index.yml', index_sha: sha,
@@ -65,38 +68,50 @@ export async function populatedFixture(t: TestContext) {
     },
   };
   const index = {
-    data: ['components', 'engine-facts', 'verification-cases'].map((key) => ({
+    data: REQUIRED_STRUCTURES.map((key) => ({
       key, path: `.oc/data/${key}/index.yaml`, summary: key,
     })),
     manuals: [{ path: '.oc/manuals/setup.md', summary: 'Setup' }],
     goals: [{ path: '.oc/goals/goals.yaml', summary: 'Queue' }],
-    specs: {
-      sample: { path: 'specs/01 Sample.md', mod_key: 'sample', mod_name: 'shm-sample', one_liner: 'Sample' },
-    },
   };
   const component = {
-    id: 'sample', kind: 'mod', version: '1', title: 'Sample', summary: 'Example mod', namespace: 'fixture',
-    spec: index.specs.sample.path,
+    id: 'sample', kind: 'mod', title: 'Sample', namespace: 'fixture',
     verification_cases: ['works'], manuals: ['setup'], engine_facts: ['engine-sample'],
-    engine_evidence: '.oc/data/engine-facts/engine-sample.yml',
+  };
+  const mechanic = {
+    id: 'quota', title: 'Refill to quota', rules: ['Count cargo in transit.'],
+    used_by: [{ component: component.id, source: 'mods/sample/transfer.lua' }],
+  };
+  const spec = {
+    id: 'delivery', component: component.id, title: 'Delivery',
+    points: [{ id: 'refill', rule: 'Refill only the missing quantity.', mechanics: [mechanic.id] }],
   };
   const verificationCase = {
-    id: 'works', title: 'Works', namespace: 'fixture', components: ['sample'], spec: index.specs.sample.path,
+    id: 'works', title: 'Works', namespace: 'fixture', components: [component.id],
+    spec_points: ['delivery#refill'],
     scenarios: [{ given: 'input', when: 'action', then: 'output' }],
     verified: false, verified_at: null, verified_note: 'Waiting for an observation',
   };
   const topic = {
-    id: 'engine-sample', title: 'Engine sample', facts: [{ claim: 'Observation', checked_on: 'Fixture run' }],
+    id: 'engine-sample', title: 'Engine sample', facts: [{ claim: 'Observation', checked_on: 'Fixture 1.0, 2000-02-29' }],
+  };
+  const publication = {
+    id: component.id, checked_at: '2000-02-29', page: 'https://mods.factorio.com/mod/shm-sample',
+    source: 'https://mods.factorio.com/api/mods/shm-sample/full',
+    releases: [{ version: '1.0.0', date: '2000-02-28', note: 'First release.' }],
   };
   await Promise.all([
     files.put('.oc/project.yml', project),
     files.put('.oc/index.yml', index),
     files.text('.oc/manuals/setup.md', '# Setup\n'),
-    files.text('specs/01 Sample.md', '# Spec\n'),
+    files.text('mods/sample/transfer.lua', 'return {}\n'),
     files.put('.oc/goals/goals.yaml', { goals: [] }),
     files.structure('components', [component]),
     files.structure('verification-cases', [verificationCase]),
-    files.structure('engine-facts', [topic], 'engine'),
+    files.structure('engine-facts', [topic], { namespace: 'engine' }),
+    files.structure('specs', [spec]),
+    files.structure('mechanics', [mechanic], { namespace: 'fixture' }),
+    files.structure('portal-publications', [publication], { namespace: 'fixture' }),
   ]);
-  return { ...files, project, index, component, verificationCase, topic };
+  return { ...files, project, index, component, verificationCase, topic, spec, mechanic, publication };
 }

@@ -1,14 +1,16 @@
 # UI test engine
 
-Каркас нативных UI-тестов Factorio: counter fixture и реальный Orbital Logistics.
-`LuaSimulation` доставляет настоящие клики; проверяются состояние и PNG.
-MCP и управление рабочим столом не используются.
+Движок проверяет GUI нативным вводом в `LuaSimulation`. В отдельных профилях
+работают счётчик, примеры gui-engine и модалка Orbital Logistics. Обмен грузом
+и бюджет тика Orbital проверяются [на обычной карте](#обычная-карта-orbital).
 
 Из корня репозитория, с установленными npm-зависимостями и графической Factorio:
 
 ```sh
 npm run test:ui:poc
 npm run test:ui:poc -- --negative
+npm run test:gui:e2e
+npm run test:gui:e2e -- --negative
 npm run test:ui:orbital
 npm run test:ui:orbital -- --negative
 npm run test:ui:orbital-v2
@@ -21,16 +23,45 @@ npm run test:ui:orbital-v2 -- --negative
 Для нетиповой установки используется `FACTORIO_BIN`; аргументы —
 `npm run test:ui:poc -- --help`.
 
-Orbital требует установленного Space Age. Сценарий открывает обзор, разворачивает
-и сворачивает карточку платформы. Аналогичная команда из workspace:
-`npm run test:ui -w shm-orbital-logistics`. Dev-only адаптер подготавливает штатную
-стартовую кнопку; обработчики ввода не вызываются напрямую.
+Orbital требует установленного Space Age. Профиль `orbital` открывает обзор,
+разворачивает и сворачивает карточку платформы, проверяет пипетку на настоящем
+курсоре игрока. Из workspace профиль `orbital` запускает `npm run test:ui -w shm-orbital-logistics`.
+Для правок в карточке есть отдельный `orbital-v2`. Dev-only адаптер подготавливает
+штатную стартовую кнопку; обработчики ввода не вызываются напрямую.
 
-Это **не готовый универсальный framework**: профили заданы кодом.
-Counter и gui-engine снимаются двумя изолированными процессами без таймеров capture;
-у Orbital-профилей пока сохраняется прежнее расписание. Counter проверяется по цветам; Orbital — по
-отрисованному production-заголовку, состоянию и изменению содержимого окна.
-Старая относительная панель и остальные GUI-сценарии мода этим не покрыты.
+Нативные профили заданы в [`src/profiles.ts`](src/profiles.ts). Каждый получает
+свой `write-data`, конфиг и каталог модов; личные сохранения и учётные данные
+не используются. Counter и gui-engine снимаются в отдельных процессах baseline и
+main, Orbital — по таймерам. Для Orbital сверяются отрисованный заголовок,
+состояние и изменение содержимого окна. Это не сравнение всего экрана: текст
+тултипов, обычное создание игрока и загрузка произвольного сохранения так не проверяются.
+В симуляции модовый `on_tick` сам не вызывается: вызов через тестовый адаптер
+не доказывает, что в обычной игре зарегистрирован нужный обработчик.
+Профили `gui-engine` и `orbital-v2` приняты на GUI scale 1. У `orbital-v2`
+часть действий, в частности вставка пипеткой, всё ещё подаётся через адаптер;
+граница между нативным вводом и подменой — в [кейсе редактирования назначений](../../.oc/data/verification-cases/orbital-v2-detail-edits.yml).
+
+## Обычная карта Orbital
+
+[`depot-run.ts`](../../mods/shm-orbital-logistics/tests/ui/depot-run.ts) запускает
+два набора с рабочим модом:
+
+```sh
+node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite assignments
+node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite assignments --negative
+node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite perf
+```
+
+`assignments` сверяет [обмен с планетой](../../.oc/data/verification-cases/orbital-assignment-planet-exchange.yml)
+и [доставку капсулами между платформами](../../.oc/data/verification-cases/orbital-assignment-pod-exchange.yml)
+по физическому балансу груза. Отрицательный контроль опустошает поставщиков до первого прохода;
+при тех же ожиданиях результат должен быть `FAIL`, код `1`. Другую орбиту
+сценарий моделирует сменой мест назначения: сам перелёт он не проверяет.
+[`perf`](../../.oc/data/verification-cases/orbital-dispatcher-fits-tick-budget.yml)
+измеряет профилировщиком обработчики мода на 300 платформах в насыщенном и
+холостом режимах; у замера нет отрицательного контроля. В обоих наборах от PNG
+требуется только успешное декодирование — оценка вида GUI остаётся за нативными
+профилями. `--self-test` проверяет сам запускатор без игры.
 
 ## Lua E2E API
 
@@ -38,8 +69,8 @@ Counter и gui-engine снимаются двумя изолированными
 [`packages/gui-engine/tests/e2e/gui-engine.spec.lua`](../gui-engine/tests/e2e/gui-engine.spec.lua)
 и в самотесте движка
 [`packages/ui-test-engine/tests/e2e/counter.spec.lua`](tests/e2e/counter.spec.lua).
-Оставшийся Orbital-профиль пока использует внутренний scenario-backend;
-его перенос на spec API — часть цели ui-test-engine и выполняется отдельно.
+Оба нативных профиля Orbital используют внутренний scenario-backend;
+их перенос на spec API входит в [цель ui-test-engine](../../.oc/goals/goal--ui-test-engine.yaml).
 
 ```lua
 local suite = require("spec").new({name = "my-profile"})
@@ -116,7 +147,7 @@ Locators поддерживают `toBeVisible`, `toBeHidden`, `toBeEnabled`,
 
 Node сначала запускает чистую baseline-фазу, затем отдельную основную.
 В gui-engine [`baseline.spec.lua`](../gui-engine/tests/e2e/baseline.spec.lua)
-проверяет начальный GUI и запрашивает `before`; восемь основных тестов находятся
+проверяет начальный GUI и запрашивает `before`; основные тесты находятся
 в `gui-engine.spec.lua`. Финальный `afterEach` запрашивает `after` даже при FAIL
 и не удаляет сцену: cleanup обеспечивает закрытие изолированного процесса.
 Проверяемое состояние должно сохраняться до снимка; раннер не замораживает игру
@@ -139,25 +170,29 @@ PNG — артефакты конкретного запуска, не сохр�
 ### Очистка артефактов
 
 После завершения CLI удаляет временные копии модов, кеши и прочий известный
-runtime. Для каждого профиля/GUI scale остаются последний PASS и три последних
-FAIL; дополнительно сохраняются отчёты, логи и PNG пруфов из документации.
+runtime. До истечения срока хранения для каждого профиля и GUI scale остаются
+последний PASS и три последних FAIL. После этого срока квоты не защищают прогон.
+Ссылка на идентификатор прогона в документации сохраняет его отчёт, логи и PNG
+в любом возрасте, но не временные копии модов и кеши.
 Активные запуски с `.active.json`, каталоги без валидного финального отчёта
 и неизвестные типы каталогов автоматически не удаляются.
 Неизвестные файлы защищают весь каталог от удаления; старые завершённые пробы
-без стабильного имени профиля сохраняют evidence и теряют только известный runtime.
+без стабильного имени профиля до истечения срока теряют только известный runtime.
 
 `npm run clean:ui -- --dry-run` показывает план без удаления,
-`npm run clean:ui` применяет ту же политику к старым запускам.
+`npm run clean:ui` применяет ту же политику к старым запускам. Срок для этого
+запуска переопределяется параметром `--ttl-days`.
 Правила отбора и очистки — в [`src/artifacts.ts`](src/artifacts.ts).
 Ссылки на пруфы ищутся в `.oc/` и других документах репозитория;
 полный список источников задаёт [`src/artifact-policy.ts`](src/artifact-policy.ts).
 Очистки выполняются последовательно; завершённые каталоги не переиспользуются.
 Осиротевший active marker автоматически не снимается.
 
-Unit общего Lua API входит в `npm test` через `tests/unit/lua-spec.test.ts`;
-код проверяется настоящим Lua 5.2, не имитацией на TypeScript.
+Unit-тесты общего Lua API входят в `npm test` через `tests/unit/lua-spec.test.ts`.
+Их исполняет [общий Lua-раннер](../../tools/lib/lua-tests.ts): приоритет у `LUA_BIN`,
+затем у `lua5.2` из PATH, затем у системного `lua`.
 
-- [Устройство, артефакты и ограничения](../../.oc/data/components/ui-test-engine.yml)
-- [Проверяемое поведение](../../.oc/data/verification-cases/ui-test-engine-native-poc.yml)
+- [Паспорт движка и связанные проверки](../../.oc/data/components/ui-test-engine.yml)
+- [Положительный и отрицательный контроли счётчика](../../.oc/data/verification-cases/ui-test-engine-native-poc.yml)
 - [Подтверждённые особенности API](../../.oc/data/engine-facts/engine-ui-simulations.yml)
 - [Следующая работа](../../.oc/goals/goal--ui-test-engine.yaml)

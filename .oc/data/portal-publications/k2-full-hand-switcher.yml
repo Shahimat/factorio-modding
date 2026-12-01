@@ -1,0 +1,7 @@
+id: k2-full-hand-switcher
+page: https://mods.factorio.com/mod/shm-k2-superior-inserters-full-hand-switcher
+checked_at: "2026-12-01"
+source: https://mods.factorio.com/api/mods/shm-k2-superior-inserters-full-hand-switcher/full
+releases:
+  - {version: "1.0.0", date: "2026-10-25", note: Первый релиз.}
+  - {version: "1.0.1", date: "2026-10-27", note: Переключение призраков; обновлено описание страницы.}

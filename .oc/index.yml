@@ -1,13 +1,22 @@
 data:
   - key: components
     path: .oc/data/components/index.yaml
-    summary: Устройство модов, библиотек, инструментов, формата пакета и мод-портала.
+    summary: Лёгкие паспорта модов, пакетов и инфраструктуры — точки входа, ограничения и связи.
+  - key: specs
+    path: .oc/data/specs/index.yaml
+    summary: Согласованные требования к модам и пакетам в виде адресуемых пунктов.
+  - key: mechanics
+    path: .oc/data/mechanics/index.yaml
+    summary: Переиспользуемые механики и компоненты, в которых они реализованы.
   - key: engine-facts
     path: .oc/data/engine-facts/index.yaml
     summary: Что установлено о движке Factorio, на какой версии и каким наблюдением.
   - key: verification-cases
     path: .oc/data/verification-cases/index.yaml
     summary: Ожидаемые результаты, сценарии проверки и границы имеющихся доказательств.
+  - key: portal-publications
+    path: .oc/data/portal-publications/index.yaml
+    summary: Датированные снимки опубликованных версий модов на портале Factorio.
 
 manuals:
   - path: .oc/manuals/setup-dev-environment.md
@@ -26,22 +35,3 @@ manuals:
 goals:
   - path: .oc/goals/goals.yaml
     summary: Очередь программ и целей по приоритету, с критериями и зависимостями.
-
-specs:
-  logistic-buildings:
-    path: specs/03102026_spec_logistic_buildings.md
-    mod_key: logistic-buildings
-    mod_name: shm-logistic-buildings
-    one_liner: Логистические здания.
-  orbital-assignment-logic:
-    path: specs/orbital-assignment-logic.md
-    mod_key: orbital-logistics
-    mod_name: shm-orbital-logistics
-    one_liner: Правила исполнения назначений платформы и обмена с планетой и платформами.
-
-plans:
-  path: plans/
-  summary: Согласуемые HTML-планы итераций по авторским ТЗ.
-explanation:
-  path: docs/explanation/index.html
-  summary: Учебные страницы о Lua, устройстве модов и механиках игры.

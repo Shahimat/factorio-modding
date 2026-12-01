@@ -30,9 +30,17 @@ Wube, которая может потребовать их удаления. О
 (LGPLv3) и иконки массового и пакетного манипуляторов Factorio (Wube).
 Ни одна из этих частей не становится собственной графикой под MIT.
 
-**Поля портала.** Для `init_publish` / `edit_details` возьми `chosen_license`
-из [описания мод-портала](../../../../.oc/data/components/mod-portal.yml) и укажи
-`source_url` репозитория. Там же в `catalog_surveys` приведён срез лицензий
-и исходных ссылок. Портал принимает один enum на мод. От схемы «MIT для кода +
-CC BY для арта» с отдельным `custom_$ID` отказались: исключения для чужого
-материала объясняет `LICENSE`, поле портала описывает собственную лицензию.
+**Поля портала.** Портал принимает одну лицензию на мод. Для публикации
+используй `license.mod_portal_enum` из [реквизитов проекта](../../../../.oc/project.yml)
+и `source_url` публичного репозитория. Оговорки для чужого материала остаются
+в `LICENSE` пакета. Для примеров `curl` прочитай enum из корня репозитория:
+
+```bash
+MOD_LICENSE=$(node --input-type=module -e '
+  import { readFileSync } from "node:fs";
+  import { parse } from "yaml";
+  console.log(parse(readFileSync(".oc/project.yml", "utf8")).license.mod_portal_enum);')
+```
+
+Срез лицензий и исходных ссылок, использованный при выборе, —
+в [паспорте мод-портала](../../../../.oc/data/components/mod-portal.yml).

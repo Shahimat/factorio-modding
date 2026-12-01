@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Публикации мода на портале Factorio",
+  "description": "Одна запись на опубликованный мод. Даты и примечания выпусков ведутся в журнале проекта, состав выпусков сверяется с публичным порталом.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "page", "checked_at", "source", "releases"],
+  "properties": {
+    "id": {
+      "description": "ID существующего компонента с kind: mod и имя файла без .yml; может отличаться от name в info.json.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "page": {
+      "description": "Публичная страница мода в профиле автора на портале.",
+      "type": "string",
+      "pattern": "^https://mods\\.factorio\\.com/mod/[A-Za-z0-9_-]+$"
+    },
+    "checked_at": {
+      "description": "Дата последней анонимной сверки по публичному профилю автора (external.mod_portal_profile в .oc/project.yml) и GET по адресу source.",
+      "$ref": "#/$defs/date"
+    },
+    "source": {
+      "description": "Публичный ответ Browse API /full для этого мода: версии и метаданные релизов, включая released_at в UTC и SHA-1.",
+      "type": "string",
+      "pattern": "^https://mods\\.factorio\\.com/api/mods/[A-Za-z0-9_-]+/full$"
+    },
+    "releases": {
+      "description": "Выпуски от первого к последнему; каждая версия встречается ровно один раз.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["version", "date", "note"],
+        "properties": {
+          "version": { "description": "Версия опубликованного мода из info.json.", "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+          "date": { "description": "День публикации в журнале проекта. На границе суток дата released_at (UTC) в API может отличаться на день.", "$ref": "#/$defs/date" },
+          "note": { "description": "Что изменилось в выпуске или что было подтверждено при публикации.", "type": "string", "pattern": "\\S" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "date": {
+      "type": "string",
+      "anyOf": [
+        { "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|1[0-9]|2[0-8])$" },
+        { "pattern": "^[0-9]{4}-(0[13-9]|1[0-2])-(29|30)$" },
+        { "pattern": "^[0-9]{4}-(0[13578]|1[02])-31$" },
+        { "pattern": "^([0-9]{2}(0[48]|[2468][048]|[13579][26])|([02468][048]|[13579][26])00)-02-29$" }
+      ]
+    }
+  }
+}

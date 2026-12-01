@@ -5,15 +5,10 @@ dist/
 .DS_Store
 
 # Пруфы владельца и раунды ревью — эфемерное рабочее пространство.
-# Срок жизни и порядок очистки — .agents/skills/plan-spec/references/spec-program.md.
+# Сроки хранения — .agents/skills/review/references/staged-round.md.
 # Внутри лежат логи игры и скриншоты с абсолютными путями, поэтому каталог
 # скрыт целиком; сокрытие подтверждается `npm run check-secrets`.
 .work/
-
-# Рендерер диаграмм для планов: 3,4 МБ минифицированного кода Mermaid,
-# тянется по инструкции .agents/skills/plan-spec/references/spec-program.md. Сами планы
-# версионируются, бандл — нет.
-plans/_assets/
 
 # Секреты. Жёсткое правило — .agents/skills/mod-release/references/secrets.md.
 # Репозиторий публичный: ключи и токены в git не попадают никогда.

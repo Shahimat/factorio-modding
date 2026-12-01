@@ -35,9 +35,12 @@
       "uniqueItems": true,
       "items": { "$ref": "#/$defs/id" }
     },
-    "spec": {
-      "description": "Путь от корня репозитория к авторской спецификации, из которой следует поведение.",
-      "$ref": "#/$defs/text"
+    "spec_points": {
+      "description": "Какие согласованные требования проверяет кейс: ID записи .oc/data/specs/ и локальный ID пункта через #. Владелец спецификации должен входить в components этого кейса.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*#[a-z0-9]+(-[a-z0-9]+)*$" }
     },
     "scenarios": {
       "description": "Наблюдаемые случаи: исходные условия, проверяемое действие и ожидаемый результат.",
@@ -85,7 +88,7 @@
         "properties": {
           "date": { "description": "Дата исходной проверки, а не переноса записи.", "$ref": "#/$defs/date" },
           "source": {
-            "description": "Точный run-ID стенда (.work/ui-test-engine/<run-ID>/report.json) или путь к исходнику идентифицируемой пробы.",
+            "description": "Точный run-ID стенда (.work/ui-test-engine/<run-ID>/report.json), путь к исходнику пробы или ревизия:путь для снятого сценария.",
             "$ref": "#/$defs/text"
           },
           "result": { "description": "Что проверяли и какой результат наблюдали; для негативного контроля указан фактический отказ.", "$ref": "#/$defs/text" }

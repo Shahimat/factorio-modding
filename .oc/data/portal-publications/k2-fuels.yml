@@ -1,0 +1,6 @@
+id: k2-fuels
+page: https://mods.factorio.com/mod/K2-fuels-fork
+checked_at: "2026-12-01"
+source: https://mods.factorio.com/api/mods/K2-fuels-fork/full
+releases:
+  - {version: "1.0.0", date: "2026-10-23", note: Первый релиз.}

@@ -3,7 +3,7 @@ goals:
   - key: gui-engine
     file: goal--gui-engine.yaml
     status: planned
-    one_liner: Проверить реальные save/load и multiplayer late join компонентов gui-engine перед production-переносом.
+    one_liner: Проверить реальные save/load и multiplayer late join компонентов gui-engine перед следующим переносом рабочего GUI.
   - key: ui-test-engine
     file: goal--ui-test-engine.yaml
     status: planned
@@ -24,7 +24,7 @@ goals:
     kind: program
     file: program--logistic-buildings.yaml
     status: active
-    one_liner: Логистические здания — согласованный PoC iter-01 и последующий план iter-02.
+    one_liner: Проверить механики Logistic Buildings в PoC iter-01; по результатам семи подцелей согласовать iter-02.
     subgoals:
       - key: lb-probe-frame
         file: goal--lb-probe-frame.yaml

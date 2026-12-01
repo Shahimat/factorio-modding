@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
 import { cleanupUiArtifacts } from '../../src/artifact-policy.ts';
@@ -32,13 +32,19 @@ test('project cleanup discovers canonical proof references and never touches act
   const repository = await mkdtemp(join(tmpdir(), 'shm-ui-cleanup-policy-'));
   try {
     const root = join(repository, '.work', 'ui-test-engine');
-    const proofs = ['run-proof', 'run-engine-readme', 'run-gui-readme'];
-    const explanation = join(repository, 'docs', 'explanation');
-    await mkdir(explanation, { recursive: true });
-    await writeFile(join(explanation, 'example.html'), '<p>Illustration: .work/ui-test-engine/run-proof/after.png</p>');
-    for (const [name, id] of [['ui-test-engine', 'run-engine-readme'], ['gui-engine', 'run-gui-readme']] as const) {
-      await mkdir(join(repository, 'packages', name), { recursive: true });
-      await writeFile(join(repository, 'packages', name, 'README.md'), `.work/ui-test-engine/${id}/report.json\n`);
+    // Each run has just one source, so skipping any canonical path loses its proof.
+    const documents = {
+      '.oc/data/engine-facts/engine-ui-simulations.yml': 'run-engine-fact',
+      'README.md': 'run-repo-readme',
+      'CHANGELOG.md': 'run-changelog',
+      'packages/ui-test-engine/README.md': 'run-engine-readme',
+      'packages/gui-engine/README.md': 'run-gui-readme',
+    };
+    const proofs = Object.values(documents).sort();
+    for (const [path, id] of Object.entries(documents)) {
+      const file = join(repository, path);
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, `.work/ui-test-engine/${id}/report.json\n`);
     }
     for (const id of [...proofs, 'run-latest', 'run-active']) {
       await mkdir(join(root, id, 'mods'), { recursive: true });
@@ -47,10 +53,10 @@ test('project cleanup discovers canonical proof references and never touches act
     }
     await writeFile(join(root, 'run-active', '.active.json'), '{"pid":1}');
     const preview = await cleanupUiArtifacts(repository);
-    assert.deepEqual(preview.protectedRuns, [...proofs].sort());
-    assert.equal(await readFile(join(root, 'run-proof', 'mods', 'runtime.lua'), 'utf8'), 'temporary runtime');
+    assert.deepEqual(preview.protectedRuns, proofs);
+    assert.equal(await readFile(join(root, 'run-engine-fact', 'mods', 'runtime.lua'), 'utf8'), 'temporary runtime');
     const applied = await cleanupUiArtifacts(repository, false);
-    assert.deepEqual(applied.protectedRuns, [...proofs].sort());
+    assert.deepEqual(applied.protectedRuns, proofs);
     assert.equal(await readFile(join(root, 'run-active', 'mods', 'runtime.lua'), 'utf8'), 'temporary runtime');
     for (const id of proofs) assert.equal(JSON.parse(await readFile(join(root, id, 'report.json'), 'utf8')).runId, id);
     assert.ok(!applied.removedRuns.includes('run-active'));

@@ -3,8 +3,8 @@
  * Проверка внутренней непротиворечивости проектной документации.
  * Запуск: `npm run check-docs`.
  *
- * После `ai data check` проверяет проектные связи, статус доказательств,
- * регистрацию процедур и ТЗ, checkpoints контракта и YAML-очередь.
+ * После `ai data check` проверяет связи компонентов, требований, механик и
+ * кейсов, ссылки на skills, журнал публикаций, индекс процедур и очередь целей.
  */
 import { checkLayers } from './lib/check-docs-layers.ts';
 import { checkProject } from './lib/check-docs-context.ts';
@@ -43,7 +43,8 @@ async function main(): Promise<void> {
 
   console.log(
     `\nЗаписи: components ${layers.componentCount}, verification-cases ${layers.caseCount}, ` +
-    `engine-facts ${layers.engineTopicCount}; manuals ${index.manualIds.size}`,
+    `engine-facts ${layers.engineTopicCount}, specs ${layers.specCount} (пунктов ${layers.pointCount}), ` +
+    `mechanics ${layers.mechanicCount}, portal-publications ${layers.publicationCount}; manuals ${index.manualIds.size}`,
   );
   console.log(`Итого: ошибок ${errorsTotal}, замечаний ${warningsTotal}`);
 

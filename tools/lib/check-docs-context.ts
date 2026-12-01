@@ -29,6 +29,10 @@ export async function checkProject(root = REPO_ROOT) {
     }
   }
 
+  if (!singleLine(asRecord(project['license'])?.['mod_portal_enum'])) {
+    problems.push(error(PROJECT_FILE, 'license.mod_portal_enum: нужен идентификатор лицензии для публикации'));
+  }
+
   const declared = asRecord(project['namespaces']);
   if (!declared || Object.keys(declared).length === 0) {
     problems.push(error(PROJECT_FILE, 'нет непустого блока namespaces'));

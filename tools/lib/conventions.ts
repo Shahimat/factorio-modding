@@ -47,8 +47,7 @@ export const FACTORIO_VERSION_TRACKS = ['2.1'] as const;
 /**
  * Feature-флаги info.json: каждый требует у игрока Space Age, см. компонент
  * `mod-package`. Мод с жёсткой зависимостью `space-age` несёт хотя бы один —
- * иначе мод-портал не помечает его как требующий Space Age, см.
- * `mod-portal`, `requires_space_age`.
+ * иначе мод-портал не помечает его как требующий Space Age (паспорт `mod-portal`).
  */
 export const FEATURE_FLAGS = [
   'quality_required',
@@ -97,7 +96,7 @@ export const CHANGELOG_KNOWN_CATEGORIES = [
 /**
  * Каталоги и файлы, которые не попадают в zip релиза. `tests` и
  * `package.json` лежат в пакете мода, но игроку не нужны,
- * см. `repo_only` в описании `mod-package`.
+ * см. кейс `mod-zip-matches-portal-rules`.
  */
 export const PACK_EXCLUDED = [
   'node_modules',

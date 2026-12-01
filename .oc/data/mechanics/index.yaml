@@ -1,0 +1,14 @@
+key: mechanics
+title: Приёмы реализации модов
+summary: Как устроен приём и в каких исходниках компонентов он применяется.
+namespace: mods
+records:
+  - id: deficit-based-transfer
+    file: deficit-based-transfer.yml
+    summary: Отправлять недостающее с учётом остатка, груза в пути и свободного места получателя.
+  - id: static-logistic-sections
+    file: static-logistic-sections.yml
+    summary: Готовить секции запросов и удержания при настройке и переключать их без перезаписи фильтров.
+  - id: fast-replace-variant-switch
+    file: fast-replace-variant-switch.yml
+    summary: Переключать режим сущности или призрака заменой варианта прототипа на месте с переносом настроек.

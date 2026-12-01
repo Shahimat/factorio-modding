@@ -1,9 +1,10 @@
-import { MOD_NAME_PREFIX } from './conventions.ts';
+import { join } from 'node:path';
+
 import {
   asRecord, GOALS_DIR, INDEX_FILE, isId, listFileNames, MANUALS_DIR, nonempty, QUEUE_FILE,
   readYaml, readYamlObject, REQUIRED_STRUCTURES, singleLine, structureDir, type YamlRecord,
 } from './docs-model.ts';
-import { REPO_ROOT } from './packages.ts';
+import { fileExists, REPO_ROOT } from './packages.ts';
 import { error, type Problem } from './problems.ts';
 
 function indexEntries(index: YamlRecord, section: string, problems: Problem[]): Map<string, YamlRecord> {
@@ -42,37 +43,15 @@ function checkPaths(
   }
 }
 
-function specPaths(index: YamlRecord, problems: Problem[]): Set<string> {
-  const paths = new Set<string>();
-  const specs = asRecord(index['specs']);
-  if (!specs) {
-    problems.push(error(INDEX_FILE, 'specs: ожидается карта регистраций ТЗ'));
-    return paths;
+export async function checkSkillLink(
+  root: string, file: string, field: 'skill' | 'skills', id: unknown, problems: Problem[],
+): Promise<void> {
+  if (!isId(id)) {
+    problems.push(error(file, `${field}: нужен id в kebab-case`));
+    return;
   }
-  for (const [key, raw] of Object.entries(specs)) {
-    const spec = asRecord(raw);
-    if (!isId(key) || !spec) {
-      problems.push(error(INDEX_FILE, `specs/${key}: ожидается объект регистрации с ключом в kebab-case`));
-      continue;
-    }
-    const modKey = spec['mod_key'];
-    const modName = spec['mod_name'];
-    if (!isId(modKey)) problems.push(error(INDEX_FILE, `specs/${key}: нужен mod_key в kebab-case`));
-    if (!singleLine(modName)) {
-      problems.push(error(INDEX_FILE, `specs/${key}: нужен mod_name`));
-    } else if (isId(modKey) && modName.startsWith(MOD_NAME_PREFIX) && modName !== `${MOD_NAME_PREFIX}${modKey}`) {
-      problems.push(error(INDEX_FILE, `specs/${key}: mod_name своего мода не соответствует mod_key`));
-    }
-    if (!singleLine(spec['one_liner'])) problems.push(error(INDEX_FILE, `specs/${key}: нужен однострочный one_liner`));
-    const path = spec['path'];
-    if (!nonempty(path)) {
-      problems.push(error(INDEX_FILE, `specs/${key}: нет path`));
-      continue;
-    }
-    if (paths.has(path)) problems.push(error(INDEX_FILE, `specs/${key}: дубликат path "${path}"`));
-    paths.add(path);
-  }
-  return paths;
+  const path = `.agents/skills/${id}/SKILL.md`;
+  if (!(await fileExists(join(root, path)))) problems.push(error(file, `${field}: нет файла "${path}"`));
 }
 
 export async function checkIndex(root = REPO_ROOT) {
@@ -80,7 +59,7 @@ export async function checkIndex(root = REPO_ROOT) {
   const names = await listFileNames(root, MANUALS_DIR, problems);
   const manualIds = new Set(names.filter((name) => name.endsWith('.md')).map((name) => name.slice(0, -3)));
   const index = await readYamlObject(root, INDEX_FILE, problems);
-  if (!index) return { problems, manualIds, specPaths: new Set<string>(), goalPaths: new Set<string>() };
+  if (!index) return { problems, manualIds, goalPaths: new Set<string>() };
 
   const structures = new Set<string>();
   for (const [path, row] of indexEntries(index, 'data', problems)) {
@@ -90,6 +69,9 @@ export async function checkIndex(root = REPO_ROOT) {
       continue;
     }
     structures.add(key);
+    const structure = await readYamlObject(root, path, problems);
+    const skill = structure?.['skill'];
+    if (skill !== undefined) await checkSkillLink(root, path, 'skill', skill, problems);
   }
   for (const key of REQUIRED_STRUCTURES) {
     if (!structures.has(key)) problems.push(error(INDEX_FILE, `data: нет обязательной структуры "${key}"`));
@@ -110,11 +92,7 @@ export async function checkIndex(root = REPO_ROOT) {
   if (goals.includes('goals.yaml')) queuePaths.add(QUEUE_FILE);
   checkPaths('goals', new Set(indexEntries(index, 'goals', problems).keys()), queuePaths, problems, [QUEUE_FILE]);
 
-  const specs = await listFileNames(root, 'specs', problems);
-  const actualSpecs = new Set(specs.filter((name) => name.endsWith('.md')).map((name) => `specs/${name}`));
-  const registeredSpecs = specPaths(index, problems);
-  checkPaths('specs', registeredSpecs, actualSpecs, problems);
-  return { problems, manualIds, specPaths: registeredSpecs, goalPaths };
+  return { problems, manualIds, goalPaths };
 }
 
 /** Structural checks only: intent conflicts and dependency priority need human review. */

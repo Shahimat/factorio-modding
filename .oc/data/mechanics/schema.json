@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Приём реализации",
+  "description": "Применяемый в проекте приём: его правила и исходники, в которых их можно проследить.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "title", "rules", "used_by"],
+  "properties": {
+    "id": { "$ref": "#/$defs/id", "description": "Стабильный идентификатор приёма; совпадает с именем файла без .yml." },
+    "title": { "$ref": "#/$defs/text", "description": "Название приёма." },
+    "rules": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/text" },
+      "description": "Содержательные правила применения приёма и существенные ограничения."
+    },
+    "used_by": {
+      "description": "Реальные применения. Каждая ссылка указывает компонент и файл реализации, а не план или исторический зонд.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["component", "source"],
+        "properties": {
+          "component": { "$ref": "#/$defs/id", "description": "ID записи components, которая использует приём." },
+          "source": {
+            "type": "string",
+            "pattern": "^(?:(?!\\.{1,2}/)[A-Za-z0-9._-]+/)*(?!\\.{1,2}$)[A-Za-z0-9._-]+$",
+            "description": "Путь от корня репозитория к существующему файлу исходного кода компонента."
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+    "text": { "type": "string", "minLength": 1, "pattern": "\\S" }
+  }
+}

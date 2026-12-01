@@ -9,7 +9,8 @@ description: |
   владельцем.
   Объём миграции — игровые проверки всех модов и прототипов, не только Orbital.
   Node/Lua unit harness сохраняются. Выбор единственного игрового владельца —
-  .agents/skills/factorio-testing/SKILL.md, текущие возможности —
+  .agents/skills/factorio-testing/SKILL.md. Действующие команды и API —
+  packages/ui-test-engine/README.md, границы и связанные проверки —
   .oc/data/components/ui-test-engine.yml. Тикеты выполняются в порядке tasks.high.
 
   Тикет ui-engine-scenarios — контракт профилей и реестр покрытия:
@@ -22,7 +23,9 @@ description: |
   подключение профилей, реестр и общий контракт готовности/capture для остальных
   потребителей.
 
-  Тикет ui-engine-world — headless/world-режим того же движка.
+  Тикет ui-engine-world — общий headless/world-режим того же движка.
+  Локальный запуск Orbital на обычной карте уже обслуживает assignments и perf;
+  он не принимает произвольные сценарии других модов.
   Готовность: реальные сущности, события и тики; async-ожидания с дедлайнами;
   изолированные setup/fixtures/teardown и cleanup при успехе, ошибке и таймауте.
   Положительная, намеренно падающая и зависающая пробы проверяют завершение
@@ -56,7 +59,9 @@ description: |
   в коде. Готовность: тип imageCheck без 'ring' и 'depot', ветви runner.ts,
   checkRingImages и RingProof в visual.ts, depot-visual.ts и тесты
   ring-visual/depot-visual удалены; window-oracle (checkWindowImages) и counter
-  работают, в записи компонента ui-test-engine больше нет этих deprecated-блоков.
+  работают. После удаления кода убрать указатели на него из паспорта ui-test-engine.
+  Удаление не касается действующих наборов assignments и perf в
+  mods/shm-orbital-logistics/tests/ui/depot-run.ts.
 
   Чеклист каждого тикета: chore — указанный инструментальный результат
   с регрессиями; docs — актуальные контракты, команды и ограничения.

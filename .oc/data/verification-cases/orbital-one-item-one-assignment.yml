@@ -3,7 +3,10 @@ namespace: mods
 components: [orbital-logistics]
 title: Один предмет — одно назначение на хабе
 summary: "Инвентарь хаба общий, у стопок нет метки назначения: предмет (пара «имя + качество» — решение владельца 2026-11-29), который уже есть в другом назначении этой платформы, в новое не добавляется — окно предупреждает красной строкой; при правке общей ванильной группы извне предмет остаётся за назначением с меньшим номером."
-spec: specs/orbital-assignment-logic.md
+spec_points:
+  - orbital-assignment-logic#item-quality
+  - orbital-assignment-logic#single-assignment-per-item
+  - orbital-assignment-logic#assignment-settings-and-groups
 scenarios:
   - given: на платформе два назначения, в первом есть предмет
     when: игрок выбирает этот предмет в пустом слоте второго
@@ -75,8 +78,8 @@ verified_note: >-
   2026-11-29 — предмет стал парой «имя + качество» (решение владельца):
   unit-тесты (tests/unit/filters.test.lua: редкая плита не соперник обычной
   и наоборот; запись без качества — обычное; tests/unit/board_layout.test.lua
-  и vanilla_groups.test.lua); нативный профиль orbital-v2 — в одном блоке
-  лежат обычная, редкая и эпическая плиты, секция хаба перечисляет их с
-  качествами, смена качества на занятое другим слотом refused — PASS
+  и vanilla_groups.test.lua); нативный профиль orbital-v2 — в секции хаба
+  сначала обычная и редкая плиты, затем редкая заменена эпической.
+  Попытка сменить её качество на уже занятое обычное отклонена — PASS
   run-7Lr0Ri; world-набор assignments PASS run-assignments-N6rlOZ
   (негативный контроль FAIL/1 run-assignments-UTKz47).

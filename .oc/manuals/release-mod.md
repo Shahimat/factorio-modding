@@ -9,9 +9,9 @@
 
 - API-ключ с usage `ModPortal: Upload Mods`, для правки страницы мода — ещё и
   `ModPortal: Edit Mods`. У нас это один ключ с тремя usage, см.
-  [настройку окружения](setup-dev-environment.md), шаги 6–7. Ключ `FACTORIO_UPLOAD_API_KEY`
-  читается из окружения или из `.env.local`/`.env` в корне репозитория.
-- Вместо `curl` из этого манула те же два шага умеет FMTK — задачи `Upload` и
+  [настройку окружения](setup-dev-environment.md), шаги 6–7. Порядок чтения
+  `FACTORIO_UPLOAD_API_KEY` — в [правилах работы с ключом](../../.agents/skills/mod-release/references/secrets.md).
+- Вместо `curl` из этого руководства те же два шага умеет FMTK — задачи `Upload` и
   `Details` в панели «Factorio Mod Packages». Команду FMTK `Publish` не
   использовать: она сама делает git commit, тег и push.
 - [Локальная проверка](test-mod-locally.md) на той мажорной версии игры, в дорожку
@@ -19,61 +19,47 @@
 
 ## Шаги
 
-> **Перед любым запросом к порталу** — показать владельцу тексты и список
-> запросов и получить явное «да» именно на эту публикацию. См.
-> [порядок согласования публикации](../../.agents/skills/mod-release/references/publication.md).
+> Перед запросами к порталу по этой процедуре покажи владельцу ZIP, тексты
+> и список запросов и получи явное «да» по [порядку согласования](../../.agents/skills/mod-release/references/publication.md).
 
-1. Подними `version` в `info.json`. Версия мода **не** привязана к версии
-   игры: она свободна для семантики изменений самого мода, а дорожка
-   задаётся полем `factorio_version` — см. [описание пакета мода](../data/components/mod-package.yml).
+1. Подними `version` в `info.json`. Версия мода отражает его изменения,
+   `factorio_version` — [дорожку игры](../../.agents/skills/mod-development/references/package-identity.md).
+   Из корня репозитория задай `MOD` по полному `name` пакета, в том числе у форка:
+
+   ```bash
+   MOD='<name>'
+   VERSION=$(node -p 'require("./mods/" + process.argv[1] + "/info.json").version' "$MOD")
+   ARCHIVE="dist/${MOD}_${VERSION}.zip"
+   ```
 
 2. Добавь секцию в `changelog.txt` сверху. Формат жёсткий, разбор ниже.
 
 3. [Прогони мод локально](test-mod-locally.md) и проверь лог на ошибки
    парсинга.
 
-4. Собери zip `{name}_{version}.zip` по [требованиям портала к архиву](../data/verification-cases/mod-zip-matches-portal-rules.yml).
+4. Собери ZIP: `npm run pack -- "$MOD"`. Проверь `$ARCHIVE` по
+   [критериям упаковки](../data/verification-cases/mod-zip-matches-portal-rules.yml).
 
 5. Опубликуй релиз одной командой:
 
    ```bash
-   npm run publish:mod -- <mod-key>
+   npm run publish:mod -- "$MOD"
    ```
 
-   Приставку `shm-` можно опустить. Инструмент сам делает остальное:
-   находит `dist/<name>_<version>.zip` по `info.json` (нет архива —
-   подсказка собрать `npm run pack`), запрашивает `upload_url`, загружает
-   архив и ждёт ответ `{"success": true}`, затем публичным API ждёт
-   появления новой версии с ожидаемым `factorio_version` (повторы).
-   Ключ берёт из окружения или `.env.local`/`.env` в корне; ключ нигде
-   не печатается. Ошибки портала выводятся с кодом и текстом;
-   git-действий и правок страницы мода в инструменте нет.
+   [Клиент](../../tools/publish.ts) находит ZIP по `info.json`, вызывает
+   `init_upload`, загружает архив и после `{"success":true}` проверяет версию
+   мода и дорожку через короткий Browse API. Ожидаемо: сообщение о подтверждении.
+   Затем сверь SHA-1 и запиши выпуск, как описано [ниже](#после-релиза).
+   Если архив принят, но версия не подтверждена, переходи к сверке через `/full`.
 
 ## Формат changelog.txt
 
-Правила жёсткие, парсер придирчив, ошибки уходят в лог-файл игры, а не на
-экран:
-
-- разделитель секции — **ровно 99 дефисов**;
-- следующая строка непустая и начинается с `Version: ` (с пробелом после
-  двоеточия);
-- необязательная строка даты начинается с `Date: `, формат самой даты
-  произвольный;
-- категория — **ровно два пробела**, текст, двоеточие в конце строки;
-- запись — **ровно четыре пробела**, дефис, пробел;
-- продолжение многострочной записи — **ровно шесть пробелов**;
-- никаких табов и никаких пробелов в конце строк;
-- двух секций с одной версией быть не может, точных дублей записей внутри
-  одной категории одной версии — тоже;
-- запись обязана идти после строки категории.
-
-Категории, которые игра распознаёт и выносит перед вкладкой «All»:
-`Major Features`, `Features`, `Minor Features`, `Graphics`, `Sounds`,
-`Optimizations`, `Balancing`, `Combat Balancing`, `Circuit Network`,
-`Changes`, `Bugfixes`, `Modding`, `Scripting`, `Gui`, `Control`,
-`Translation`, `Debug`, `Ease of use`, `Info`, `Locale`, `Compatibility`.
-
-Шаблон секции:
+Вставь секцию сверху и подставь версию мода. Формат игры —
+`external.changelog_format_spec` в [реквизитах проекта](../project.yml);
+категории, известные валидатору, — `CHANGELOG_KNOWN_CATEGORIES` в
+[tools/lib/conventions.ts](../../tools/lib/conventions.ts). Проверь
+`npm run validate -- "$MOD"` и [вкладку changelog в игре](test-mod-locally.md):
+ошибки парсера игры видны в логе.
 
 ```
 ---------------------------------------------------------------------------------------------------
@@ -87,65 +73,60 @@ Date: 2026-10-03
 
 ## Правка страницы мода
 
-Описание, теги, лицензия, FAQ, homepage — через отдельный эндпоинт, ключом с
-usage `ModPortal: Edit Mods`:
+Для правки страницы отдельно согласуй точные значения и передавай только
+эти поля. Параметры, ограничения текста, категории и прочие значения —
+в [справке Wube по Details API](https://mods.factorio.com/creators/mod-details-api).
+Пример для согласованного `SUMMARY` и README, ключ с usage `ModPortal: Edit Mods`:
 
 ```bash
 curl -fsS -X POST \
   -H "Authorization: Bearer $FACTORIO_UPLOAD_API_KEY" \
-  -F "mod=shm-<mod-key>" \
-  -F "summary=<до 500 символов>" \
-  -F "description=<markdown>" \
-  -F "license=default_mit" \
-  -F "tags=logistics" -F "tags=circuit-network" \
-  -F "source_url=https://github.com/<owner>/factorio-modding" \
+  -F "mod=$MOD" \
+  --form-string "summary=$SUMMARY" \
+  -F "description=<mods/$MOD/README.md" \
   https://mods.factorio.com/api/v2/mods/edit_details
 ```
 
-Ограничения: `title` 1–250 символов, `summary` до 500, `homepage` и
-`source_url` — схема `http`/`https`, до 256 символов. Флаг `deprecated=true`
-скрывает мод из публичных листингов.
+Для смены лицензии передай `--form-string "license=$MOD_LICENSE"`;
+значение возьми по [правилам лицензирования](../../.agents/skills/mod-release/references/licensing.md).
+При смене тегов повтори поле `tags` для каждого тега. Проверь изменённые
+поля на публичной странице и в `/full`, учитывая задержку кэша.
 
 Скриншоты — двухшаговой загрузкой:
 
 ```bash
-curl -fsS -X POST -H "Authorization: Bearer $FACTORIO_UPLOAD_API_KEY" \
-  -F "mod=shm-<mod-key>" \
-  https://mods.factorio.com/api/v2/mods/images/add
-curl -fsS -X POST -F "image=@screenshot.png" "<upload_url>"
+UPLOAD_URL=$(curl -fsS -X POST -H "Authorization: Bearer $FACTORIO_UPLOAD_API_KEY" \
+  -F "mod=$MOD" https://mods.factorio.com/api/v2/mods/images/add \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["upload_url"])')
+curl -fsS -X POST -F "image=@screenshot.png" "$UPLOAD_URL"
 ```
 
 ## Если что-то пошло не так
 
-Ручной резерв для диагностики — те же шаги curl'ом, что делает
-`publish:mod` (шаг 5):
+Если портал уже принял ZIP или соединение оборвалось во время отправки,
+сначала [проверь `/full`](#после-релиза). Сообщение клиента «не удалось
+подтвердить релиз» относится к чтению: `verifyRelease` исчерпал повторы,
+а не получил отказ в загрузке. Если версия ещё не видна, выжди и повтори GET.
+Ручной вариант вместо автоматической загрузки (шаг 5):
 
 1. Запроси `upload_url`:
 
    ```bash
-   curl -fsS -X POST \
+   UPLOAD_URL=$(curl -fsS -X POST \
      -H "Authorization: Bearer $FACTORIO_UPLOAD_API_KEY" \
-     -F "mod=shm-<mod-key>" \
-     https://mods.factorio.com/api/v2/mods/releases/init_upload
+     -F "mod=$MOD" https://mods.factorio.com/api/v2/mods/releases/init_upload \
+     | python3 -c 'import json, sys; print(json.load(sys.stdin)["upload_url"])')
    ```
 
 2. Загрузи архив:
 
    ```bash
-   curl -fsS -X POST -F "file=@shm-<mod-key>_<version>.zip" "<upload_url>"
+   curl -fsS -X POST -F "file=@$ARCHIVE" "$UPLOAD_URL"
    ```
 
    Успех — `{"success": true}`.
 
-3. Проверь, что релиз появился:
-
-   ```bash
-   curl -fsS https://mods.factorio.com/api/mods/shm-<mod-key> \
-     | python3 -m json.tool
-   ```
-
-   В списке `releases` должна быть новая версия с ожидаемым
-   `info_json.factorio_version`.
+3. Перейди к [проверке и записи выпуска](#после-релиза).
 
 Ошибки портала:
 
@@ -161,7 +142,26 @@ curl -fsS -X POST -F "image=@screenshot.png" "<upload_url>"
 
 ## После релиза
 
-Зафиксируй локальный прогон и факт публикации в затронутых
-[сценариях проверки](../data/verification-cases/): укажи результат в
-`verified_note`, а `verified` и `verified_at` сверь с тем, какие сценарии
-действительно прошли.
+1. Открой профиль `external.mod_portal_profile` из [реквизитов проекта](../project.yml)
+   и сверь страницу мода. Сопоставь `version`, `info_json.factorio_version`
+   и `sha1` в списке `releases` с манифестом и локальным архивом:
+
+   ```bash
+   curl -fsS "https://mods.factorio.com/api/mods/$MOD/full"
+   shasum -a 1 "$ARCHIVE"
+   ```
+
+   В Linux также подойдёт `sha1sum`. Расхождение с локальным ZIP требует
+   разбора до отметки о подтверждении.
+2. Найди запись в [журнале публикаций](../data/portal-publications/index.yaml)
+   по `id` компонента. Добавь в `releases` отсутствующую `version`, день публикации
+   по журналу проекта (`date`) и краткий `note`. На границе суток `released_at`
+   в UTC может отличаться на день. Если версия уже записана, проверь ту же строку,
+   не дублируя её. Актуализируй `checked_at` датой сверки и проверь `source`
+   (URL `/full` этого мода). Для существующей записи индекс менять не требуется.
+   Если подтверждённый мод раньше не был внесён в журнал, заведи запись и строку
+   индекса по [шагу 9 первой публикации](publish-new-mod.md).
+3. Зафиксируй результаты проверки протокола и локального прогона в затронутых
+   [кейсах](../data/verification-cases/index.yaml); `verified: true` и `verified_at`
+   выставляй только при подтверждении всех сценариев кейса. Запусти `npm run check-docs`:
+   запись журнала и связи должны пройти проверку.

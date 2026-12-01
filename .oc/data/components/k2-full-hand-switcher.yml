@@ -1,140 +1,24 @@
 id: k2-full-hand-switcher
 kind: mod
 namespace: mods
-version: "1"
 title: Мод «Полная рука превосходных манипуляторов K2» — shm-k2-superior-inserters-full-hand-switcher
-spec: none
-spec_note: |
-  Заведён без ТЗ в `specs/` по решению владельца 2026-10-25, как
-  K2-fuels-fork: мод из одной механики, требования сформулированы в диалоге
-  и записаны здесь.
-summary: "Превосходные манипуляторы K2 по умолчанию ждут полную руку; режим переключается в окне манипулятора и клавишей SHIFT + M на каждом."
-
-origin:
-  similar: ["StackableSuperiorInserters (RockPaperKatana, MIT)"]
-  note: |
-    Похожий мод под 2.0 делает превосходные манипуляторы улучшением
-    пакетных из мода `stack-inserters` и несовместим со Space Age. Задача
-    другая, кода оттуда нет — это не форк, имя по общему правилу
-    из skill `mod-development`.
-
-package:
-  manifest: mods/shm-k2-superior-inserters-full-hand-switcher/info.json
-  dependencies_note: |
-    Krastorio2 обязателен: без него нечего переключать. K2 Spaced Out
-    опционален ради порядка загрузки — он в своих правках задаёт
-    превосходным манипуляторам `max_belt_stack_size`, и копия-вариант
-    должна сниматься после них. Без K2SO манипулятор просто ждёт полную
-    массовую руку. ChangeInserterDropLane опционален ради порядка: его
-    панель создаётся раньше нашей, и наша встаёт под ней. Фактически он
-    стоит всегда — Krastorio2 2.1.4 сам тянет его зависимостью
-    `+ ChangeInserterDropLane >= 1.3.0`.
-  feature_flags: Ни одного.
-  locale: Базовый набор языков по skill `mod-development`; переводы — в каталоге `locale/` пакета.
-  portal: |
-    Опубликованные версии, даты и страница — `.oc/data/components/mod-portal.yml`,
-    `account.published`. Описание обновлено в день релиза с переключением призраков.
-    Лицензия `default_mit`, категория `tweaks`, тег `logistics`, описание —
-    README пакета, `source_url` — репозиторий.
-  thumbnail: |
-    Иконка превосходного манипулятора и две стрелки от неё к массовому и
-    пакетному манипуляторам — «умеет и так, и так». Собрана из иконок
-    Krastorio2Assets (LGPLv3) и Factorio (Wube), оговорка в `LICENSE`
-    пакета; правила для ассетов чужих модов — skill `mod-release`.
-
-mechanics:
-  family:
-    - kr-superior-inserter
-    - kr-superior-long-inserter
-  why_two_prototypes: |
-    Ожидание полной руки задаётся только в прототипе
-    (`InserterPrototype::wait_for_full_hand`); в `LuaEntity` на 2.1.23 его
-    нет. Поэтому режим на конкретном манипуляторе — это выбор одного из
-    двух прототипов.
-  data_stage: |
-    `data-final-fixes`, после K2 и K2SO. Исходные прототипы семьи получают
-    `wait_for_full_hand`, `grab_less_to_match_belt_stack` и
-    `enter_drop_mode_if_held_stack_spoiled` = `true` — режим по умолчанию,
-    его же ставит и чертёж, и улучшение из планировщика.
-
-    Каждому исходному добавляется скрытая копия `shm-<имя>-instant` с
-    этими флагами в `false` — поведение K2 как есть. Копия ставится тем же
-    предметом (`placeable_by`), при разборке отдаёт его же, называется и
-    описывается как исходный, в Factoriopedia ведёт на исходный, из цепочки
-    улучшений выключена (`next_upgrade = nil`). Прототип, которого нет в
-    `data.raw` (K2 другой версии), пропускается молча.
-  logic_module: logic/variants.lua — чистые функции над таблицей вида `data.raw` и над именами
-  runtime_module: runtime/switch.lua — замена сущности, панель, разбор клавиши и вставки; `control.lua` только связывает события
-  switch: |
-    Переключение — замена сущности: `surface.create_entity` с
-    `fast_replace = true` на месте старой. До замены снимается то, что
-    `fast_replace` может не перенести, после — восстанавливается: векторы
-    захвата и выкладки (их меняет ChangeInserterDropLane), предмет в руке,
-    здоровье, `last_user`. Фильтры, режим фильтра, приоритет порченого,
-    переопределение размера стака, провода и условия сети переносит сам
-    `fast_replace` — подтверждается прогоном в игре. Если манипулятор был
-    открыт у игрока, окно открывается заново уже на новой сущности.
-
-    Призрак манипулятора семьи переключается так же — заменой на призрак
-    другого варианта (`entity-ghost` с `fast_replace = true`); метки,
-    `last_user`, план доставки и полоса захвата снимаются и
-    восстанавливаются скриптом, руки и здоровья у призрака нет. Факты —
-    `.oc/data/engine-facts/engine-ghosts.yml`.
-  hand_build: |
-    Игрок, ставящий предмет поверх призрака варианта «Сразу», получил бы
-    исходный вариант — игра строит `place_result` предмета. Мод запоминает
-    призраки семьи на месте постройки в `on_pre_build` и после
-    `on_built_entity` переключает построенное в режим призрака; окно
-    призрака, если было открыто, открывается на построенном. Роботы
-    оживляют призрак в его варианте сами.
-  controls:
-    hotkey: '`SHIFT + M` (custom-input `shm-full-hand-toggle`) — по манипулятору семьи под курсором в пределах досягаемости или по его призраку на любом расстоянии'
-    panel: |
-      Своя относительная панель справа от окна манипулятора
-      (`relative_gui_type.inserter_gui`, `position.right`, `names` — четыре
-      прототипа семьи, `ghost_mode = 'both'` — и у призраков) с
-      переключателем «Сразу / Полная рука». Окно призрака при достройке игра
-      переводит на построенное без `on_gui_opened`, поэтому панель
-      пересобирается и по событиям постройки. Внутрь
-      панели ChangeInserterDropLane не встраиваемся — элементы чужого мода
-      недоступны, — а встаём под ней за счёт порядка загрузки.
-    tips: |
-      Подсказка в разделе «Манипуляторы» (`tips-and-tricks-item`, категория
-      `inserters`), открывается после постройки первого превосходного
-      манипулятора.
-  paste: |
-    Копирование настроек (shift+ПКМ → shift+ЛКМ) между двумя
-    манипуляторами семьи переносит и режим: после штатной вставки
-    приёмник заменяется на вариант источника.
-  removal: |
-    При удалении мода копии `-instant` исчезают из мира вместе с
-    прототипом — так движок обходится с любым удалённым прототипом.
-    Предупреждение — в README: перед удалением переключить все манипуляторы
-    в «Полную руку».
-
-testing: |
-  Lua-тесты логики — `npm test -w shm-k2-superior-inserters-full-hand-switcher`.
-  Тесты в игре (`tests/ingame/`, FactorioTest) — три прогона:
-
-  - `npm run test:ingame -w <мод>` — без графики, с K2 Spaced Out;
-  - `npm run test:ingame:no-k2so -w <мод>` — без графики, без K2SO;
-  - `npm run test:ingame:gui -w <мод>` — с графикой, тесты с тегом `gui`.
-
-  Тесты сами выставляют силе бонусы вместимости руки и стопки на ленте: на
-  карте без исследований рука без K2SO вмещает один предмет, а стопок на
-  ленте нет вовсе, и проверять было бы нечего. Подсказка в «Подсказках»
-  из рантайма недоступна и проверяется глазами.
-
-manuals:
-  - test-mod-locally
-  - publish-new-mod
-  - release-mod
-engine_facts:
-  - engine-inserters
-  - engine-ghosts
+paths:
+  mods/shm-k2-superior-inserters-full-hand-switcher/info.json: Манифест и порядок загрузки.
+  mods/shm-k2-superior-inserters-full-hand-switcher/README.md: Режимы, чертежи, совместимость и удаление с карты.
+  mods/shm-k2-superior-inserters-full-hand-switcher/logic/variants.lua: Семейство манипуляторов и скрытые варианты прототипов.
+  mods/shm-k2-superior-inserters-full-hand-switcher/runtime/switch.lua: Замена сущности или призрака с переносом состояния.
+invariants:
+  - statement: Ожидание полной руки задаётся прототипом. Режим «Сразу» — скрытая копия; перед удалением мода манипуляторы в этом режиме нужно вернуть в «Полную руку», иначе они исчезнут.
+    source: mods/shm-k2-superior-inserters-full-hand-switcher/README.md
+  - statement: Варианты создаются после правок K2 Spaced Out, чтобы наследовать стопки на ленте; без него полная рука остаётся массовой. Порядок с ChangeInserterDropLane позволяет поставить свою панель под чужой.
+    source: 6f6b915f8d4b:.oc/data/components/k2-full-hand-switcher.yml
+  - statement: В миниатюре иконка превосходного манипулятора взята из Krastorio2Assets (производная часть — LGPLv3), иконки массового и пакетного — у Wube. MIT относится к собственному коду.
+    source: mods/shm-k2-superior-inserters-full-hand-switcher/LICENSE
+engine_facts: [engine-inserters, engine-ghosts]
+manuals: [test-mod-locally, publish-new-mod, release-mod]
+skills: [mod-development, mod-release, factorio-testing]
 verification_cases:
   - superior-inserters-wait-for-full-hand
   - full-hand-switch-keeps-inserter-settings
   - full-hand-mode-survives-blueprint-and-paste
   - mod-loads-in-target-factorio
-skills: [mod-development, mod-release, factorio-testing]

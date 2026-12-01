@@ -3,9 +3,6 @@ title: Сценарии проверки
 summary: Ожидаемое поведение модов, инструментов и публикации, способы его проверки и границы подтверждённого.
 skill: factorio-testing
 records:
-  - id: explanation-server-opens-and-reloads
-    file: explanation-server-opens-and-reloads.yml
-    summary: Локальный сервер открывает index.html и перезагружает HTML-объяснения без создания страниц.
   - id: no-secrets-in-versioned-files
     file: no-secrets-in-versioned-files.yml
     summary: В версионируемые файлы не попадает ничего чувствительного
@@ -84,6 +81,9 @@ records:
   - id: loaders-stack-and-wait-for-full-stack
     file: loaders-stack-and-wait-for-full-stack.yml
     summary: Лоадеры кладут стопки на ленту и по умолчанию ждут полную стопку
+  - id: logistic-buildings-milestone-checks
+    file: logistic-buildings-milestone-checks.yml
+    summary: Игровая пригодность каждой вехи и общий запуск Lua-тестов и игровой интеграции рабочего мода.
   - id: logistic-mode-available-on-any-building
     file: logistic-mode-available-on-any-building.yml
     summary: Логистический режим включается на любом подходящем здании без кода под конкретный мод

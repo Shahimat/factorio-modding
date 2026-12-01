@@ -1,13 +1,14 @@
 id: release-published-via-api
 namespace: delivery
 components: [mod-portal]
+feature_refs: [api-publish, api-upload-release, api-edit-details]
 title: Релиз уходит на портал через API двухшаговой загрузкой
 scenarios:
   - given: новый мод, которого на портале ещё нет
     when: выполняется POST `init_publish` с телом `mod=<name>` и заголовком Bearer
     then: >-
       в ответе приходит `upload_url`; POST на него с `file`, `description`,
-      `category`, `license=default_mit` и `source_url` возвращает
+      `category`, `license` из `license.mod_portal_enum` в `.oc/project.yml` и `source_url` возвращает
       `success: true` и путь к странице мода
   - given: мод уже существует на портале
     when: выполняется POST `init_upload` и затем POST zip на выданный `upload_url`
@@ -30,8 +31,13 @@ scenarios:
   - given: API-ключ
     when: он используется инструментом
     then: >-
-      ключ читается из переменной окружения и не попадает ни в git, ни в логи
-      инструмента
+      инструмент читает ключ в рантайме; имя переменной — `API_KEY_VAR` в
+      `tools/lib/portal-upload.ts`. Значение не попадает ни в git, ни в логи
+check: >-
+  Первая публикация — `.oc/manuals/publish-new-mod.md`; релиз и изменение страницы —
+  `.oc/manuals/release-mod.md`. `tools/publish.ts` реализует только выпуск существующего
+  мода и чтение короткого API. Подтверждённые версии и адреса `/full` по модам —
+  `.oc/data/portal-publications/index.yaml`; совпадение SHA-1 проверяется с локальным ZIP.
 verified: false
 verified_at: null
 verified_note: >-
@@ -48,8 +54,8 @@ verified_note: >-
   релиза совпал с локальным zip, тег `logistics` через `edit_details`
   принят. Повторено 2026-10-25 публикацией shm-advanced-belts 1.0.0:
   SHA-1 совпал, категория `content`, тег `logistics` приняты. Ключ в
-  `.env.local` записан строкой `export …=…` — читать его
-  `source`, а не `grep`. Сценарий `init_upload` подтверждён 2026-10-25
+  `.env.local` тогда был в формате с `export`; для `curl` его загружали в
+  оболочку. Сценарий `init_upload` подтверждён 2026-10-25
   релизом shm-advanced-belts 1.0.1: `{"success":true}`, SHA-1 на портале
   совпал с локальным zip. Повторено 2026-10-27 релизами
   shm-advanced-belts 1.0.2 и shm-k2-superior-inserters-full-hand-switcher

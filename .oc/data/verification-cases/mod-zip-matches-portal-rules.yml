@@ -1,6 +1,7 @@
 id: mod-zip-matches-portal-rules
 namespace: delivery
 components: [mod-package, mod-portal]
+feature_refs: [mit-license-with-wube-asset-notice]
 title: Собранный zip соответствует требованиям портала к артефакту релиза
 scenarios:
   - given: пакет мода собран инструментом `pack`
@@ -15,8 +16,8 @@ scenarios:
     when: проверяется состав
     then: >-
       в архив попали `info.json`, `changelog.txt`, `thumbnail.png`, `LICENSE` и
-      исходники мода, но не попали `node_modules`, файлы ТЗ из `specs/` и
-      проектная документация из `.oc/`
+      исходники мода, но не попали `node_modules`, тесты разработчика и
+      проектная документация из `.oc/`, включая спецификации
   - given: '`info.json` в архиве'
     when: 'проверяется `factorio_version`'
     then: значение из ровно двух чисел — портал отклоняет релиз с третьим числом
@@ -30,6 +31,12 @@ scenarios:
       fixtures), ссылка не разыменовывается и сборка не отказывается с EEXIST;
       zip, установленный как с портала, грузится в игре и открывает окно мода
       без debug-сборки
+check: >-
+  `npm run pack -- <полное имя мода>`, затем `unzip -l` для ZIP из dist/.
+  Исключения задают `tools/lib/conventions.ts` и `tools/lib/lua-library.ts`.
+  Сверь вложенный LICENSE с английским LICENSE именно этого пакета, включая
+  оговорку об ассетах Wube; наличие файла проверяет `tools/lib/validate-mod.ts`,
+  условия на материалы — `.agents/skills/mod-release/references/licensing.md`.
 verified: true
 verified_at: "2026-12-01"
 verified_note: >-

@@ -1,0 +1,9 @@
+id: advanced-belts
+page: https://mods.factorio.com/mod/shm-advanced-belts
+checked_at: "2026-12-01"
+source: https://mods.factorio.com/api/mods/shm-advanced-belts/full
+releases:
+  - {version: "1.0.0", date: "2026-10-25", note: Первый релиз.}
+  - {version: "1.0.1", date: "2026-10-25", note: Только новое описание мода.}
+  - {version: "1.0.2", date: "2026-10-27", note: Переключение призраков лоадеров.}
+  - {version: "1.0.3", date: "2026-10-30", note: Feature-флаг ради пометки «требует Space Age».}

@@ -14,9 +14,9 @@ description: |
   по критерию 1 и оставить критерий 2. Это не решение владельца. С 30.11
   сняты и решатель меток с реестром, кешем и орбитальным следом, и
   направленные склады; удалены также tags, линии снабжения и код их окна.
-  Что именно снято и что чистит миграция старого сохранения —
-  .oc/data/components/orbital-logistics.yml (retired_schemes);
-  её стендовая проверка — .oc/data/verification-cases/orbital-mod-off-releases-hubs.yml.
+  Следы старых схем в сохранении перечисляет mods/shm-orbital-logistics/prototypes/legacy_cleanup.lua;
+  границы восстановления и возврата груза — .oc/data/components/orbital-logistics.yml.
+  Проверка засеянных следов — .oc/data/verification-cases/orbital-mod-off-releases-hubs.yml.
   Чеклист fix: отдельно по каждому из двух критериев проверить оставшихся
   производителей и потребителей данных, обращения из тестов и путь nil-фрейма.
   Если объект критерия целиком снят — предъявить это в независимом вердикте;

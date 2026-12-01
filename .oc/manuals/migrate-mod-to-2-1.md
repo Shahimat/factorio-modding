@@ -6,8 +6,9 @@
 переводится на 2.1. Проект поддерживает только 2.1, так что своего кода
 под 2.0 не бывает — manual нужен для чужого.
 
-Целевая версия игры указана в [реквизитах проекта](../project.yml),
-требования к `info.json` — в [описании пакета мода](../data/components/mod-package.yml).
+Указатель на целевую дорожку — `target.factorio_versions` в
+[реквизитах проекта](../project.yml). Перед сменой `info.json` сверь
+[правила форка, зависимостей и флагов DLC](../../.agents/skills/mod-development/references/package-identity.md).
 
 ## Что требуется
 
@@ -22,13 +23,11 @@
 поддержка двух версий — это два потока релизов одного мода на портале; игра
 сама выбирает последний релиз с подходящим `factorio_version`.
 
-Так живёт Krastorio2: релизы `2.0.19` (`factorio_version: 2.0`) и
-`2.1.1`…`2.1.3` (`factorio_version: 2.1`) лежат вперемешку в одном списке
-релизов. Проект так не делает: у наших модов релизы только под 2.1.
-
 ## Шаги
 
-1. Поменяй `factorio_version` на `"2.1"`.
+1. Поменяй `factorio_version` на `"2.1"`. Если мод использует прототипы
+   Space Age, проверь и зависимость загрузчика, и feature-флаг для отметки
+   на портале по правилам выше.
 
 2. Проверь актуальную версию игры и прогони мод на ней:
 
@@ -47,14 +46,16 @@
 5. Добавь секцию в `changelog.txt` с категорией `Compatibility` или
    `Modding` — явно укажи, что релиз под Factorio 2.1.
 
-6. [Выпусти релиз](release-mod.md). Версия мода остаётся в своей
-   нумерации, в дорожку её не кодируем.
+6. Для нового имени форка выполни [первую публикацию](publish-new-mod.md),
+   для существующего мода — [выпуск релиза](release-mod.md). Версия мода
+   остаётся в своей нумерации.
 
 7. Проверь, что на портале появился релиз именно с `factorio_version: 2.1`,
    и что релизов под другие версии у мода нет:
 
    ```bash
-   curl -q -fsSL "https://mods.factorio.com/api/mods/shm-<mod-key>" -o /tmp/factorio-mod-releases.json
+   MOD='<точное name из info.json>'
+   curl -q -fsSL "https://mods.factorio.com/api/mods/$MOD/full" -o /tmp/factorio-mod-releases.json
    python3 -c 'import json,collections; j=json.load(open("/tmp/factorio-mod-releases.json")); \
 print(collections.Counter(r["info_json"]["factorio_version"] for r in j["releases"]))'
    ```

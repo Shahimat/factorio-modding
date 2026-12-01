@@ -6,20 +6,21 @@ why: |
   сохраняемый local state, кеш и распределённые по компонентам обработчики.
 description: |
   Тикет gui-engine-persistence: согласовать и подготовить реальные
-  save/load и multiplayer late-join сценарии компонентов перед production-внедрением.
-  Контракт и границы текущей библиотеки — .oc/data/components/gui-engine.yml
-  и связанные с ней записи .oc/data/verification-cases/.
+  save/load и multiplayer late-join сценарии компонентов перед следующим переносом GUI.
+  Публичный API и восстановление в on_load — packages/gui-engine/README.md.
+  Границы приёмки рабочего GUI Orbital и примеров — в проверках, на которые
+  ссылается .oc/data/components/gui-engine.yml.
   Unit-копия записей не считается такой проверкой. Это доменная приёмка gui-engine,
   не повторная разработка общих world/profile/lifecycle средств: их общий контракт
   принадлежит существующей цели ui-test-engine.
   Готовность: сохранение и загрузка сохраняют state, GUI и кеш компонентов;
   late join получает то же состояние без повторного on_create и записей в on_load.
   Чеклист test — сценарии и доказательства; docs — реальные границы гарантии.
-  Запуск этой работы согласуется отдельно; рабочие моды пока не переводятся.
+  Запуск этой работы согласуется отдельно.
 tasks:
   blocker: []
   high:
-    - 'gui-engine-persistence: согласовать и добавить реальные save/load и late-join E2E → test → до production-переноса'
+    - 'gui-engine-persistence: согласовать и добавить реальные save/load и late-join E2E → test → до следующего переноса рабочего GUI'
   medium: []
   low: []
 depends_on: []

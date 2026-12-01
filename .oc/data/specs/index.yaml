@@ -1,0 +1,11 @@
+key: specs
+title: Требования к компонентам
+summary: Правила и критерии приёмки модов и пакетов. Кейсы ссылаются на отдельные пункты; результаты проверок хранятся в verification-cases.
+skill: specs
+records:
+  - id: logistic-buildings
+    file: logistic-buildings.yml
+    summary: Логистический режим существующих зданий, производство по спросу сети, доставка партиями, панель и сохранность предметов.
+  - id: orbital-assignment-logic
+    file: orbital-assignment-logic.yml
+    summary: Назначения платформы — география, источники и получатели груза, качество, количества, бюджет и три критерия приёмки.

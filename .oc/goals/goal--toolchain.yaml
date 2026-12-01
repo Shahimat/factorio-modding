@@ -26,9 +26,9 @@ description: |
   на logistic-buildings: такая связь создала бы цикл с программой.
 
   Тикет ingame-cli-compat — совместить общий tools/ingame-test.ts с CLI
-  FactorioTest 3.1. Наблюдение — .oc/data/components/repo-toolchain.yml,
-  ingame_test_stand/cli_compatibility. Результат: штатная npm-команда реально
-  запускает тесты и сохраняет корректный код возврата; прямой запуск игры
+  для FactorioTest 3.1.x. Отказ CLI на Linux и границы прямого прогона
+  зафиксированы в .oc/data/components/repo-toolchain.yml. Результат: штатная
+  npm-команда запускает тесты и сохраняет корректный код возврата; прямой запуск игры
   не подменяет проверку обёртки. Чеклист chore: довести совместимость CLI
   и обёртки с регрессиями, проверить в игре и обновить её описание.
   Ремонт общего launcher/CLI принадлежит этому тикету; lb-ingame-stand
@@ -50,7 +50,7 @@ description: |
 tasks:
   blocker: []
   high:
-    - 'ingame-cli-compat: восстановить запуск FactorioTest 3.1 через ingame-test с совместимым CLI → chore → блокеров нет; наблюдение: repo-toolchain/ingame_test_stand'
+    - 'ingame-cli-compat: восстановить запуск FactorioTest 3.1 через ingame-test с совместимым CLI → chore → блокеров нет'
     - 'toolchain: проверить и довести link-local, FMTK и параметризацию проверок → chore → блокеров цели нет'
   medium: []
   low:

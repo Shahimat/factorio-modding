@@ -108,13 +108,15 @@ verified_note: >-
   элементов при кликах и refresh; .work/ui-test-engine/run-ee8xOm) и чистыми
   юнит-тестами модели. Динамические сценарии (реальные перелёты, короткие
   стоянки, ручной пропуск, история departure) после перехода на модалку в
-  игре не перепроверялись: FactorioTest gui-набор tests/ingame/gui.lua
+  игре не перепроверялись: FactorioTest gui-набор
+  `021df56fdc43:mods/shm-orbital-logistics/tests/ingame/gui.lua`
   выведен из стенда вместе со старым GUI. Историческая проверка динамики:
   Factorio 2.1.24 Linux x64, FactorioTest 3.1.2, семь профильных
   GUI-регрессий, включая реальные повторные рейсы A→B→A→B↶, ручной пропуск и
   перелёт Наувис→Аквило через промежуточную планету; лог —
-  .work/ingame-stand/orbital-ring-ZIjIyp/process.log; ограничение CLI —
-  `.oc/data/components/repo-toolchain.yml`, поле `ingame_test_stand.cli_compatibility`. Для возврата verified
+  .work/ingame-stand/orbital-ring-ZIjIyp/process.log. Почему пришлось запускать
+  сценарий factorio-test/Test напрямую — `.oc/data/components/repo-toolchain.yml`,
+  ограничение CLI 2.0.1. Для возврата verified
   нужен новый игровой владелец динамики (нативная фикстура с реальными
   перелётами или сценарий в игре). Реальные interrupts не проверялись.
   [2026-11-29] Пипетка по остановке маршрута: Q над остановкой первой
@@ -134,3 +136,6 @@ historical_visual_evidence: >-
   кольцо отчётливо оранжевое, центр занят прежней иконкой, квадратных углов нет.
   Сравнение с baseline run-35jMhs: на обоих кадрах изменились только 634 пикселя
   внутри прежнего слота 32×32; стрелки и остальной GUI совпадают.
+  Более поздняя матрица масштабов и отрицательная проба снятого orbital-ring —
+  `.oc/data/engine-facts/engine-ui-simulations.yml`. Метод PNG-проверки прежнего
+  кольца — в `80a6885a0bb7:.oc/data/components/ui-test-engine.yml` (orbital_ring_images).

@@ -1,13 +1,13 @@
 import { stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 
 import { stringify } from 'yaml';
 
+import { checkSkillLink } from './check-docs-navigation.ts';
 import {
   asRecord, isCalendarDate, isId, nonempty, PROJECT_FILE, readYamlObject, singleLine, structureDir,
   type StructureKey, type YamlRecord,
 } from './docs-model.ts';
-import { fileExists } from './packages.ts';
 import { error, warning, type Problem } from './problems.ts';
 
 interface DataRecord {
@@ -57,10 +57,10 @@ async function loadStructure(
       problems.push(error(file, `id не совпадает с именем файла "${id}.yml"`));
       continue;
     }
-    if (!singleLine(data['title'])) problems.push(error(file, 'нет однострочного title'));
-    // У тем движка namespace принадлежит индексу структуры, у компонентов и кейсов — самой записи.
-    const ns = key === 'engine-facts' ? namespace : data['namespace'];
-    if (key !== 'engine-facts') {
+    if (key !== 'portal-publications' && !singleLine(data['title'])) problems.push(error(file, 'нет однострочного title'));
+    const recordNamespace = key === 'components' || key === 'verification-cases';
+    const ns = recordNamespace ? data['namespace'] : namespace;
+    if (recordNamespace) {
       if (!isId(ns)) problems.push(error(file, 'нужен namespace в kebab-case'));
       else if (!namespaces.has(ns)) problems.push(error(file, `namespace "${ns}" не объявлен в .oc/project.yml`));
     }
@@ -70,12 +70,12 @@ async function loadStructure(
 }
 
 function references(
-  item: DataRecord, field: string, problems: Problem[], format: 'id' | 'path' = 'id', required = false,
+  item: Pick<DataRecord, 'file' | 'data'>, field: string, problems: Problem[], format: 'id' | 'text' = 'id', required = false,
 ): string[] {
   const refs = item.data[field];
   if (refs === undefined && !required) return [];
   if (!Array.isArray(refs) || !refs.every(format === 'id' ? isId : singleLine)) {
-    problems.push(error(item.file, `${field}: ожидается список ${format === 'id' ? 'id' : 'путей'}`));
+    problems.push(error(item.file, `${field}: ожидается список ${format === 'id' ? 'id' : 'строк'}`));
     return [];
   }
   if (new Set(refs).size !== refs.length) problems.push(error(item.file, `${field}: дубликат ссылки`));
@@ -110,7 +110,7 @@ function checkFeatureCoverage(component: DataRecord, cases: readonly DataRecord[
   const enabled = references(component, 'features_enabled', problems);
   if (enabled.length === 0) return;
   // Явная ссылка засчитывается целиком. Для текста кейса сохраняем эвристику по словам длиннее трёх букв.
-  const text = cases.map(({ data: { feature_refs: _refs, ...description } }) => stringify(description))
+  const text = cases.map(({ data: { feature_refs: _refs, spec_points: _points, ...description } }) => stringify(description))
     .join('\n').toLowerCase();
   for (const feature of enabled) {
     if (cases.some((item) => hasReference(item, 'feature_refs', feature))) continue;
@@ -176,34 +176,119 @@ function checkNamespaceSizes(records: Iterable<DataRecord>, label: string, limit
   }
 }
 
-function checkSpec(item: DataRecord, paths: ReadonlySet<string>, problems: Problem[]): void {
-  const path = item.data['spec'];
-  if (path !== undefined && (!nonempty(path) || !paths.has(path))) {
-    problems.push(error(item.file, 'spec: нет регистрации пути в .oc/index.yml:specs'));
+/** Указатель на сегодняшнюю реализацию должен разрешаться в рабочем дереве. */
+async function checkLocalPath(
+  root: string, file: string, field: string, path: unknown, allowDirectory: boolean, problems: Problem[],
+): Promise<void> {
+  if (!singleLine(path) || isAbsolute(path) || path.includes('\\') || path.split('/').includes('..')) {
+    problems.push(error(file, `${field}: нужен относительный путь внутри репозитория`));
+    return;
+  }
+  const target = await stat(join(root, path)).catch(() => null);
+  if (!target || !(target.isFile() || (allowDirectory && target.isDirectory()))) {
+    problems.push(error(file, `${field}: не найден ${allowDirectory ? 'файл или каталог' : 'файл'} "${path}"`));
+  }
+}
+
+async function checkMechanics(
+  root: string, mechanics: ReadonlyMap<string, DataRecord>, components: ReadonlyMap<string, DataRecord>, problems: Problem[],
+): Promise<void> {
+  for (const { file, data } of mechanics.values()) {
+    const uses = data['used_by'];
+    if (!Array.isArray(uses) || uses.length === 0) {
+      problems.push(error(file, 'used_by: нужна ссылка на реальное применение механики'));
+      continue;
+    }
+    for (const [i, use] of uses.entries()) {
+      const link = asRecord(use);
+      const owner = link?.['component'];
+      if (!isId(owner) || !components.has(owner)) {
+        problems.push(error(file, `used_by[${i}].component: неизвестный компонент "${owner}"`));
+      }
+      await checkLocalPath(root, file, `used_by[${i}].source`, link?.['source'], false, problems);
+    }
+  }
+}
+
+function indexSpecPoints(
+  specs: ReadonlyMap<string, DataRecord>, components: ReadonlyMap<string, DataRecord>,
+  mechanics: ReadonlyMap<string, DataRecord>, problems: Problem[],
+): Map<string, DataRecord> {
+  const points = new Map<string, DataRecord>();
+  for (const spec of specs.values()) {
+    const owner = spec.data['component'];
+    if (!isId(owner) || !components.has(owner)) problems.push(error(spec.file, `component: неизвестный компонент "${owner}"`));
+    const rows = spec.data['points'];
+    if (!Array.isArray(rows) || rows.length === 0) {
+      problems.push(error(spec.file, 'points: нужен непустой список требований'));
+      continue;
+    }
+    for (const [i, row] of rows.entries()) {
+      const point = asRecord(row);
+      if (!point || !isId(point['id']) || !nonempty(point['rule'])) {
+        problems.push(error(spec.file, `points[${i}]: нужны id и непустое rule`));
+        continue;
+      }
+      const address = `${spec.id}#${point['id']}`;
+      if (points.has(address)) problems.push(error(spec.file, `points: дубликат id "${point['id']}"`));
+      points.set(address, spec);
+      for (const ref of references({ data: point, file: spec.file }, 'mechanics', problems)) {
+        if (!mechanics.has(ref)) problems.push(error(spec.file, `${address}: неизвестная механика "${ref}"`));
+      }
+    }
+  }
+  return points;
+}
+
+function checkPublications(
+  publications: ReadonlyMap<string, DataRecord>, components: ReadonlyMap<string, DataRecord>, problems: Problem[],
+): void {
+  for (const { id, file, data } of publications.values()) {
+    if (components.get(id)?.data['kind'] !== 'mod') problems.push(error(file, `id: "${id}" не соответствует компоненту-моду`));
+    if (!isCalendarDate(data['checked_at'])) problems.push(error(file, 'checked_at: нужна календарная дата снимка'));
+    const releases = data['releases'];
+    if (!Array.isArray(releases) || releases.length === 0) {
+      problems.push(error(file, 'releases: нужен непустой список выпусков'));
+      continue;
+    }
+    const versions = new Set<string>();
+    for (const [i, raw] of releases.entries()) {
+      const release = asRecord(raw);
+      const version = release?.['version'];
+      if (!singleLine(version) || !isCalendarDate(release?.['date'])) {
+        problems.push(error(file, `releases[${i}]: нужны version и календарная дата date`));
+        continue;
+      }
+      if (versions.has(version)) problems.push(error(file, `releases: версия "${version}" повторяется`));
+      versions.add(version);
+    }
   }
 }
 
 export async function checkLayers(
   root: string, namespaces: ReadonlySet<string>,
-  index: { manualIds: ReadonlySet<string>; specPaths: ReadonlySet<string>; goalPaths: ReadonlySet<string> },
+  index: { manualIds: ReadonlySet<string>; goalPaths: ReadonlySet<string> },
 ) {
   const problems: Problem[] = [];
   const components = await loadStructure(root, 'components', namespaces, problems);
   const cases = await loadStructure(root, 'verification-cases', namespaces, problems);
   const engineFacts = await loadStructure(root, 'engine-facts', namespaces, problems);
+  const specs = await loadStructure(root, 'specs', namespaces, problems);
+  const mechanics = await loadStructure(root, 'mechanics', namespaces, problems);
+  const publications = await loadStructure(root, 'portal-publications', namespaces, problems);
+  const points = indexSpecPoints(specs, components, mechanics, problems);
+  await checkMechanics(root, mechanics, components, problems);
+  checkPublications(publications, components, problems);
 
-  const engineFiles = new Set([...engineFacts.values()].map((item) => item.file));
   for (const item of components.values()) {
     const linkedCases = checkBacklinks(item, 'verification_cases', cases, 'components', problems);
     checkFeatureCoverage(item, linkedCases, problems);
     if (!nonempty(item.data['kind'])) problems.push(error(item.file, 'нет непустого kind компонента'));
-    if (item.data['spec'] !== 'none') checkSpec(item, index.specPaths, problems);
+    for (const path of Object.keys(asRecord(item.data['paths']) ?? {})) {
+      await checkLocalPath(root, item.file, 'paths', path, true, problems);
+    }
     for (const ref of references(item, 'components', problems)) {
       if (!components.has(ref)) problems.push(error(item.file, `components: неизвестный id "${ref}"`));
-    }
-    const evidence = item.data['engine_evidence'];
-    if (evidence !== undefined && (!nonempty(evidence) || !engineFiles.has(evidence))) {
-      problems.push(error(item.file, 'engine_evidence должен вести к записи .oc/data/engine-facts/<id>.yml'));
     }
     for (const ref of references(item, 'manuals', problems)) {
       if (!index.manualIds.has(ref)) problems.push(error(item.file, `manuals: нет файла .oc/manuals/${ref}.md`));
@@ -212,10 +297,9 @@ export async function checkLayers(
       if (!engineFacts.has(ref)) problems.push(error(item.file, `engine_facts: неизвестный id "${ref}"`));
     }
     for (const ref of references(item, 'skills', problems)) {
-      const file = `.agents/skills/${ref}/SKILL.md`;
-      if (!(await fileExists(join(root, file)))) problems.push(error(item.file, `skills: нет файла "${file}"`));
+      await checkSkillLink(root, item.file, 'skills', ref, problems);
     }
-    for (const path of references(item, 'goals', problems, 'path')) {
+    for (const path of references(item, 'goals', problems, 'text')) {
       if (!index.goalPaths.has(path)) problems.push(error(item.file, `goals: нет файла цели или программы "${path}"`));
     }
   }
@@ -226,12 +310,21 @@ export async function checkLayers(
         problems.push(error(item.file, `feature_refs: "${ref}" нет в features_enabled связанных компонентов`));
       }
     }
-    checkSpec(item, index.specPaths, problems);
+    for (const ref of references(item, 'spec_points', problems, 'text')) {
+      const spec = points.get(ref);
+      if (!spec) problems.push(error(item.file, `spec_points: неизвестный пункт "${ref}"`));
+      else if (!owners.some((owner) => owner.id === spec.data['component'])) {
+        problems.push(error(item.file, `spec_points: владелец "${ref}" не входит в components кейса`));
+      }
+    }
     checkVerification(item, problems);
   }
   for (const item of engineFacts.values()) checkFacts(item, problems);
   checkNamespaceSizes([...components.values(), ...engineFacts.values()], 'описаний', 7, problems);
   checkNamespaceSizes(cases.values(), 'кейсов', 100, problems);
 
-  return { problems, componentCount: components.size, caseCount: cases.size, engineTopicCount: engineFacts.size };
+  return {
+    problems, componentCount: components.size, caseCount: cases.size, engineTopicCount: engineFacts.size,
+    specCount: specs.size, pointCount: points.size, mechanicCount: mechanics.size, publicationCount: publications.size,
+  };
 }

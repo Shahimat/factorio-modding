@@ -39,17 +39,17 @@ const PERF_SLICE_SLOW_SHARE = 0.05;
 
 const usage = `Usage: node mods/shm-orbital-logistics/tests/ui/depot-run.ts [options]
   --suite assignments|perf       Scope (default: assignments)
-  --negative                     Disable fixture donor supply; expectations stay positive
+  --negative                     assignments only: remove donor iron; keep positive expectations
   --timeout <seconds>             Watchdog (30–900, default: 240)
   --self-test                    Test launcher contracts without discovering/running Factorio
   --help                         Show this help without discovering/running Factorio
 
- assignments: assignment design of specs/orbital-assignment-logic.md on the production mod —
-                reserve, transport and depot against the planet by vanilla, between platforms
-                by mod pods (assignment-world.lua); twenty-one isolated cases, physical ledger
- perf:    tick budget of the production handlers on 300 platforms with assignments
-                (perf-world.lua): saturated and idle dispatcher windows, OL_PERF profiler lines
-                aggregated per window; mod ≤ 1 ms per game tick, slice ≤ 2 ms on average, ≤ 5% of slices over 4 ms
+ assignments: planet exchange by vanilla logistics and platform exchange by the mod's cargo pods.
+              assignment-world.lua checks the production mod against .oc/data/specs/orbital-assignment-logic.yml,
+              including the physical balance of iron on the ordinary map.
+ perf:        perf-world.lua measures the production handlers on 300 platforms on one orbit.
+              Saturated and idle windows: mean mod time ≤ 1 ms/tick, mean slice ≤ 2 ms,
+              ≤ 5% of slices over 4 ms. Pod launches are counted over each window.
 PNG decoding is an artifact gate, NOT a visual GUI acceptance oracle.`;
 
 function parseOptions(args: readonly string[]): Options {

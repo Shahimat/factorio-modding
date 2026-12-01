@@ -503,4 +503,6 @@ sources:
   definition: https://lua-api.factorio.com/2.1.24/types/SimulationDefinition.html
   screenshot: https://lua-api.factorio.com/2.1.24/classes/LuaGameScript.html#take_screenshot
   host: https://lua-api.factorio.com/2.1.24/classes/LuaControl.html#open_factoriopedia_gui
+  # Снимок пробы для сравнения скорости на обычной карте — в sources.static записи о платформах.
+  static: .oc/data/engine-facts/engine-space-platforms.yml
   note: Документация задаёт отдельные API; сочетания проверены игровыми прогонами, их механизм не выводится из одной ссылки.

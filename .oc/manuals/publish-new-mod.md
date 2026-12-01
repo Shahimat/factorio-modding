@@ -17,102 +17,102 @@
   `init_publish`. Поэтому первая публикация — либо веб-интерфейсом портала,
   либо `curl` по этому руководству.
 - Мод, прошедший [локальную проверку](test-mod-locally.md).
-- Собранный zip (шаг 2 ниже).
 
 ## Шаги
 
-> **Перед любым запросом к порталу** — показать владельцу тексты и список
-> запросов и получить явное «да» именно на эту публикацию. См.
-> [порядок согласования публикации](../../.agents/skills/mod-release/references/publication.md).
+> Перед запросами к порталу по этой процедуре покажи владельцу ZIP, тексты
+> и список запросов и получи явное «да» по [порядку согласования](../../.agents/skills/mod-release/references/publication.md).
 
-1. Проверь `info.json` против ограничений портала:
-
-   - `name` — `shm-<mod-key>`, длина строго больше 3 и меньше 50 символов,
-     только латиница, цифры, `-` и `_`;
-   - `version` — три числа `0..65535`;
-   - `title` — название без ника, до 100 символов;
-   - `author` — `Shahimat` (портал покажет имя аккаунта, но поле обязательно);
-   - `factorio_version` — ровно два числа, `"2.1"` — дорожка новых релизов.
-     Три числа портал отклонит.
-
-   Убедись, что имя свободно:
+1. В корне репозитория укажи точное `name` из `info.json`, включая регистр
+   и суффикс форка. Проверь [имя и дорожку](../../.agents/skills/mod-development/references/package-identity.md)
+   пакета:
 
    ```bash
-   curl -s -o /dev/null -w "%{http_code}\n" \
-     https://mods.factorio.com/api/mods/shm-<mod-key>
+   MOD='<name>'
+   VERSION=$(node -p 'require("./mods/" + process.argv[1] + "/info.json").version' "$MOD")
+   ARCHIVE="dist/${MOD}_${VERSION}.zip"
+   npm run validate -- "$MOD"
    ```
 
-   `404` — имя свободно, `200` — занято.
+   Ожидаемо: валидатор не сообщает ошибок.
 
-2. Собери zip. Имя файла строго `{name}_{version}.zip`, внутри ровно одна
-   папка верхнего уровня (её имя не важно), `info.json` — в корне этой папки:
+2. Собери ZIP: `npm run pack -- "$MOD"`. Просмотри `unzip -l "$ARCHIVE"`
+   по [критериям упаковки](../data/verification-cases/mod-zip-matches-portal-rules.yml):
+   ожидается одна верхняя папка с `info.json`, без файлов разработки.
 
-   ```
-   shm-<mod-key>_0.1.0.zip
-   └── shm-<mod-key>/
-       ├── info.json
-       ├── changelog.txt
-       ├── thumbnail.png
-       ├── LICENSE
-       └── ...
-   ```
-
-   В архив не должны попасть `node_modules`, файлы из `specs/` и `.oc/`.
-
-3. Положи в архив `thumbnail.png` 144×144 — он показывается и на портале, и в
-   мод-менеджере игры.
+3. Проверь, что в собранном пакете есть нужная `thumbnail.png` для портала
+   и мод-менеджера. Размер проверяет [`validate`](../../tools/lib/validate-mod.ts).
 
 4. Проверь [`changelog.txt` на формат](release-mod.md#формат-changelogtxt). Портал формат не
    проверяет и покажет файл как обычный текст, а вот игра на кривом формате
    напишет ошибку в лог.
 
-5. Подготовь `LICENSE` в составе мода, только на английском: текст MIT плюс
-   абзац-оговорка про ассеты Wube. Без оговорки лицензия обещает права на то, чем ты не
-   владеешь — см. [правила лицензирования](../../.agents/skills/mod-release/references/licensing.md).
+5. Проверь английский `LICENSE` в ZIP и права на включённые материалы.
+   Получи `MOD_LICENSE` по [правилам лицензирования](../../.agents/skills/mod-release/references/licensing.md).
+   Подготовь `CATEGORY` из [справки Publish API](https://mods.factorio.com/creators/mod-publish-api)
+   и `SOURCE_URL` публичного репозитория. Покажи владельцу эти поля и
+   описание из `mods/$MOD/README.md` вместе с артефактом.
 
-6. Запроси `upload_url`:
+6. После согласования проверь доступность имени:
 
    ```bash
-   curl -fsS -X POST \
-     -H "Authorization: Bearer $FACTORIO_UPLOAD_API_KEY" \
-     -F "mod=shm-<mod-key>" \
-     https://mods.factorio.com/api/v2/mods/init_publish
+   curl -sS -o /dev/null -w "%{http_code}\n" "https://mods.factorio.com/api/mods/$MOD"
    ```
 
-   В ответе — JSON с полем `upload_url`.
+   При `200` имя занято, вернись к шагу 1; при ином неожиданном ответе
+   выясни причину. При `404` запроси адрес загрузки в своей оболочке:
+
+   ```bash
+   UPLOAD_URL=$(curl -fsS -X POST \
+     -H "Authorization: Bearer $FACTORIO_UPLOAD_API_KEY" \
+     -F "mod=$MOD" https://mods.factorio.com/api/v2/mods/init_publish \
+     | python3 -c 'import json, sys; print(json.load(sys.stdin)["upload_url"])')
+   ```
+
+   Ожидаемо: поле `upload_url` из ответа находится в `UPLOAD_URL`.
 
 7. Загрузи архив вместе с метаданными мода:
 
    ```bash
    curl -fsS -X POST \
-     -F "file=@shm-<mod-key>_0.1.0.zip" \
-     -F "license=default_mit" \
-     -F "category=<одно из значений enum>" \
-     -F "source_url=https://github.com/<owner>/factorio-modding" \
-     -F "description=<описание в markdown>" \
-     "<upload_url>"
+     -F "file=@$ARCHIVE" \
+     --form-string "license=$MOD_LICENSE" \
+     --form-string "category=$CATEGORY" \
+     --form-string "source_url=$SOURCE_URL" \
+     -F "description=<mods/$MOD/README.md" \
+     "$UPLOAD_URL"
    ```
 
    Успех — `{"success": true, "url": "..."}`.
 
-   Значения `category`: `no-category`, `content`, `overhaul`, `tweaks`,
-   `utilities`, `scenarios`, `mod-packs`, `localizations`, `internal`.
-
-8. Добей страницу мода: summary, теги, FAQ, скриншоты —
-   см. [«Правка страницы мода»](release-mod.md#правка-страницы-мода).
+8. Если нужны summary, теги, FAQ или скриншоты, согласуй и выполни
+   [правку страницы мода](release-mod.md#правка-страницы-мода).
 
 9. Проверь результат и зафиксируй факт:
 
    ```bash
-   curl -fsS https://mods.factorio.com/api/mods/shm-<mod-key>/full
+   curl -fsS "https://mods.factorio.com/api/mods/$MOD/full"
+   shasum -a 1 "$ARCHIVE"
    ```
 
-   Убедись, что в ответе есть нужная версия. Зафиксируй результат в
-   [проверке публикации](../data/verification-cases/release-published-via-api.yml):
-   в `verified_note` укажи, какие сценарии проверены; `verified: true` и
-   `verified_at` ставь только при подтверждении всех сценариев. В [записи
-   мод-портала](../data/components/mod-portal.yml) добавь мод в `account.published`
-   и сверь `account.published_mods` с числом опубликованных модов.
+   Открой профиль `external.mod_portal_profile` из [реквизитов проекта](../project.yml)
+   и найди страницу мода. В `/full` сверь `version`, `info_json.factorio_version`
+   и `sha1` релиза с манифестом и архивом (в Linux также подойдёт `sha1sum`).
+
+   В [индексе компонентов](../data/components/index.yaml) найди `id` мода.
+   Если паспорта ещё нет, сначала заведи и зарегистрируй компонент с `kind: mod`.
+   В `.oc/data/portal-publications/<id>.yml` запиши тот же `id`, URL страницы
+   (`page`), дату этой сверки (`checked_at`) и URL ответа `/full` (`source`).
+   В `releases` добавь первую запись с `version`, днём публикации по журналу
+   проекта (`date`) и кратким `note`. На границе суток `released_at` в UTC
+   может давать другую дату. [Схема](../data/portal-publications/schema.json) и
+   [пример для форка](../data/portal-publications/k2-fuels.yml) показывают формат.
+   Добавь в `records` [индекса публикаций](../data/portal-publications/index.yaml)
+   строку с `id`, `file: <id>.yml` и однострочным `summary`. Для уже записанного
+   мода обнови существующую запись по [процедуре релиза](release-mod.md#после-релиза).
+   В [кейсе API](../data/verification-cases/release-published-via-api.yml) укажи
+   подтверждённые сценарии; `verified: true` ставится при подтверждении всех.
+   Запусти `npm run check-docs` — запись и её связи должны пройти проверку.
 
 ## Если что-то пошло не так
 
@@ -129,15 +129,5 @@
   просит об этом в usage guidelines и оставляет право ограничивать
   злоупотребляющих клиентов.
 
-## Правовые рамки
-
-- Wube оставляет право удалить мод или отредактировать его листинг без
-  предупреждения.
-- Загружаемое не должно содержать чужих защищённых материалов без разрешения
-  правообладателя.
-- Производные от ассетов Factorio включать в мод можно, но права на них
-  остаются у Wube, и Wube вправе потребовать их удаления.
-- Публикуя мод, ты выдаёшь Wube безотзывную бессрочную безвозмездную
-  сублицензируемую лицензию на мод и его содержимое.
-- Коммерческое использование ассетов и исходников Factorio — только по
-  отдельному согласию Wube (`factorio@factorio.com`).
+Условия мод-портала, в том числе право Wube удалить мод или изменить
+листинг, — `external.terms_of_service` в [реквизитах проекта](../project.yml).

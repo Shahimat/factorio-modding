@@ -3,8 +3,8 @@
  * `tools/pack.ts`: ошибка здесь означает либо лишние файлы на портале, либо
  * недостающий модуль в архиве, поэтому правило должно быть покрыто тестами.
  *
- * Состав исключений — `PACK_EXCLUDED` и `PACK_EXCLUDED_SUFFIXES`, причины —
- * conventions `testing` и `mod-naming`, `repo_only` в entity `mod-package`.
+ * Состав исключений — `PACK_EXCLUDED` и `PACK_EXCLUDED_SUFFIXES`;
+ * требования к результату проверяет кейс `mod-zip-matches-portal-rules`.
  */
 
 import { PACK_EXCLUDED, PACK_EXCLUDED_SUFFIXES } from './conventions.ts';

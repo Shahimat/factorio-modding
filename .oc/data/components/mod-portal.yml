@@ -1,231 +1,36 @@
 id: mod-portal
 kind: service
 namespace: delivery
-version: "api-v2"
 title: Мод-портал Factorio как внешняя система доставки
-summary: "Единственный канал распространения модов: аккаунт factorio.com с купленной игрой, автор показывается именем аккаунта загрузившего."
-
-account:
-  username: Shahimat
-  profile: https://mods.factorio.com/user/Shahimat
-  profile_bio:
-    filled_at: "2026-10-26"
-    edited_at: страница профиля, ссылка «Edit your profile here»
-    rendering: переносы строк сохраняются, URL становится ссылкой
-    avatar: дефолтный, менять не стали
-    text: |
-      4,000+ hours in Factorio and still not done optimizing.
-      IT is my day job, Factorio is my evening one — so I started modding.
-
-      All mods are open source: https://github.com/Shahimat/factorio-modding
-      Found a bug or have an idea? Drop it in the mod discussions.
-  publications_checked_at: "2026-12-01"
-  publications_source: |
-    Источник актуального списка — публичная страница `account.profile`;
-    для версий и их метаданных — `endpoints.browse_readonly.mod_full`.
-    Снимок ниже проверен анонимными GET профиля и `/api/mods/{name}/full`
-    для каждого из четырёх модов. Дата релиза — день публикации в журнале
-    проекта; `released_at` в API указан в UTC и на границе суток может
-    отличаться на день.
-  published_mods: 4
-  published:
-    - component: k2-fuels
-      page: https://mods.factorio.com/mod/K2-fuels-fork
-      releases:
-        - {version: "1.0.0", date: "2026-10-23", note: Первый релиз.}
-    - component: k2-full-hand-switcher
-      page: https://mods.factorio.com/mod/shm-k2-superior-inserters-full-hand-switcher
-      releases:
-        - {version: "1.0.0", date: "2026-10-25", note: Первый релиз.}
-        - {version: "1.0.1", date: "2026-10-27", note: Переключение призраков; обновлено описание страницы.}
-    - component: advanced-belts
-      page: https://mods.factorio.com/mod/shm-advanced-belts
-      releases:
-        - {version: "1.0.0", date: "2026-10-25", note: Первый релиз.}
-        - {version: "1.0.1", date: "2026-10-25", note: Только новое описание мода.}
-        - {version: "1.0.2", date: "2026-10-27", note: Переключение призраков лоадеров.}
-        - {version: "1.0.3", date: "2026-10-30", note: Feature-флаг ради пометки «требует Space Age».}
-    - component: orbital-logistics
-      page: https://mods.factorio.com/mod/shm-orbital-logistics
-      releases:
-        - {version: "0.1.0", date: "2026-10-30", note: Первый релиз.}
-        - {version: "0.1.1", date: "2026-11-03", note: Сворачивание панели по отзыву игрока.}
-        - {version: "1.0.0", date: "2026-11-30", note: "Назначения вместо меток; SHA-1 совпал, summary и описание обновлены через edit_details."}
-        - {version: "1.0.1", date: "2026-12-01", note: "Без легаси; SHA-1 совпал, описание страницы равно README."}
-        - {version: "1.0.2", date: "2026-12-01", note: "Space Age обязателен; после задержки короткого API версия и SHA-1 подтверждены через /full."}
-  confirmed_by: |
-    Поле `service-username` в `~/Library/Application Support/factorio/player-data.json`
-    равно `Shahimat` — в игре выполнен вход под этим аккаунтом (проверено
-    2026-10-04). Раньше принадлежность аккаунта была только предположением по
-    коду 200 на `/user/Shahimat`.
-  membership: |
-    Мод-портал требует платного членства. Покупка через Steam — аккаунты
-    должны быть связаны на странице профиля, иначе портал отвечает
-    «insufficient membership».
-  rename_possible: true
-  rename_limit: не чаще одного раза в три месяца, на странице профиля
-  rename_cost: |
-    Username в Factorio — уникальный идентификатор игрока, GUID нет. После
-    переименования во всех сейвах автор становится новым персонажем (хотбары,
-    пины, персональные настройки модов, права), лечится консольной командой
-    `/swap-players <old> <new>`. Переименование ради косметики на портале
-    признано нецелесообразным.
-
-api_keys:
-  issued_at: https://factorio.com/profile
-  strategy: |
-    Один ключ с тремя usage, а не три отдельных: FMTK работает с одним
-    ключом за раз и ждёт у него и Upload, и Edit. Значение ключа портал
-    показывает только при создании.
-  env_var: FACTORIO_UPLOAD_API_KEY
-  env_var_note: |
-    Имя задано CLI `fmtk` и имеет приоритет над Keychain. Этим же именем
-    пользуются примеры `curl` в манулах, чтобы не держать три имени под один
-    ключ.
-    Собственный `publish:mod` ищет значение в окружении, затем в `.env.local`
-    и `.env` в корне. Его разбор env допускает `export`, кавычки вокруг
-    значения и `\r`, но не inline-комментарии: комментарий после значения
-    становится частью значения. Источник — статическое чтение
-    `tools/publish.ts` (`loadApiKey`) и `tools/lib/portal-upload.ts`
-    (`parseEnvLine`), 2026-11-12, без обращения к секретам и порталу.
-  scopes:
-    ModPortal_Publish_Mods: первая публикация нового мода
-    ModPortal_Upload_Mods: новый релиз существующего мода
-    ModPortal_Edit_Mods: правка описания, тегов, лицензии, скриншотов
-  scope_probe: |
-    Usage проверяются без побочных эффектов: `init_upload` и `edit_details`
-    на несуществующее имя мода должны вернуть `UnknownMod`, `init_publish` на
-    занятое имя — `ModAlreadyExists`. `Forbidden` означает отсутствие usage,
-    `InvalidApiKey` — негодный ключ. Команды — в
-    `.oc/manuals/setup-dev-environment.md`, шаг 7.
-  not_covered_by_fmtk: |
-    FMTK умеет Package, Upload и Details, но не умеет `init_publish`. Поэтому
-    самая первая публикация нового мода делается либо через веб-интерфейс
-    портала, либо `curl` по `.oc/manuals/publish-new-mod.md`.
-
-endpoints:
-  publish_new_mod:
-    init: POST https://mods.factorio.com/api/v2/mods/init_publish
-    finish: POST <upload_url из ответа init>
-    init_body: mod=<name>
-    finish_body: file=<zip>, description?, category?, license?, source_url?
-  upload_release:
-    init: POST https://mods.factorio.com/api/v2/mods/releases/init_upload
-    finish: POST <upload_url из ответа init>
-    init_body: mod=<name>
-    finish_body: file=<zip>
-    note: |
-      В `publish:mod` успешная загрузка и её подтверждение публичным Browse-API
-      — разные шаги. `tools/publish.ts:verifyRelease` делает до пяти GET-попыток
-      с паузой 4 с между ними; ответ API кэшируется. Ошибка «не удалось
-      подтвердить релиз» не означает, что загрузка не состоялась: релиз может
-      уже быть опубликован, а проверка ещё не видеть его. Источник —
-      статическое чтение `uploadZip` / `verifyRelease` и порядка их вызова
-      в `tools/publish.ts`, 2026-11-12; новая публикация не выполнялась.
-  edit_details:
-    url: POST https://mods.factorio.com/api/v2/mods/edit_details
-    body: mod, title?, summary?, description?, category?, tags?, license?, homepage?, deprecated?, source_url?, faq?
-  add_image:
-    init: POST https://mods.factorio.com/api/v2/mods/images/add
-    finish: POST <upload_url из ответа add>, body image=<file>
-  browse_readonly:
-    mods_list: GET https://mods.factorio.com/api/mods?page_size=max
-    mod_short: GET https://mods.factorio.com/api/mods/{name}
-    mod_full: GET https://mods.factorio.com/api/mods/{name}/full
-  auth_header: 'Authorization: Bearer <APIKey>'
-  content_type: multipart/form-data
-  note: |
-    Publish / upload / details / images — публичные API, Wube обязуется
-    держать их документацию актуальной и предупреждать о ломающих
-    изменениях. Browse-API (`/api/mods`) помечен как internal, у него таких
-    гарантий нет.
-
-error_codes:
-  InvalidApiKey: ключ отсутствует или не подходит этому эндпоинту
-  InvalidRequest: некорректный запрос
-  Forbidden: у ключа нет нужного scope
-  InvalidModRelease: некорректные данные релиза в info.json
-  InvalidModUpload: некорректное содержимое zip
-  UnknownMod: мода нет на портале (при upload релиза)
-  ModAlreadyExists: имя мода уже занято (при публикации нового)
-  InternalError: внутренняя ошибка, повторить позже
-  Unknown: неизвестная ошибка, повторить позже
-
-requires_space_age: |
-  Пометку «требует Space Age» (поле `requires_space_age` в
-  `/api/mods/{name}/full`, фильтр Space Age в поиске) портал выставляет только
-  по feature-флагам в `info.json` (`*_required: true`, в API релиза —
-  `feature_flags`). Жёсткую зависимость `space-age` он не учитывает: мод с
-  ней, но без флагов, попадает в выдачу с исключённым Space Age, хотя без DLC
-  не загрузится. Однажды выставленная пометка остаётся, даже если флаги из
-  следующих релизов убрали. Проверено curl 2026-10-30 по всему списку
-  портала: у всех 545 модов с флагами пометка есть, у модов без флагов — нет,
-  кроме 11, у которых флаги были в прошлых релизах; `shm-advanced-belts`
-  1.0.2 (`space-age` без флагов) пометки не имел, `shm-orbital-logistics`
-  (только `space_travel_required`) — имеет. Поэтому мод с жёсткой
-  зависимостью `space-age` обязан нести хотя бы один feature-флаг — правило в
-  `.oc/data/components/mod-package.yml` (`info_json_fields.space_age_marker`),
-  проверка в `npm run validate`.
-
-usage_rules: |
-  Wube просит использовать HTTP API с exponential backoff при ошибках, не
-  раскрывать секреты аккаунта и явно сообщать, что инструмент не связан с
-  Wube Software. Wube оставляет право ограничивать или банить злоупотребляющих
-  клиентов.
-
-license_enum:
-  - default_mit
-  - default_gnugplv3
-  - default_gnulgplv3
-  - default_mozilla2
-  - default_apache2
-  - default_unlicense
-  - custom_$ID
-chosen_license: default_mit
-
-catalog_surveys:
-  - date: "2026-10-03"
-    sample: Полный дамп каталога мод-портала; имена модов и аккаунты авторов.
-    result: |
-      У 840 модов хендл автора стоял в начале имени, у 116 — в конце
-      (например, Kux-*, kj_*, Schall*, kry-*, BAL_*). Имена с shm- и shm_
-      были свободны, shm013 уже использовал shmlamps и shmfaststart.
-      Четыре символа shm- из 49 допустимых узнаваемы по Shahimat, а дефис
-      отличает подпись. Вариант sht- отказались использовать из-за
-      прочтения по-английски; cosmonet- вводил вторую идентичность, аккаунта
-      CosmoNet в дампе не было. Отказ от ника в title принят 2026-10-25:
-      игрок ищет функцию, а автора уже показывает портал.
-  - date: "2026-10-03"
-    sample: 150 самых скачиваемых модов для Factorio 2.0/2.1.
-    result: |
-      MIT — 47, LGPLv3 — 11, GPLv3 — 5, BSD-3 и ISC — по одному, около
-      80 — закрытые или ограничительные лицензии крупных модов. У 98 из
-      150 указан source_url. Защита оверхола от перезаливки не была
-      задачей проекта; для собственного материала выбран MIT.
-
-category_enum:
-  - no-category
-  - content
-  - overhaul
-  - tweaks
-  - utilities
-  - scenarios
-  - mod-packs
-  - localizations
-  - internal
-
-features_enabled:
-  - api-publish
-  - api-upload-release
-  - api-edit-details
-features_disabled:
-  - api-add-image
-
-manuals:
-  - publish-new-mod
-  - release-mod
-  - setup-dev-environment
-verification_cases:
-  - mod-zip-matches-portal-rules
-  - release-published-via-api
+paths:
+  .oc/project.yml: Аккаунт, публичный профиль, место выдачи ключей и лицензия для поля API.
+  .oc/data/portal-publications/index.yaml: Страницы модов и журнал проверенных выпусков.
+  tools/publish.ts: Клиент выпуска существующего мода — запрос адреса, загрузка ZIP и сверка через Browse API.
+  tools/lib/portal-upload.ts: Имя переменной ключа, разбор ответов, коды ошибок и проверка версии.
+invariants:
+  - statement: >-
+      В каталоге 2026-10-03 имя автора стояло в начале имени мода у 840 модов,
+      в конце — у 116. Префиксы shm- и shm_ были свободны; дефис отделяет
+      выбранную подпись от shmlamps и shmfaststart автора shm013.
+    source: b7594944a589:context/conventions/mod-naming.yml
+  - statement: >-
+      При выборе лицензии 2026-10-03 изучили 150 самых скачиваемых модов для
+      Factorio 2.0/2.1: у 47 была MIT, у 11 — LGPLv3, у 5 — GPLv3, BSD-3 и ISC —
+      по одной. Около 80 имели закрытые или ограничительные лицензии, у 98 был source_url.
+      Для собственного материала выбрана MIT; оговорки о чужих ассетах остаются в LICENSE.
+    source: 08fd1fe0137c:context/conventions/licensing.yml
+  - statement: >-
+      В срезе всего каталога 2026-10-30 метка `requires_space_age` была у всех 545 модов
+      с feature-флагами и ещё у 11, где флаги были только в прежних выпусках.
+      Жёсткая зависимость `space-age` сама метки не давала: Advanced Belts 1.0.2
+      попадал в поиск с исключённым DLC. У Orbital Logistics хватило флага `space_travel_required`.
+    source: 55f4bfa3ed88:docs/entities/mod-portal.yml
+  - statement: >-
+      После успешной загрузки короткий Browse API может ещё не видеть выпуск.
+      Для Orbital Logistics 1.0.2 версию и SHA-1 подтвердил `/full` без повторной отправки ZIP.
+    source: .oc/data/verification-cases/release-published-via-api.yml
+components: [mod-package]
+features_enabled: [api-publish, api-upload-release, api-edit-details]
+manuals: [publish-new-mod, release-mod, setup-dev-environment]
 skills: [mod-release]
+verification_cases: [mod-zip-matches-portal-rules, release-published-via-api]

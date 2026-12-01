@@ -10,7 +10,7 @@ target:
   factorio_versions: tools/lib/conventions.ts#FACTORIO_VERSION_TRACKS
 license:
   own_code: LICENSE
-  mod_portal_enum_source: .oc/data/components/mod-portal.yml#chosen_license
+  mod_portal_enum: default_mit
 
 namespaces:
   platform: Репозиторий, инструменты сборки и стенды.
@@ -22,8 +22,6 @@ paths:
   mods: mods/
   packages: packages/
   tools: tools/
-  specs: specs/
-  plans: plans/
   poc: poc/
 
 external:

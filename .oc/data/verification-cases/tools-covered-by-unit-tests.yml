@@ -77,7 +77,7 @@ scenarios:
 check: |
   npm test — unit-тесты инструментов; npm run check — общий прогон.
   npm run check-lua:comments — отдельная проверка комментариев всех проектных Lua-файлов.
-  Диалект и повторные подписки проверяются отдельно: см. tools/check-lua.ts в `.oc/data/components/repo-toolchain.yml`.
+  Диалект и повторные подписки проверяет `tools/check-lua.ts`; правила — `tools/lib/lua-dialect.ts`.
 verified: true
 verified_at: "2026-11-25"
 verified_note: >-

@@ -14,7 +14,6 @@
   ],
   "scripts": {
     "session": "opencode",
-    "explanation": "node tools/explanation.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"tools/**/*.test.ts\" \"packages/ui-test-engine/tests/unit/*.test.ts\"",
     "test:mod": "node tools/lua-test.ts",
@@ -40,10 +39,8 @@
   },
   "devDependencies": {
     "@shahimat/cli": "0.1.6",
-    "@types/browser-sync": "^2.29.1",
     "@types/node": "^24.9.2",
     "@types/pngjs": "^6.0.5",
-    "browser-sync": "^3.0.4",
     "factorio-test-cli": "^2.0.1",
     "pngjs": "^7.0.0",
     "typescript": "^5.9.3",

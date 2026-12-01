@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Спецификация компонента",
+  "description": "Согласованные требования к одному компоненту проекта. Пункт задаёт ожидаемое поведение или критерий приёмки; подтверждение хранится отдельно в verification-cases.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "component", "title", "points"],
+  "properties": {
+    "id": { "$ref": "#/$defs/id", "description": "Идентификатор спецификации; совпадает с именем файла без .yml." },
+    "component": { "$ref": "#/$defs/id", "description": "Владелец требований: ID любой записи components, в том числе мода, библиотеки или инструментального пакета." },
+    "title": { "$ref": "#/$defs/text", "description": "Название спецификации." },
+    "points": {
+      "description": "Требования, на которые можно сослаться как <id спецификации>#<id пункта>.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "rule"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id", "description": "Стабильный смысловой идентификатор, уникальный внутри спецификации; не зависит от порядка пунктов." },
+          "rule": { "$ref": "#/$defs/text", "description": "Что требуется, при каких условиях и с какими исключениями." },
+          "mechanics": {
+            "description": "Идентификаторы приёмов из mechanics, относящихся к пункту. Наличие ссылки не подтверждает выполнение требования.",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "$ref": "#/$defs/id" }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+    "text": { "type": "string", "minLength": 1, "pattern": "\\S" }
+  }
+}
