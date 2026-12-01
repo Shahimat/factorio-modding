@@ -1,4 +1,13 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.0.1
+Date: 2026-12-01
+  Bugfixes:
+    - The planet pipette (Q) keeps working after the platform name or a route stop switched you to the remote view: the game drops a script-made cursor stack of an ordinary item there, the planet icons are flagged to stay.
+  Changes:
+    - Tags in the names of request groups are no longer read: the old tag controller, the directed depots and the supply lines are gone, the mod works by assignments alone. Groups with old tags stay on the hub as ordinary sections — remove or rename them yourself.
+    - A save made on 0.1–1.0.0 is cleaned up once on the first load: the sections the old controller had turned off are switched back on (a checkbox you cleared yourself stays cleared), the mod's own service sections are removed, their storages are forgotten.
+
+---------------------------------------------------------------------------------------------------
 Version: 1.0.0
 Date: 2026-11-30
   Major Features:

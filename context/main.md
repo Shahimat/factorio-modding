@@ -5,6 +5,40 @@
 и `.agents/skills/startup/SKILL.md`. Это не dump фактов и не журнал прогресса.
 Запись снимается только после переноса знания или явной отмены основания.
 
+## 2026-12-01, релиз 1.0.1 опубликован
+
+Опубликован по решению владельца («апнем патч версию и будем
+публиковать», «да» на тексты и запросы): версия 1.0.1 в info.json, раздел
+changelog (пипетка в удалённом виде; метки больше не читаются; сохранение
+0.1–1.0.0 чистится один раз), `npm run publish:mod` → релиз подтверждён
+публичным API, SHA-1 совпал (`c22e6628…`); `edit_details` → описание =
+README (с пунктом об обновлении с 0.1–1.0.0), summary, теги, лицензия,
+категория без изменений. Zip проверен в игре как его ставит портал:
+16/16, `--check-unused-prototype-data` без находок. Патч-версия при
+заметном снятии меток — решение владельца, оговорка высказана. Канон —
+entity orbital-logistics (package, portal), behaviors
+release-published-via-api, mod-zip-matches-portal-rules, entity
+mod-portal; тикет T27 снят с очереди.
+
+Что осталось по цели orbital-assignment-logic: T28 (шаги вставки профиля
+orbital-v2 — с подмены руки на настоящую). Живым прогоном владельца не
+проверено: шаги 6–7 manual после открытия хаба (пипетка в удалённом виде),
+шаг 29 (обновление сохранения 1.0.0 с метками). Наблюдение вне тикета:
+заголовок строки после цикла «открыть хаб → закрыть» на стенде
+возвращается со смещением (~31 px влево, ~6 px вниз); окно хаба при клике
+по остановке маршрута остаётся открытым. Открытый вопрос владельца:
+учебная страница docs/explanation/shm-orbital-logistics-architecture.html
+описывает снятую архитектуру — пометить как историческую или переписать.
+
+Сообщение коммита:
+
+```
+chore(delivery): release orbital logistics 1.0.1
+
+- set the version to 1.0.1, pack the zip with the gui-engine runtime, check it in the game as the portal installs it and publish it with the page description brought to the README
+- add the changelog section (the pipette in the remote view, tags no longer read, a one-time cleanup of a 0.1–1.0.0 save) and record the release in the behaviors, the entities, the goal and the handoff
+```
+
 ## 2026-12-01, баг пипетки из живой игры — причина в движке, правка сделана
 
 Воспроизводимые шаги владельца: Q кладёт планету в курсор; после нажатия
