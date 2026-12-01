@@ -7,7 +7,7 @@
   "description": "Assignments for space platform hubs in 2.1. Open Orbital Logistics with its mod-menu button and expand a platform: add named assignments of three kinds. Own reserve keeps a protected stock, cargo transport takes items at «From» and gives them at «To», a depot supplies platforms or the planet. The mod writes the hub sections itself and leaves your own request groups alone.",
   "dependencies": [
     "base >= 2.1.0",
-    "? space-age"
+    "space-age"
   ],
   "space_travel_required": true
 }

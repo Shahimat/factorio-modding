@@ -4,7 +4,7 @@ namespace: mods
 entities: [mod-package, k2-fuels, k2-full-hand-switcher, advanced-belts, orbital-logistics]
 title: Мод загружается в целевой мажорной версии игры и не загружается в чужой
 scenarios:
-  - given: 'мод с `factorio_version: "2.1"` лежит в каталоге модов'
+  - given: 'мод с `factorio_version: "2.1"` лежит в каталоге модов, его обязательные зависимости включены'
     when: запускается Factorio 2.1.x
     then: мод виден в списке модов, включается и игра стартует без ошибок загрузки
   - given: 'тот же мод с `factorio_version: "2.1"`'
@@ -23,6 +23,9 @@ scenarios:
   - given: мод загружен
     when: игра запущена с `--check-unused-prototype-data`
     then: предупреждений о неиспользованных значениях прототипов мода нет
+  - given: установлен Orbital Logistics
+    when: Factorio 2.1 запускается с выключенным Space Age
+    then: загрузчик сообщает об отсутствующей обязательной зависимости `space-age` до загрузки Orbital Logistics
 verified: false
 verified_at: null
 verified_note: >-
@@ -33,5 +36,8 @@ verified_note: >-
   мод грузится из архива, как его ставит портал, окно мода открывается
   (behavior mod-zip-matches-portal-rules); тот же прогон с
   `--check-unused-prototype-data` предупреждений о неиспользованных
-  значениях прототипов мода не дал (сценарий 4). Не проверен отказ мода 2.1
-  в игре 2.0 (игра 2.0 на машине больше не стоит).
+  значениях прототипов мода не дал (сценарий 4). Рабочая сборка после 1.0.1
+  проверена 2026-12-01 в Factorio 2.1.25 с одним и тем же ZIP: со Space Age
+  игра загрузила Orbital Logistics и создала карту, без него сообщила
+  `Missing required dependency space-age` (сценарий 5). Не проверен отказ
+  мода 2.1 в игре 2.0 (игра 2.0 на машине больше не стоит).
