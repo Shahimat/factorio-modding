@@ -194,7 +194,7 @@ local function amount_slot(player, props)
     return nil
   end
   local slot = engine_api.find_in_window(player,
-    'shm_ol_v2_quota_' .. props.platform .. '_' .. props.filter .. '_' .. props.block .. '__slot_' .. props.pos)
+    'shm_ol_v2_quota_' .. props.platform .. '_' .. props.assignment .. '_' .. props.block .. '__slot_' .. props.pos)
   return slot and slot.valid and slot or nil
 end
 
@@ -281,7 +281,7 @@ function engine_api.confirm_amount(player_index)
     return false
   end
   local context = engine:context(id)
-  apply.board_min(context.props.player, context.props.platform, context.props.filter, context.props.block, context.props.pos, context:get('value'))
+  apply.board_min(context.props.player, context.props.platform, context.props.assignment, context.props.block, context.props.pos, context:get('value'))
   engine_api.close_amount(player_index)
   return true
 end

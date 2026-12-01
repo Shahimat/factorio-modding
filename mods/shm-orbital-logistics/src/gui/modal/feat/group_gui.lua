@@ -15,7 +15,7 @@ local Group = {
   name = 'Group',
   state = { text = '' },
   props = {
-    player = 0, platform = 0, filter = 0, block = 0, name = '', groups = {}, anchor = nil,
+    player = 0, platform = 0, assignment = 0, block = 0, name = '', groups = {}, anchor = nil,
   },
   on_create = function(ctx)
     ctx:set('text', ctx.props.name or '')
@@ -30,7 +30,7 @@ local Group = {
       ctx:set('text', index and index > 1 and ctx.props.groups[index - 1] or '')
     end,
     confirmed = function(ctx, event)
-      apply.group_set(game.get_player(ctx.props.player), ctx.props.platform, ctx.props.filter, ctx.props.block,
+      apply.group_set(game.get_player(ctx.props.player), ctx.props.platform, ctx.props.assignment, ctx.props.block,
         ctx:get('text'), event.control == true)
       apply.close_amount(ctx.props.player)
     end,

@@ -87,7 +87,7 @@ end
 function drag.press(player_index, element)
   cancel(player_index)
   local tags = tags_of(element)
-  if not (tags and tags.board_slot and tags.board_filled and tags.v2filter and tags.card) then
+  if not (tags and tags.board_slot and tags.board_filled and tags.assignment and tags.card) then
     return
   end
   local visual = element
@@ -98,7 +98,7 @@ function drag.press(player_index, element)
   end
   local current = {
     element = element, visual = visual, tooltip = visual.tooltip,
-    platform = tags.card, id = tags.v2filter, block = tags.block, from = tags.board_row,
+    platform = tags.card, id = tags.assignment, block = tags.block, from = tags.board_row,
     item = tags.board_item, quality = tags.board_quality, tick = game.tick,
   }
   armed[player_index] = current
@@ -127,7 +127,7 @@ function drag.hover(player_index, element)
   local pressed = current
   cancel(player_index)
   local tags = tags_of(element)
-  if tags and tags.board_slot and tags.v2filter == pressed.id and tags.card == pressed.platform and tags.block == pressed.block then
+  if tags and tags.board_slot and tags.assignment == pressed.id and tags.card == pressed.platform and tags.block == pressed.block then
     if apply.board_move(game.get_player(player_index), pressed.platform, pressed.id, pressed.block, pressed.from, tags.board_row) then
       moved[player_index] = game.tick
     end

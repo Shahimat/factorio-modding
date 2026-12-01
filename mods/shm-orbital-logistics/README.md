@@ -25,9 +25,10 @@ over a planet or a slot to pipette it. Everything applies at once.
 - Planets are served by the vanilla logistics — rockets and landing pads;
   platforms get cargo pods from the mod with exactly the missing amount.
   A platform in flight takes nothing from platforms.
-- Tags from earlier versions (`[reserve]`, `[cargo→…]`, `[depot:…]`) still
-  work on platforms without assignments; the first assignment hands the hub
-  over to the new scheme.
+- Updating from 0.1–1.0.0: tags in group names are no longer read. On the
+  first load the mod switches back on the sections its old controller had
+  turned off and removes its own service sections; your tagged groups stay
+  as ordinary sections — remove or rename them yourself.
 - Before removing the mod, turn off *Enable Orbital Logistics* in the map
   settings.
 

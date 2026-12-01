@@ -10,7 +10,7 @@ local constants = require('src.gui.modal.shared.constants')
 local Label = require('src.gui.modal.components.label_gui')
 local PlacesPicker = require('src.gui.modal.widget.places_picker_gui')
 local Radio = require('src.gui.modal.widget.radio_gui')
-local FilterBoard = require('src.gui.modal.widget.filter_board_gui')
+local AssignmentBoard = require('src.gui.modal.widget.assignment_board_gui')
 
 local views = {}
 
@@ -171,7 +171,7 @@ function views.intake(row, inner)
             {
               type = 'checkbox', name = 'shm_ol_v2_proxy_' .. row.platform .. '_' .. row.index,
               state = row.proxy == true,
-              tags = { v2filter = row.index },
+              tags = { assignment = row.index },
               on_checked_state_changed = 'proxy_changed',
             },
             { component = Label.name, key = 'proxy-label', props = { caption = { constants.PREFIX .. '.pane-proxy' } } },
@@ -188,7 +188,7 @@ end
 --- под заголовком доска слотов; урна — квадратом с карандаш, вплотную за ним.
 function views.block(row, block, inner)
   local id = '_' .. row.platform .. '_' .. row.index .. '_' .. block.index
-  local tags = { v2filter = row.index, block = block.index }
+  local tags = { assignment = row.index, block = block.index }
   local missing = block.group ~= nil and block.missing == true
   return {
     type = 'flow', name = 'shm_ol_v2_block_body' .. id, direction = 'vertical',
@@ -227,7 +227,7 @@ function views.block(row, block, inner)
         },
       },
       {
-        component = FilterBoard.name, key = 'v2board' .. row.index .. '_' .. block.index,
+        component = AssignmentBoard.name, key = 'v2board' .. row.index .. '_' .. block.index,
         props = {
           name = 'shm_ol_v2_quota' .. id,
           items = block.items,
@@ -238,7 +238,7 @@ function views.block(row, block, inner)
           accepts = row.intake_open == true and block.active ~= false,
           available = row.available,
           available_version = row.available_version,
-          tags = { v2filter = row.index, card = row.platform, block = block.index },
+          tags = { assignment = row.index, card = row.platform, block = block.index },
           columns = layout.board_columns(inner),
           width = inner,
         },
@@ -267,7 +267,7 @@ function views.items(row, inner)
   children[#children + 1] = {
     type = 'button', key = 'add', name = 'shm_ol_v2_group_add_' .. row.platform .. '_' .. row.index,
     caption = { constants.PREFIX .. '.block-add-group' },
-    tags = { v2filter = row.index }, on_click = 'block_add', raise_hover_events = true,
+    tags = { assignment = row.index }, on_click = 'block_add', raise_hover_events = true,
     style_mods = { width = inner, height = layout.SLOT },
   }
   return section(children)
@@ -282,7 +282,7 @@ function views.state(row, inner)
     {
       component = Label.name, key = 'line',
       props = {
-        name = 'shm_ol_filter_status',
+        name = 'shm_ol_assignment_status',
         caption = { '', row.status_icon, ' ', row.status_caption, ' · ', { constants.PREFIX .. '.state-incoming', row.incoming } },
         style_mods = { single_line = false, maximal_width = inner },
       },
@@ -292,7 +292,7 @@ function views.state(row, inner)
     children[#children + 1] = {
       component = Label.name, key = 'warning',
       props = {
-        name = 'shm_ol_filter_warning',
+        name = 'shm_ol_assignment_warning',
         caption = { constants.PREFIX .. '.warning-no-section' },
         style_mods = { single_line = false, maximal_width = inner, font_color = { 1, 0.3, 0.3 } },
       },
@@ -308,7 +308,7 @@ function views.state(row, inner)
     children[#children + 1] = {
       component = Label.name, key = 'notice-' .. notice.kind .. '-' .. (notice.key or notice.item),
       props = {
-        name = 'shm_ol_filter_notice',
+        name = 'shm_ol_assignment_notice',
         caption = { '', {
           constants.PREFIX .. (notice.kind == 'duplicate' and '.warning-duplicate' or '.warning-rejected'),
           rich, notice.other_caption,

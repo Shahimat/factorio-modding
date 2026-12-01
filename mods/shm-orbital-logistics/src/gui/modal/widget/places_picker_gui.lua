@@ -60,7 +60,7 @@ local PlacesPicker = {
     press = function(ctx, event)
       -- The "+" under the planet pipette (the hidden item "planet icon" in
       -- the player's hand, shared/pipette.lua): the action is invoked at the
-      -- press of the button by events/on_filter_press.lua, before the game
+      -- press of the button by events/on_board_press.lua, before the game
       -- handles the click. The planet of the hand joins the selection, and
       -- the "+" is recreated at once: the release lands on no
       -- choose-elem-button, so the game's chooser never opens. The hand

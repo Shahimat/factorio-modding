@@ -41,14 +41,18 @@ description: |
   второй модалкой, пипетка Q для планет и предметов) выполнен стендом и
   ждёт живого прогона — шаги 1, 6, 7, 8, 9, 19, 21, 22, 25.
 
-  Тикет T6 — снять легаси-контроллер и направленные склады.
-  Результат: удалены resolver, own_sections, cache, tags, orbit,
-  platform_state, lines, depot.lua, tests/ingame; entity, behaviors, индекс,
-  советы и README приведены к одному дизайну. Демо-команда уже снята
-  (T10), остаётся снять сценарии FactorioTest, написанные на легаси-метках.
-  Готовность: npm run check и npm run check:mod зелёные; живой прогон
-  владельца по назначениям принят.
-  Чеклист: refactor → docs → chore.
+  Тикет T6 — снять легаси-контроллер и направленные склады — выполнен
+  2026-11-30: удалены resolver, own_sections, cache, tags, orbit,
+  platform_state, lines, depot.lua, groups, окно линий, tests/ingame,
+  world-набор складов и behaviors снятых схем; для сохранений 0.1–1.0.0
+  добавлена одноразовая очистка (prototypes/legacy_cleanup.lua в миграции,
+  behavior orbital-mod-off-releases-hubs — профиль orbital). Entity,
+  behaviors, индекс, руководство и README приведены к одному дизайну;
+  `npm run check` зелёный, world-наборы assignments и perf и профиль
+  orbital-v2 PASS. Живым прогоном не проверено обновление сохранения
+  владельца 1.0.0 (manual test-orbital-manually, шаг 29). Запись в
+  changelog мода — в тикете следующего релиза.
+  Чеклист: refactor → test → docs → chore.
 
   Тикет T7 — релиз 1.0.0 — выполнен 2026-11-30 по решению владельца, до
   T6: version в info.json, раздел changelog.txt, README сокращён по
@@ -59,21 +63,33 @@ description: |
   подтверждены: behaviors release-published-via-api,
   mod-zip-matches-portal-rules. Чеклист: test → chore → docs.
 
-  Тикет T8 — переименовать идентификаторы с filter на assignment (имена
-  элементов, теги v2filter, ключи компонентов, поля адаптера), не меняя формат
-  реестра и имён групп. Готовность: профили orbital и orbital-v2 зелёные.
-  Чеклист: refactor → test.
+  Тикет T8 — переименовать идентификаторы с filter на assignment — выполнен
+  2026-11-30: имена элементов `shm_ol_assignment_*`, тег элементов
+  `assignment`, пропы вторых модалок `assignment`, ключи компонентов
+  (`assignments-title`, `assignments-empty`), функции `apply.assignment_*`,
+  поля адаптера `debug_assignment*`, ключи локали (assignments,
+  assignments-empty, assignment-unnamed, assignment-add-tooltip,
+  assignment-remove) в 11 языках; файлы `assignment_board_gui.lua`
+  (AssignmentBoard) и `events/on_board_press.lua`. Не менялись: формат
+  реестра (`entry.filters`), модуль `prototypes/filters.lua`, имена групп,
+  custom input `shm-ol-filter-drag` (привязка клавиш игрока). Готовность:
+  профили orbital и orbital-v2, world-наборы зелёные. Чеклист: refactor →
+  test.
 
   Тикет T9 — убрать мёртвые ключи локали замороженных линий и старой панели
-  (lines-member, lines-open, collapsed-*, col-*, role-*, source-all,
-  command-lines) в 11 языках. Готовность: наборы ключей всех локалей равны
-  en. Чеклист: chore.
+  в 11 языках — выполнен 2026-11-30: сняты 35 ключей (lines-*, lines-warning-*,
+  collapsed-*, window-title, line-*, col-*, role-*, source-all, pad-name,
+  command-lines, import-tooltip, apply, lines); наборы ключей всех локалей
+  равны en — 93 ключа, сверено с git HEAD по значениям. Чеклист: chore.
+
+  Тикет T27 — раздел changelog мода следующего релиза: снятие меток и
+  направленных складов, очистка сохранений 0.1–1.0.0 при обновлении.
+  Готовность: версия и раздел согласованы с владельцем перед публикацией
+  (manual release-mod). Чеклист: docs.
 tasks:
   blocker: []
   high: []
-  medium:
-    - 'T6: снять легаси-контроллер, направленные склады и FactorioTest-набор → refactor → блокеров нет'
+  medium: []
   low:
-    - 'T8: переименовать идентификаторы filter → assignment, не меняя формат реестра и имена групп → refactor → блокеров нет'
-    - 'T9: убрать мёртвые ключи локали замороженных линий и старой панели в 11 языках → chore → блокеров нет'
+    - 'T27: раздел changelog мода следующего релиза — снятие меток и очистка сохранений 0.1–1.0.0 → docs → перед публикацией'
 depends_on: []

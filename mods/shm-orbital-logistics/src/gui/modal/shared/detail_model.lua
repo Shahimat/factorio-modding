@@ -1,8 +1,8 @@
 -- Domain computation for the platform detail area: the v2 filter registry
 -- plus the hub snapshot as plain display data for the components. Game data
 -- reads (storage) happen here, never in render. Only the mod's own registry
--- is shown: the player's groups — with or without legacy tags — stay on the
--- hub as ordinary sections (owner's decision 2026-11-24).
+-- is shown: the player's groups stay on the hub as ordinary sections
+-- (owner's decision 2026-11-24).
 
 local item = require('prototypes.item')
 local filters = require('prototypes.filters')
@@ -125,7 +125,7 @@ function detail_model.build_v2(platform, snap)
     end)
     for _, line in ipairs(notices) do
       local holder = entry.filters[line.other]
-      line.other_caption = holder and (holder.name ~= '' and holder.name or { constants.PREFIX .. '.filter-unnamed', line.other })
+      line.other_caption = holder and (holder.name ~= '' and holder.name or { constants.PREFIX .. '.assignment-unnamed', line.other })
         or tostring(line.other)
     end
     -- Blocks of the filter: an inline item list or a vanilla logistic group
@@ -166,7 +166,7 @@ function detail_model.build_v2(platform, snap)
       platform = platform.index,
       name = filter.name,
       -- Без имени фильтр показывается локализованным «Фильтр N».
-      caption = filter.name ~= '' and filter.name or { constants.PREFIX .. '.filter-unnamed', id },
+      caption = filter.name ~= '' and filter.name or { constants.PREFIX .. '.assignment-unnamed', id },
       group = filters.group_name(platform.index, filter, filters.HOLD),
       kind = filter.kind,
       kind_index = V2_KIND_INDEX[filter.kind],
@@ -203,7 +203,7 @@ function detail_model.build(platform, snap)
   return {
     location = snap.location,
     warnings = {},
-    v2_filters = detail_model.build_v2(platform, snap),
+    assignments = detail_model.build_v2(platform, snap),
   }
 end
 

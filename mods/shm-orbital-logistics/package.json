@@ -5,7 +5,6 @@
   "factorioLibraries": ["gui-engine"],
   "scripts": {
     "test": "node ../../tools/lua-test.ts .",
-    "test:ui": "node ../../packages/ui-test-engine/src/cli.ts --scenario orbital",
-    "test:ingame": "node ../../tools/ingame-test.ts -c tests/ingame/factorio-test.json"
+    "test:ui": "node ../../packages/ui-test-engine/src/cli.ts --scenario orbital"
   }
 }

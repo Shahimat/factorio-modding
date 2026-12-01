@@ -5,7 +5,7 @@ local open_button = require('src.gui.btn-modal-open.button')
 local apply = require('src.gui.modal.shared.apply')
 local controller = require('prototypes.controller')
 local dispatcher = require('prototypes.dispatcher')
-local own_sections = require('prototypes.own_sections')
+local legacy_cleanup = require('prototypes.legacy_cleanup')
 local tick = require('src.gui.tick')
 local drag = require('src.gui.modal.shared.drag')
 local pipette = require('src.gui.modal.shared.pipette')
@@ -74,20 +74,13 @@ local function platform_traces()
   for _, force in pairs(game.forces) do
     for index, platform in pairs(force.platforms) do
       if platform.valid and platform.hub and platform.hub.valid then
+        local groups = {}
         local sections = platform.hub.get_logistic_sections()
-        local own, groups = false, {}
         for position = 1, sections.sections_count do
           local section = sections.get_section(position)
           groups[#groups + 1] = section.group
-          if section.group == own_sections.name_for(platform) then own = true end
         end
-        traces[tostring(index)] = {
-          unit = platform.hub.unit_number,
-          own = own,
-          state = storage.platforms ~= nil and storage.platforms[index] ~= nil,
-          orbit = storage.orbit ~= nil and storage.orbit[index] ~= nil,
-          groups = groups,
-        }
+        traces[tostring(index)] = { unit = platform.hub.unit_number, groups = groups }
       end
     end
   end
@@ -98,24 +91,18 @@ function adapter.register()
   remote.add_interface('shm-orbital-ui-tests', {
     prepare_player = function(player_index)
       local player = assert(game.get_player(player_index))
-      storage.platforms = storage.platforms or {}
-      storage.panel_block_collapsed = storage.panel_block_collapsed or {}
       return open_button.ensure(player).get_mod()
     end,
-    -- Dev-only probes for e2e scenarios: the v2 filter registry, the
-    -- directed-depot states and the legacy traces of every platform as JSON.
+    -- Dev-only probes for e2e scenarios: the v2 filter registry and the
+    -- group names of every platform as JSON.
     debug_v2 = function()
-      local depot_states = {}
-      for unit_number, state in pairs(storage.depot_hubs or {}) do
-        depot_states[tostring(unit_number)] = { entries = #state.entries, cursor = state.cursor }
-      end
       local function from_names(set)
         local names = {}
         for name in pairs(set or {}) do names[#names + 1] = name end
         table.sort(names)
         return table.concat(names, ",")
       end
-      local out = { v2 = {}, depot_hubs = depot_states, platforms = platform_traces() }
+      local out = { v2 = {}, platforms = platform_traces() }
       for index, entry in pairs(storage.v2 or {}) do
         local filters = {}
         for id, filter in pairs(entry.filters) do
@@ -131,16 +118,16 @@ function adapter.register()
     -- (registry first, then the model rebuild in the same tick). The native
     -- run cannot type text or pick a slot item, so a rename or a kind change
     -- is sent here, never into the handlers.
-    debug_filter = function(player_index, platform_index, patch)
-      apply.filter_patch(assert(game.get_player(player_index)), platform_index, patch.id, patch)
+    debug_assignment = function(player_index, platform_index, patch)
+      apply.assignment_patch(assert(game.get_player(player_index)), platform_index, patch.id, patch)
     end,
     -- Dev-only: a new assignment through the production path of the add
     -- button; returns its id. The world acceptance has no modal to click.
-    debug_filter_add = function(player_index, platform_index)
+    debug_assignment_add = function(player_index, platform_index)
       local player = assert(game.get_player(player_index))
       local entry = storage.v2 and storage.v2[platform_index]
       local before = entry and entry.next_id or 1
-      apply.filter_add(player, platform_index)
+      apply.assignment_add(player, platform_index)
       entry = assert(storage.v2[platform_index])
       local id = 0
       for key in pairs(entry.filters) do
@@ -151,8 +138,8 @@ function adapter.register()
     end,
     -- Dev-only: removing an assignment through the production path of the
     -- delete button — the world acceptance has no modal to click.
-    debug_filter_remove = function(player_index, platform_index, id)
-      apply.filter_remove(assert(game.get_player(player_index)), platform_index, id)
+    debug_assignment_remove = function(player_index, platform_index, id)
+      apply.assignment_remove(assert(game.get_player(player_index)), platform_index, id)
     end,
     -- Dev-only: a slot drag and a group link through the production path —
     -- the native driver has no mouse-down/mouse-up and no drop-down choice.
@@ -207,6 +194,23 @@ function adapter.register()
     -- Dev-only: the refused additions of every force as JSON.
     debug_notices = function()
       return helpers.table_to_json(storage.v2_notices or {})
+    end,
+    -- Dev-only: the migration of a save as on_configuration_changed runs
+    -- it — the stand checks the one-time cleanup of the retired schemes.
+    debug_migrate = function()
+      controller.migrate()
+    end,
+    -- Dev-only: storages of the retired schemes as a save of 1.0.0 keeps
+    -- them — the resolver turned off the group `held` of the platform and
+    -- kept a directed depot on the hub.
+    debug_legacy_seed = function(platform_index, hub_unit_number, held)
+      storage.platforms = { [platform_index] = { released = { [held] = true }, owned_off = { [held] = { true } } } }
+      storage.depot_hubs = { [hub_unit_number] = { entries = {}, guards = {} } }
+      storage.orbit = {}
+    end,
+    -- Dev-only: whether storages of the retired schemes are still present.
+    debug_legacy_pending = function()
+      return legacy_cleanup.pending()
     end,
     -- Dev-only: the typed group name through the production confirm path of
     -- the change-group window — the native driver cannot type.

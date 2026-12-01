@@ -1,7 +1,11 @@
 -- The real mod is loaded separately. Its modules and handlers are not
 -- required here. The modal is one window of platform rows: the header keeps
 -- the toggle, name, status and the always visible route loop; expanding a
--- row reveals its detail area.
+-- row reveals its detail area. The same scene carries the traces of the
+-- retired schemes as a save of 1.0.0 keeps them: the migration run by the
+-- expand step must return the section the retired controller turned off,
+-- remove its service sections and groups and forget the storages, leaving
+-- the player's own switched-off section alone.
 --
 -- The host captures by its own tick while the actions run by simulation
 -- ticks. A slow simulation (low FPS, power saving) lags behind by up to 4x,
@@ -16,6 +20,12 @@ local platform_index
 local negative
 local header_position
 local route_elements
+local retired_hub
+local retired_off
+local retired_own_group
+local retired_mirror_group
+local RETIRED_OWN = "⚙ Orbital Logistics — auto #"
+local RETIRED_DEPOT = "⚙ Orbital Logistics — depot #"
 
 local function find(root, name)
   if not (root and root.valid) then return nil end
@@ -24,6 +34,16 @@ local function find(root, name)
     local found = find(child, name)
     if found then return found end
   end
+end
+
+--- The section of the hub with this group name, nil when it is gone.
+local function section_of(group)
+  local sections = retired_hub.get_logistic_sections()
+  for index = 1, sections.sections_count do
+    local section = sections.get_section(index)
+    if section.group == group then return section end
+  end
+  return nil
 end
 
 local function window(player)
@@ -113,12 +133,35 @@ function scenario.setup(player, options)
   local hub = assert(platform.hub)
   hub.request_missing_construction_materials = false
   hub.providing_to_other_platforms = false
-  local section = hub.get_logistic_sections().add_section("UI reserve [reserve]")
+  local section = hub.get_logistic_sections().add_section("UI reserve")
   section.set_slot(1, {
     value = {type = "item", name = "iron-plate", quality = "normal", comparator = "="},
     min = 100, request_from = "planet", import_from = "nauvis"
   })
   hub.insert{name = "iron-plate", count = 50}
+  -- Traces of the retired schemes (versions 0.1–1.0.0) on the same hub: a
+  -- player's group the retired resolver turned off, a player's group
+  -- switched off by hand, the service section of the resolver and a mirror
+  -- of a directed depot, and their storages.
+  retired_hub = hub
+  local sections = hub.get_logistic_sections()
+  local function player_section(name)
+    local added = assert(sections.add_section(name))
+    added.set_slot(1, {
+      value = {type = "item", name = "copper-plate", quality = "normal", comparator = "="},
+      min = 50, request_from = "all"
+    })
+    return added
+  end
+  retired_off = player_section("UI cargo held")
+  retired_off.active = false
+  local manual = player_section("UI cargo off by hand")
+  manual.active = false
+  retired_own_group = RETIRED_OWN .. platform.index
+  assert(sections.add_section(retired_own_group))
+  retired_mirror_group = RETIRED_DEPOT .. platform.index .. " — control 1"
+  assert(sections.add_section(retired_mirror_group))
+  remote.call("shm-orbital-ui-tests", "debug_legacy_seed", platform.index, hub.unit_number, "UI cargo held")
   remote.call("shm-orbital-logistics", "pass")
 end
 
@@ -130,6 +173,9 @@ scenario.actions = {
     header_position = header_center()
     route_elements = route_parts(player)
     return toggle(player)
+  end, after = function(player)
+    -- The migration of a save as on_configuration_changed runs it.
+    remote.call("shm-orbital-ui-tests", "debug_migrate")
   end},
   {id = "collapse", locate_at = 620, click_at = 650, element = function(player)
     local button = toggle(player)
@@ -170,7 +216,23 @@ function scenario.before(player)
     {name = "platform header x stays fixed on expand", expected = header_position.x, actual = position.x},
     {name = "platform header y stays fixed on expand", expected = header_position.y, actual = position.y},
     {name = "expanded row shows its detail area", expected = true, actual = find(item, "shm_ol_row_detail") ~= nil},
-    {name = "expanded row belongs to the production mod", expected = "shm-orbital-logistics", actual = item.get_mod()}
+    {name = "expanded row belongs to the production mod", expected = "shm-orbital-logistics", actual = item.get_mod()},
+    {name = "the section the retired resolver turned off is back on", expected = "true/true",
+      actual = tostring(retired_off.valid) .. "/" .. tostring(retired_off.valid and retired_off.active)},
+    {name = "the section switched off by hand stays off", expected = "true/false",
+      actual = tostring(section_of("UI cargo off by hand") ~= nil) .. "/"
+        .. tostring(section_of("UI cargo off by hand") and section_of("UI cargo off by hand").active)},
+    {name = "the service sections of the retired schemes are gone from the hub", expected = "0/0",
+      actual = tostring(section_of(retired_own_group) ~= nil and 1 or 0) .. "/"
+        .. tostring(section_of(retired_mirror_group) ~= nil and 1 or 0)},
+    {name = "their groups are gone from the force", expected = "nil/nil",
+      actual = tostring(player.force.get_logistic_group(retired_own_group) == nil and "nil" or "present") .. "/"
+        .. tostring(player.force.get_logistic_group(retired_mirror_group) == nil and "nil" or "present")},
+    {name = "the player's groups stay on the hub", expected = "3",
+      actual = tostring((section_of("UI reserve") ~= nil and 1 or 0) + (section_of("UI cargo held") ~= nil and 1 or 0)
+        + (section_of("UI cargo off by hand") ~= nil and 1 or 0))},
+    {name = "the storages of the retired schemes are forgotten", expected = "false",
+      actual = tostring(remote.call("shm-orbital-ui-tests", "debug_legacy_pending"))}
   }, player)
 end
 

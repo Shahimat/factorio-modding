@@ -14,7 +14,7 @@ local function guarded(handle)
   return function(event)
     local ok, err = pcall(handle, event)
     if not ok then
-      log('OL-GUI-ERROR on_filter_press: ' .. tostring(err))
+      log('OL-GUI-ERROR on_board_press: ' .. tostring(err))
     end
   end
 end

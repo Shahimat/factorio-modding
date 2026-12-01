@@ -30,7 +30,7 @@ local function handle(event)
   apply.click_outside_popup(event.player_index, element)
   drag.click(event.player_index)
   -- The "+" of a places picker under the planet pipette pasted at the press
-  -- of the button (on_filter_press) and was recreated; a click that still
+  -- of the button (on_board_press) and was recreated; a click that still
   -- arrives here would open the game's chooser for it — dropped.
   local tags = element and element.valid and element.tags or nil
   if tags and tags.picker then

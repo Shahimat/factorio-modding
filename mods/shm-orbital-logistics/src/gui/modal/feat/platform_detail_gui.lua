@@ -67,7 +67,7 @@ local PlatformDetail = {
       -- The pencil starts or finishes editing the row name; the type strip
       -- is a separate mode and closes.
       local plat = ctx.props.platform.index
-      local id = event.element.tags.v2filter
+      local id = event.element.tags.assignment
       local selected = ctx:get('selected')
       local editing = ctx:get('editing')
       selected[plat] = id
@@ -76,13 +76,13 @@ local PlatformDetail = {
       else
         editing[plat] = id
         local edit_name = ctx:get('edit_name')
-        for _, row in ipairs(ctx.props.platform.detail.v2_filters or {}) do
+        for _, row in ipairs(ctx.props.platform.detail.assignments or {}) do
           if row.index == id then
             edit_name[plat] = row.name or ''
           end
         end
         ctx:set('edit_name', edit_name)
-        apply.focus(ctx.player_index, 'shm_ol_filter_edit_' .. plat .. '_' .. id)
+        apply.focus(ctx.player_index, 'shm_ol_assignment_edit_' .. plat .. '_' .. id)
       end
       local picking = ctx:get('picking') or {}
       picking[plat] = nil
@@ -94,7 +94,7 @@ local PlatformDetail = {
       -- The type glyph opens and closes the type strip of its own row; the
       -- name field is not touched, but editing another row ends.
       local plat = ctx.props.platform.index
-      local id = event.element.tags.v2filter
+      local id = event.element.tags.assignment
       local selected = ctx:get('selected')
       selected[plat] = id
       local picking = ctx:get('picking') or {}
@@ -118,16 +118,16 @@ local PlatformDetail = {
       ctx:set('picking', picking)
     end,
     add = function(ctx)
-      apply.filter_add(game.get_player(ctx.player_index), ctx.props.platform.index)
+      apply.assignment_add(game.get_player(ctx.player_index), ctx.props.platform.index)
     end,
     remove = function(ctx, event)
-      apply.filter_remove(game.get_player(ctx.player_index), ctx.props.platform.index, event.element.tags.v2filter)
+      apply.assignment_remove(game.get_player(ctx.player_index), ctx.props.platform.index, event.element.tags.assignment)
     end,
     name_typed = function(ctx, event)
-      apply.name_typed(ctx.player_index, ctx.props.platform.index, event.element.tags.v2filter, event.element.text)
+      apply.name_typed(ctx.player_index, ctx.props.platform.index, event.element.tags.assignment, event.element.text)
     end,
     name_confirmed = function(ctx, event)
-      apply.name_typed(ctx.player_index, ctx.props.platform.index, event.element.tags.v2filter, event.element.text)
+      apply.name_typed(ctx.player_index, ctx.props.platform.index, event.element.tags.assignment, event.element.text)
       local editing = ctx:get('editing')
       editing[ctx.props.platform.index] = nil
       ctx:set('editing', editing)
@@ -152,7 +152,7 @@ local PlatformDetail = {
     end,
     quota_changed = function(ctx, event)
       -- A child event carries the key of its source component, not the
-      -- clicked element: the filter and the block come from the key.
+      -- clicked element: the assignment and the block come from the key.
       local id, block = board_source(event)
       apply.board_set(game.get_player(ctx.player_index), ctx.props.platform.index, id, block, apply.board_items(event))
     end,
@@ -170,19 +170,19 @@ local PlatformDetail = {
         event.payload.name, event.payload.quality, event.payload.pos, event.payload.cursor)
     end,
     block_add = function(ctx, event)
-      local id = event.element.tags.v2filter or ctx:get('selected')[ctx.props.platform.index]
+      local id = event.element.tags.assignment or ctx:get('selected')[ctx.props.platform.index]
       apply.block_add(game.get_player(ctx.player_index), ctx.props.platform.index, id)
     end,
     block_remove = function(ctx, event)
-      apply.block_remove(game.get_player(ctx.player_index), ctx.props.platform.index, event.element.tags.v2filter, event.element.tags.block)
+      apply.block_remove(game.get_player(ctx.player_index), ctx.props.platform.index, event.element.tags.assignment, event.element.tags.block)
     end,
     block_active = function(ctx, event)
-      apply.block_active(game.get_player(ctx.player_index), ctx.props.platform.index, event.element.tags.v2filter, event.element.tags.block, event.element.state)
+      apply.block_active(game.get_player(ctx.player_index), ctx.props.platform.index, event.element.tags.assignment, event.element.tags.block, event.element.state)
     end,
     block_edit = function(ctx, event)
       -- The pencil opens the "Change logistic group" window next to itself.
       local tags = event.element.tags
-      apply.open_group(game.get_player(ctx.player_index), ctx.props.platform.index, tags.v2filter, tags.block, event.cursor_display_location)
+      apply.open_group(game.get_player(ctx.player_index), ctx.props.platform.index, tags.assignment, tags.block, event.cursor_display_location)
     end,
   },
   render = function(ctx)
@@ -207,57 +207,57 @@ local PlatformDetail = {
       }
     end
 
-    local filters = detail.v2_filters or {}
+    local assignments = detail.assignments or {}
     local selected = nil
-    for _, row in ipairs(filters) do
+    for _, row in ipairs(assignments) do
       if row.index == selected_state[plat] then
         selected = row
         break
       end
     end
-    selected = selected or filters[1]
+    selected = selected or assignments[1]
 
-    -- Left card: the filter list. A click only switches the right pane.
+    -- Left card: the assignment list. A click only switches the right pane.
     local inner_list = columns.list - 2 * layout.CARD_PADDING
     local inner_pane = columns.pane - 2 * layout.CARD_PADDING
     -- The name takes what is left of the three square buttons of a row.
     local name_width = inner_list - 3 * layout.KIND_BUTTON - 2 * layout.GAP
     local rows = {}
-    for _, row in ipairs(filters) do
+    for _, row in ipairs(assignments) do
       local is_selected = selected ~= nil and row.index == selected.index
       local is_editing = is_selected and editing_state[plat] == row.index
       local is_picking = is_selected and picking_state[plat] == row.index
       local kinds = {}
       for _, kind in ipairs(constants.KINDS) do
         kinds[#kinds + 1] = {
-          type = 'sprite-button', name = 'shm_ol_filter_pick_' .. plat .. '_' .. row.index .. '_' .. kind,
+          type = 'sprite-button', name = 'shm_ol_assignment_pick_' .. plat .. '_' .. row.index .. '_' .. kind,
           sprite = constants.KIND_SPRITES[kind], toggled = kind == row.kind,
           tooltip = { constants.PREFIX .. '.kind-' .. kind },
-          tags = { v2filter = row.index, kind = kind }, on_click = 'kind',
+          tags = { assignment = row.index, kind = kind }, on_click = 'kind',
           style = 'slot_button', style_mods = { size = layout.KIND_BUTTON },
         }
       end
       local function row_button(suffix, sprite, is_toggled, tooltip, action)
         return {
-          type = 'sprite-button', name = 'shm_ol_filter_' .. suffix .. '_' .. plat .. '_' .. row.index,
+          type = 'sprite-button', name = 'shm_ol_assignment_' .. suffix .. '_' .. plat .. '_' .. row.index,
           sprite = sprite, toggled = is_toggled, tooltip = tooltip,
-          tags = { card = plat, v2filter = row.index }, on_click = action,
+          tags = { card = plat, assignment = row.index }, on_click = action,
           raise_hover_events = true,
           style = 'slot_button', style_mods = { size = layout.KIND_BUTTON },
         }
       end
       rows[#rows + 1] = {
-        type = 'flow', name = 'shm_ol_filter_' .. plat .. '_' .. row.index, direction = 'vertical',
+        type = 'flow', name = 'shm_ol_assignment_' .. plat .. '_' .. row.index, direction = 'vertical',
         style_mods = { width = inner_list, vertical_spacing = layout.GAP },
         children = {
           {
-            type = 'flow', name = 'shm_ol_filter_row_' .. plat .. '_' .. row.index, direction = 'horizontal',
+            type = 'flow', name = 'shm_ol_assignment_row_' .. plat .. '_' .. row.index, direction = 'horizontal',
             style_mods = { horizontal_spacing = layout.GAP, vertical_align = 'center' },
             children = {
               -- Both name controls always exist; visibility picks one, so a
               -- click never recreates its own element.
               {
-                type = 'button', name = 'shm_ol_filter_name_' .. plat .. '_' .. row.index,
+                type = 'button', name = 'shm_ol_assignment_name_' .. plat .. '_' .. row.index,
                 caption = row.caption, tooltip = row.group, toggled = is_selected, visible = not is_editing,
                 tags = { card = plat, section = row.index }, on_click = 'select',
                 style = 'button',
@@ -266,12 +266,12 @@ local PlatformDetail = {
                 style_mods = { width = name_width, height = layout.ITEM + 6, padding = 2, horizontal_align = 'left' },
               },
               {
-                type = 'textfield', name = 'shm_ol_filter_edit_' .. plat .. '_' .. row.index,
+                type = 'textfield', name = 'shm_ol_assignment_edit_' .. plat .. '_' .. row.index,
                 -- The typed text stays as typed: the field keeps the name of
                 -- the editing start, so a per-letter apply never moves the caret.
                 text = edit_name_state[plat] or row.name or '',
                 tooltip = { constants.PREFIX .. '.name-tooltip' },
-                visible = is_editing, tags = { card = plat, v2filter = row.index },
+                visible = is_editing, tags = { card = plat, assignment = row.index },
                 on_text_changed = 'name_typed', on_confirmed = 'name_confirmed',
                 style_mods = { width = name_width, height = layout.ITEM + 6 },
               },
@@ -280,17 +280,17 @@ local PlatformDetail = {
               row_button('pencil', constants.SPRITE_EDIT, is_editing,
                 { constants.PREFIX .. '.edit-tooltip' }, 'edit'),
               {
-                type = 'sprite-button', name = 'shm_ol_filter_trash_' .. plat .. '_' .. row.index,
+                type = 'sprite-button', name = 'shm_ol_assignment_trash_' .. plat .. '_' .. row.index,
                 sprite = constants.SPRITE_REMOVE,
-                tooltip = { constants.PREFIX .. '.filter-remove' },
-                tags = { card = plat, v2filter = row.index }, on_click = 'remove',
+                tooltip = { constants.PREFIX .. '.assignment-remove' },
+                tags = { card = plat, assignment = row.index }, on_click = 'remove',
                 raise_hover_events = true,
                 style = constants.STYLE_REMOVE, style_mods = { size = layout.KIND_BUTTON },
               },
             },
           },
           {
-            type = 'flow', name = 'shm_ol_filter_kinds_' .. plat .. '_' .. row.index, direction = 'horizontal',
+            type = 'flow', name = 'shm_ol_assignment_kinds_' .. plat .. '_' .. row.index, direction = 'horizontal',
             visible = is_picking,
             style_mods = { width = inner_list, horizontal_spacing = layout.GAP, horizontal_align = 'right' },
             children = kinds,
@@ -299,7 +299,7 @@ local PlatformDetail = {
       }
     end
 
-    -- Right card: the selected filter's pane, or the empty hint.
+    -- Right card: the selected assignment's pane, or the empty hint.
     local pane = {}
     if selected then
       -- The source radio of a transport lives in its places row, so the
@@ -315,15 +315,15 @@ local PlatformDetail = {
       pane[#pane + 1] = state
     else
       pane[1] = {
-        component = Label.name, key = 'filters-empty',
+        component = Label.name, key = 'assignments-empty',
         props = {
-          caption = { constants.PREFIX .. '.filters-empty' },
+          caption = { constants.PREFIX .. '.assignments-empty' },
           style_mods = { single_line = false, maximal_width = inner_pane },
         },
       }
     end
 
-    -- The filter list and the pane: side by side on a normal window, one
+    -- The assignment list and the pane: side by side on a normal window, one
     -- under the other on the narrowed window (next to a hub window).
     children[#children + 1] = {
       type = 'flow', name = 'shm_ol_row_columns_' .. plat,
@@ -333,33 +333,33 @@ local PlatformDetail = {
         or { horizontal_spacing = layout.SECTION_GAP, vertical_align = 'top' },
       children = {
         {
-          type = 'frame', name = 'shm_ol_filter_list_' .. plat, style = 'inside_deep_frame', direction = 'vertical',
+          type = 'frame', name = 'shm_ol_assignment_list_' .. plat, style = 'inside_deep_frame', direction = 'vertical',
           style_mods = { width = columns.list, padding = layout.CARD_PADDING },
           children = {
             -- The header: the title, a spring, the add icon button in the
             -- right corner.
             {
-              type = 'flow', name = 'shm_ol_filter_header_' .. plat, direction = 'horizontal',
+              type = 'flow', name = 'shm_ol_assignment_header_' .. plat, direction = 'horizontal',
               style_mods = { width = inner_list, horizontal_spacing = layout.GAP, vertical_align = 'center' },
               children = {
-                { component = Label.name, key = 'filters-title', props = { caption = { constants.PREFIX .. '.filters' }, style = 'caption_label' } },
+                { component = Label.name, key = 'assignments-title', props = { caption = { constants.PREFIX .. '.assignments' }, style = 'caption_label' } },
                 {
-                  type = 'empty-widget', name = 'shm_ol_filter_header_space_' .. plat,
+                  type = 'empty-widget', name = 'shm_ol_assignment_header_space_' .. plat,
                   style_mods = { horizontally_stretchable = true, height = layout.HEADER_BUTTON },
                 },
                 {
                   component = IconButton.name, key = 'add',
                   props = {
-                    name = 'shm_ol_filter_add_' .. plat,
+                    name = 'shm_ol_assignment_add_' .. plat,
                     sprite = constants.SPRITE_ADD, size = layout.HEADER_BUTTON,
-                    tooltip = { constants.PREFIX .. '.filter-add-tooltip' },
+                    tooltip = { constants.PREFIX .. '.assignment-add-tooltip' },
                   },
                   on = { pressed = 'add' },
                 },
               },
             },
             {
-              type = 'flow', name = 'shm_ol_filter_items_' .. plat, direction = 'vertical',
+              type = 'flow', name = 'shm_ol_assignment_items_' .. plat, direction = 'vertical',
               style_mods = { vertical_spacing = layout.GAP, width = inner_list },
               children = rows,
             },
@@ -370,7 +370,7 @@ local PlatformDetail = {
           style_mods = { width = columns.pane, padding = layout.CARD_PADDING },
           children = {
             {
-              type = 'flow', name = 'shm_ol_filter_config_' .. plat, direction = 'vertical',
+              type = 'flow', name = 'shm_ol_assignment_config_' .. plat, direction = 'vertical',
               style_mods = { vertical_spacing = layout.SECTION_GAP, width = inner_pane },
               children = pane,
             },

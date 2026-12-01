@@ -1,7 +1,8 @@
 /**
- * Production depot acceptance, owned by ui-test-engine process/protocol.
- * Ordinary map + real working mod + Space Age; no FactorioTest or dispatcher.
- * Run only after production runtime integration is ready.
+ * Production acceptance of assignments on an ordinary map, owned by the
+ * ui-test-engine process/protocol: the real working mod + Space Age, no
+ * FactorioTest. Schemes of versions 0.1–1.0.0 (tags, directed depots) have
+ * no suites since their removal — history in git.
  */
 // The mod's package.json is intentionally not changed: this local .ts launcher
 // is CommonJS, while reusable ESM tools are loaded with native dynamic import.
@@ -15,7 +16,7 @@ type NativeEvent = import('../../../../packages/ui-test-engine/src/protocol.ts')
 
 const root = resolve(__dirname, '../../../..');
 const sources = __dirname;
-const suites = ['all', 'matrix', 'input', 'safety', 'native-minimum', 'assignments', 'perf'] as const;
+const suites = ['assignments', 'perf'] as const;
 type Suite = typeof suites[number];
 interface Options {
   readonly suite: Suite;
@@ -37,18 +38,12 @@ const PERF_SLICE_BUDGET_MS = 4;
 const PERF_SLICE_SLOW_SHARE = 0.05;
 
 const usage = `Usage: node mods/shm-orbital-logistics/tests/ui/depot-run.ts [options]
-  --suite all|matrix|input|safety|native-minimum|assignments|perf  Scope (default: all)
+  --suite assignments|perf       Scope (default: assignments)
   --negative                     Disable fixture donor supply; expectations stay positive
   --timeout <seconds>             Watchdog (30–900, default: 240)
   --self-test                    Test launcher contracts without discovering/running Factorio
   --help                         Show this help without discovering/running Factorio
 
-matrix: four whole-block direction/proxy modes, scarce platform priority, actual up rockets
-input:  continuous down no-backfill with working silos/robots/provider + native positive control
-safety: partial/late refill, quality/multiplier, reserve/held cargo, warehouse exclusion,
-        mixed managed/legacy blocks, shared group local active, off/on cleanup
-native-minimum: observation only at tick 3000; native request50/minimum_delivery_count100,
-                donor1000, no managed block, no silo, no guessed expected delivery amount
  assignments: assignment design of specs/orbital-assignment-logic.md on the production mod —
                 reserve, transport and depot against the planet by vanilla, between platforms
                 by mod pods (assignment-world.lua); twenty-one isolated cases, physical ledger
@@ -58,7 +53,7 @@ native-minimum: observation only at tick 3000; native request50/minimum_delivery
 PNG decoding is an artifact gate, NOT a visual GUI acceptance oracle.`;
 
 function parseOptions(args: readonly string[]): Options {
-  let suite: Suite = 'all';
+  let suite: Suite = 'assignments';
   let negative = false;
   let timeoutMs = 240_000;
   let help = false;
@@ -90,7 +85,6 @@ function parseOptions(args: readonly string[]): Options {
       default: throw new Error(`Unknown option: ${option}`);
     }
   }
-  if (suite === 'native-minimum' && negative) throw new Error('Observation-only native-minimum has no negative amount oracle');
   if (suite === 'perf' && negative) throw new Error('The perf probe has no negative oracle');
   return { suite, negative, timeoutMs, help, selfTest };
 }
@@ -149,16 +143,16 @@ async function selfTest(): Promise<void> {
   const { test } = await import('node:test');
   test('defaults and explicit suite remain ordinary-world acceptance', () => {
     assert.deepEqual(parseOptions([]), {
-      suite: 'all', negative: false, timeoutMs: 240_000, help: false, selfTest: false,
+      suite: 'assignments', negative: false, timeoutMs: 240_000, help: false, selfTest: false,
     });
-    assert.equal(parseOptions(['--suite', 'input', '--negative', '--timeout', '60']).timeoutMs, 60_000);
+    assert.equal(parseOptions(['--suite', 'perf', '--timeout', '60']).timeoutMs, 60_000);
     for (const suite of suites) assert.equal(parseOptions(['--suite', suite]).suite, suite);
   });
   test('invalid options, incomplete values, repeats and Lua injection fail closed', () => {
-    for (const args of [['--suite'], ['--suite', 'native'], ['--suite', 'all"}'], ['--wat'],
+    for (const args of [['--suite'], ['--suite', 'native'], ['--suite', 'safety'], ['--suite', 'all"}'], ['--wat'],
       ['--timeout'], ['--timeout', '29'], ['--timeout', '901'], ['--timeout', 'NaN'],
       ['--timeout', '1e2'], ['--timeout', '60.5'], ['--negative', '--negative'],
-      ['--suite', 'native-minimum', '--negative'], ['--suite', 'perf', '--negative']]) {
+      ['--suite', 'perf', '--negative']]) {
       assert.throws(() => parseOptions(args));
     }
     assert.throws(() => worldOptions('run-bad"\n', parseOptions([])));
@@ -173,18 +167,20 @@ async function selfTest(): Promise<void> {
     assert.ok(!names.includes('factorio-test'));
   });
   test('options supply the data-stage simulation_mods field even on the ordinary map', () => {
-    const lua = worldOptions('run-depot-test', parseOptions(['--suite', 'safety']));
-    assert.ok(lua.includes('suite="safety"'));
+    const lua = worldOptions('run-assignment-test', parseOptions(['--suite', 'assignments']));
+    assert.ok(lua.includes('suite="assignments"'));
     assert.ok(lua.includes('simulation_mods={"space-age", "shm-orbital-logistics", "shm-ui-test-engine"}'));
     assert.ok(!lua.includes('require('));
   });
-  test('world fixture observes production, never creates cargo pods or imports controller handlers', async () => {
-    const world = await readFile(join(sources, 'depot-world.lua'), 'utf8');
-    assert.ok(world.includes('remote.call("shm-orbital-logistics", "pass")'));
-    assert.doesNotMatch(world, /\.create_cargo_pod\s*\(/);
-    assert.doesNotMatch(world, /\.cargo_pod_destination\s*=/);
-    assert.doesNotMatch(world, /require\(["'](?:runtime\.|.*poc\/|.*probe-)/);
-    assert.doesNotMatch(world, /script\.raise_event\s*\(/);
+  test('the world fixture observes production, never creates cargo pods or imports controller handlers', async () => {
+    for (const world of ['assignment-world.lua', 'perf-world.lua']) {
+      const text = await readFile(join(sources, world), 'utf8');
+      assert.ok(text.includes('shm-orbital-ui-tests'), `${world} goes through the dev adapter of the mod`);
+      assert.doesNotMatch(text, /\.create_cargo_pod\s*\(/);
+      assert.doesNotMatch(text, /\.cargo_pod_destination\s*=/);
+      assert.doesNotMatch(text, /require\(["'](?:runtime\.|.*poc\/|.*probe-)/);
+      assert.doesNotMatch(text, /script\.raise_event\s*\(/);
+    }
   });
   test('a perf sample line is one profiler measurement of one handler', () => {
     assert.deepEqual(parsePerf('  18.984 Script @__shm-orbital-logistics__/tests/ui/adapter.lua:40: OL_PERF slice saturated total=Duration: 0.071811ms'),
@@ -218,16 +214,14 @@ async function runAcceptance(options: Options): Promise<number> {
   if (!/Version: 2\.1\./.test(version)) throw new Error('Depot acceptance requires Factorio 2.1');
   const parent = join(root, '.work', 'ui-test-engine');
   await mkdir(parent, { recursive: true });
-  const output = await mkdtemp(join(parent, options.suite === 'assignments' ? 'run-assignments-'
-    : options.suite === 'perf' ? 'run-perf-' : 'run-depot-production-'));
+  const output = await mkdtemp(join(parent, options.suite === 'assignments' ? 'run-assignments-' : 'run-perf-'));
   const runId = basename(output);
   const mods = join(output, 'mods');
   const driver = join(mods, 'shm-ui-test-engine');
   await mkdir(mods);
   await cp(join(root, 'packages', 'ui-test-engine', 'runtime'), driver, { recursive: true });
   await cp(join(root, 'mods', 'shm-orbital-logistics'), join(mods, 'shm-orbital-logistics'), { recursive: true });
-  await cp(join(sources, options.suite === 'assignments' ? 'assignment-world.lua'
-    : options.suite === 'perf' ? 'perf-world.lua' : 'depot-world.lua'), join(driver, 'control.lua'));
+  await cp(join(sources, options.suite === 'assignments' ? 'assignment-world.lua' : 'perf-world.lua'), join(driver, 'control.lua'));
   await writeFile(join(driver, 'scenarios', 'host', 'control.lua'), '-- Ordinary map; production acceptance driver owns test lifecycle.\n');
   await writeFile(join(driver, 'run-options.lua'), worldOptions(runId, options));
   await writeFile(join(mods, 'mod-list.json'), `${JSON.stringify(await acceptanceMods(), null, 2)}\n`);
@@ -237,10 +231,9 @@ async function runAcceptance(options: Options): Promise<number> {
 [general]\nlocale=en\n
 [other]\ncheck-updates=false\nenable-blueprint-storage-cloud-sync=false\n
 [interface]\nui-scale-mode=manual-pixels\ncustom-ui-scale=1\n`);
-  console.log(`Production depot acceptance; ${options.suite}${options.negative ? ' (negative control)' : ''}; ${version.split('\n')[0]}`);
+  console.log(`Production assignment acceptance; ${options.suite}${options.negative ? ' (negative control)' : ''}; ${version.split('\n')[0]}`);
   console.log(`Artifacts: ${relative(root, output)}`);
   const events: NativeEvent[] = [];
-  const observations: unknown[] = [];
   const perf: PerfSample[] = [];
   const result = await runProcess({
     binary,
@@ -251,17 +244,7 @@ async function runAcceptance(options: Options): Promise<number> {
     onLine(line) {
       const sample = parsePerf(line);
       if (sample !== undefined) perf.push(sample);
-      if (line.includes('DEPOT_ACCEPTANCE ') || line.includes('ASSIGNMENT_ACCEPTANCE ')) console.log(line.slice(line.indexOf('_ACCEPTANCE ') - 6));
-      const observationMarker = 'DEPOT_NATIVE_OBSERVATION ';
-      const observationAt = line.indexOf(observationMarker);
-      if (observationAt !== -1) {
-        const value: unknown = JSON.parse(line.slice(observationAt + observationMarker.length));
-        if (typeof value !== 'object' || value === null || !('run_id' in value) || value.run_id !== runId) {
-          throw new Error('Foreign native minimum-delivery observation');
-        }
-        observations.push(value);
-        console.log(line.slice(observationAt));
-      }
+      if (line.includes('ASSIGNMENT_ACCEPTANCE ')) console.log(line.slice(line.indexOf('_ACCEPTANCE ') - 6));
       const event = parseEvent(line);
       if (event === undefined) return undefined;
       if (event.run_id !== runId) throw new Error('Foreign depot acceptance run');
@@ -277,8 +260,7 @@ async function runAcceptance(options: Options): Promise<number> {
       detail: `${result.reason}; code=${result.code}; signal=${result.signal}` },
     ...result.diagnostics.map((detail) => ({ name: 'process diagnostic', passed: false, detail })),
     ...checkTrace(events, runId, {
-      name: options.suite === 'assignments' ? 'orbital-assignments-production-world'
-        : options.suite === 'perf' ? 'orbital-assignments-perf-world' : 'orbital-depot-production-world',
+      name: options.suite === 'assignments' ? 'orbital-assignments-production-world' : 'orbital-assignments-perf-world',
       order: ['started', 'capture:before', 'result', 'capture:after', 'complete'],
     }),
   ];
@@ -304,10 +286,6 @@ async function runAcceptance(options: Options): Promise<number> {
         detail: `${(slice.above4ms * 100).toFixed(1)}% over ${PERF_SLICE_BUDGET_MS} ms, ${(slice.above1ms * 100).toFixed(1)}% over 1 ms, max ${slice.max.toFixed(4)} ms` });
     }
   }
-  if (options.suite === 'all' || options.suite === 'safety' || options.suite === 'native-minimum') {
-    checks.push({ name: 'native minimum-delivery observation recorded', passed: observations.length === 1,
-      detail: `${observations.length} observation(s); no expected delivery amount` });
-  }
   for (const role of ['before', 'after']) {
     try {
       const image = PNG.sync.read(await readFile(join(output, 'script-output', 'ui-test', `${role}.png`)));
@@ -321,13 +299,9 @@ async function runAcceptance(options: Options): Promise<number> {
   await writeFile(join(output, 'report.json'), `${JSON.stringify({
     schema: 1, scope: options.suite === 'assignments'
       ? 'Assignment design acceptance: planet exchange by vanilla logistics, platform exchange by mod pods'
-      : options.suite === 'perf'
-      ? 'Perf probe of the production handlers on platforms with assignments; profiler text of the mod per tick and per slice'
-      : options.suite === 'native-minimum'
-      ? 'Native minimum-delivery observation only; delivery amount is not an acceptance oracle'
-      : 'Production depot hybrid acceptance; native cargo pods and native rocket input',
+      : 'Perf probe of the production handlers on platforms with assignments; profiler text of the mod per tick and per slice',
     owner: 'ui-test-engine', context: 'ordinary-world-control', suite: options.suite, negative: options.negative,
-    runId, version, platform: process.platform, arch: process.arch, passed, checks, events, observations, perf: perfSummary,
+    runId, version, platform: process.platform, arch: process.arch, passed, checks, events, perf: perfSummary,
     process: { reason: result.reason, code: result.code, signal: result.signal },
     artifacts: { before: 'script-output/ui-test/before.png', after: 'script-output/ui-test/after.png', log: 'process.log' },
   }, null, 2)}\n`);

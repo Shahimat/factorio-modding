@@ -1,11 +1,11 @@
--- Clean item board widget: a dense grid of slots like the hub's request
--- board — an item icon with its minimum as a count caption in the corner.
--- Ten slots per row; a row is added as soon as the last slot of the previous
--- row is taken, so the last row always keeps a free slot to pick from. No
--- domain knowledge: the items arrive in props (already in board order),
--- every change emits {items = ...} and shows once the owner passes them
--- back; a click on a filled slot emits {pos = ..., cursor = ...} — the
--- slot and the screen point of the click — for the owner to open the
+-- Clean item board widget of an assignment: a dense grid of slots like the
+-- hub's request board — an item icon with its minimum as a count caption in
+-- the corner. Ten slots per row; a row is added as soon as the last slot of
+-- the previous row is taken, so the last row always keeps a free slot to
+-- pick from. No domain knowledge: the items arrive in props (already in
+-- board order), every change emits {items = ...} and shows once the owner
+-- passes them back; a click on a filled slot emits {pos = ..., cursor = ...}
+-- — the slot and the screen point of the click — for the owner to open the
 -- amount window next to the slot; a pick in an empty slot emits
 -- {name = ..., quality = ..., pos = ..., cursor = ...} with the point of
 -- the press that opened the chooser — the owner adds the pair and opens
@@ -63,8 +63,8 @@ local function tags_of(props, extra)
   return tags
 end
 
-local FilterBoard = {
-  name = 'FilterBoard',
+local AssignmentBoard = {
+  name = 'AssignmentBoard',
   state = { bump = 0, pressed = false },
   props = {
     name = 'shm_ol_board',
@@ -257,5 +257,5 @@ local FilterBoard = {
   end,
 }
 
-gui.define(FilterBoard.name, FilterBoard)
-return FilterBoard
+gui.define(AssignmentBoard.name, AssignmentBoard)
+return AssignmentBoard

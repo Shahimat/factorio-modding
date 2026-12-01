@@ -81,7 +81,7 @@ const PROFILES: Record<ScenarioName, Profile> = {
       'located:off', 'input:off', 'located:on', 'input:on',
       'located:block-trash', 'input:block-trash', 'located:select-third', 'input:select-third',
       'located:remove', 'input:remove',
-      'located:collapse', 'input:collapse', 'located:expand-legacy', 'input:expand-legacy',
+      'located:collapse', 'input:collapse', 'located:expand-plain', 'input:expand-plain',
       'located:add-first', 'input:add-first', 'located:planet', 'input:planet',
       'located:name', 'input:name', 'located:pick-confirm', 'input:pick-confirm',
       'located:inactive-click', 'input:inactive-click', 'located:inactive-confirm', 'input:inactive-confirm',

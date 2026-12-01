@@ -12,7 +12,6 @@
 -- a linked block writes the group itself, through a temporary member
 -- section on the hub.
 
-local controller = require('prototypes.controller')
 local filters = require('prototypes.filters')
 local vanilla_groups = require('prototypes.vanilla_groups')
 local board_layout = require('src.gui.modal.shared.board_layout')
@@ -59,19 +58,18 @@ local function refresh_model(player)
   end
 end
 
-local function write_filter(platform, filter)
+local function write_assignment(platform, filter)
   filters.set(platform, filter)
-  controller.take_over(platform)
 end
 
-local function registry_filter(platform_index, id)
+local function registry_assignment(platform_index, id)
   local entry = storage.v2 and storage.v2[platform_index]
   return entry and entry.filters[id] or nil
 end
 
 --- Запись блока фильтра по индексу.
 local function block_of(platform_index, id, index)
-  local filter = registry_filter(platform_index, id)
+  local filter = registry_assignment(platform_index, id)
   if not filter or type(index) ~= 'number' then
     return nil, nil
   end
@@ -89,16 +87,15 @@ end
 
 --- Создаёт пустой фильтр v2 с именем по умолчанию: данные карты, поэтому имя
 --- нейтральное английское, как у служебной группы мода. Один встроенный
---- блок без предметов. Первый фильтр передаёт хаб схеме v2 — перехват
---- снимает легаси-состояние платформы.
-function apply.filter_add(player, platform_index)
+--- блок без предметов.
+function apply.assignment_add(player, platform_index)
   local platform = platform_of(player, platform_index)
   if not platform then
     return
   end
   local entry = storage.v2 and storage.v2[platform.index]
   local n = entry and entry.next_id or 1
-  write_filter(platform, {
+  write_assignment(platform, {
     name = 'Assignment ' .. n, kind = 'reserve', source = 'planet',
     blocks = { { group = nil, active = true, items = {} } },
   })
@@ -108,13 +105,13 @@ end
 --- Правка фильтра: патч накладывается на запись реестра, а не на снимок
 --- панели — два действия в одном тике не затирают друг друга. Поля с false
 --- требуют явной проверки на nil.
-function apply.filter_patch(player, platform_index, id, patch)
+function apply.assignment_patch(player, platform_index, id, patch)
   local platform = platform_of(player, platform_index)
-  local filter = platform and registry_filter(platform.index, id)
+  local filter = platform and registry_assignment(platform.index, id)
   if not filter then
     return
   end
-  write_filter(platform, {
+  write_assignment(platform, {
     id = id,
     name = patch.name ~= nil and patch.name or filter.name,
     kind = patch.kind ~= nil and patch.kind or filter.kind,
@@ -132,7 +129,7 @@ end
 
 --- Удаляет фильтр: секции, пустые группы и запись реестра. Ванильные
 --- группы, на которые ссылались его блоки, остаются в силе.
-function apply.filter_remove(player, platform_index, id)
+function apply.assignment_remove(player, platform_index, id)
   local platform = platform_of(player, platform_index)
   if not platform then
     return
@@ -143,15 +140,15 @@ end
 
 --- Игрок набрал имя — применяется на каждой букве, как и минимум на доске.
 function apply.name_typed(player_index, platform_index, id, text)
-  apply.filter_patch(game.get_player(player_index), platform_index, id, { name = text })
+  apply.assignment_patch(game.get_player(player_index), platform_index, id, { name = text })
 end
 
---- Идентификатор фильтра события: тег элемента (v2filter) либо ключ
+--- Идентификатор назначения события: тег элемента (assignment) либо ключ
 --- дочернего компонента, начинающийся с роли и идентификатора ("v2from2").
-function apply.filter_id(event, role)
+function apply.assignment_id(event, role)
   local tags = event.element and event.element.tags
-  if tags and tags.v2filter then
-    return tags.v2filter
+  if tags and tags.assignment then
+    return tags.assignment
   end
   if event.source then
     return tonumber(string.match(event.source, '^' .. role .. '(%d+)'))
@@ -160,11 +157,11 @@ function apply.filter_id(event, role)
 end
 
 --- Правка из события панели. `role` — префикс ключа дочернего компонента,
---- пустая строка — у элемента самого компонента (тег v2filter).
+--- пустая строка — у элемента самого компонента (тег assignment).
 function apply.event_patch(player, platform_index, event, role, changes)
-  local id = apply.filter_id(event, role)
+  local id = apply.assignment_id(event, role)
   if id ~= nil then
-    apply.filter_patch(player, platform_index, id, changes)
+    apply.assignment_patch(player, platform_index, id, changes)
   end
 end
 
@@ -210,7 +207,7 @@ function apply.board_set(player, platform_index, id, index, items)
   else
     block.items = items
   end
-  apply.filter_patch(player, platform_index, id, {})
+  apply.assignment_patch(player, platform_index, id, {})
   return true
 end
 
@@ -320,7 +317,7 @@ function apply.open_amount(player, platform_index, id, index, pos, cursor)
   end
   local prototype = prototypes.item[entry.name]
   apply.mount_amount(player.index, {
-    player = player.index, platform = platform_index, filter = id, block = index, pos = pos,
+    player = player.index, platform = platform_index, assignment = id, block = index, pos = pos,
     item = entry.name, quality = entry.quality, value = entry.min or 0, stack = prototype and prototype.stack_size or 100,
     anchor = cursor and { x = cursor.x, y = cursor.y } or nil,
   })
@@ -355,32 +352,32 @@ end
 --- Ещё одна группа в назначении: безымянная, пустая, включённая. Групп может
 --- быть сколько угодно; пустые остаются, пока их не снимут урной.
 function apply.block_add(player, platform_index, id)
-  local filter = registry_filter(platform_index, id)
+  local filter = registry_assignment(platform_index, id)
   if not filter then
     return
   end
   local blocks = filters.copy_blocks(filter)
   blocks[#blocks + 1] = { group = nil, active = true, items = {} }
-  apply.filter_patch(player, platform_index, id, { blocks = blocks })
+  apply.assignment_patch(player, platform_index, id, { blocks = blocks })
 end
 
 --- Убрать группу из назначения урной — любую, включая последнюю и пустую:
 --- назначение остаётся без групп, кнопка «Добавить группу» — на месте.
 --- Ванильная группа, на которую ссылался блок, остаётся в силе.
 function apply.block_remove(player, platform_index, id, index)
-  local filter = registry_filter(platform_index, id)
+  local filter = registry_assignment(platform_index, id)
   if not filter or type(index) ~= 'number' then
     return
   end
   local blocks = filters.copy_blocks(filter)
   table.remove(blocks, index)
-  apply.filter_patch(player, platform_index, id, { blocks = blocks })
+  apply.assignment_patch(player, platform_index, id, { blocks = blocks })
 end
 
 --- Включение блока. Включённый блок с предметом, занятым другим
 --- назначением платформы, не включается — панель предупреждает.
 function apply.block_active(player, platform_index, id, index, active)
-  local filter = registry_filter(platform_index, id)
+  local filter = registry_assignment(platform_index, id)
   local blocks = filter and filters.copy_blocks(filter) or nil
   local block = blocks and blocks[index or 0] or nil
   if not block then
@@ -391,7 +388,7 @@ function apply.block_active(player, platform_index, id, index, active)
     return
   end
   block.active = active == true
-  apply.filter_patch(player, platform_index, id, { blocks = blocks })
+  apply.assignment_patch(player, platform_index, id, { blocks = blocks })
 end
 
 --- Блоки всех назначений силы со ссылкой на группу `name`.
@@ -412,14 +409,14 @@ end
 
 --- Переписать блок с группой: ссылка и предметы — в записи реестра.
 local function link_block(player, platform_index, id, index, name, items)
-  local filter = registry_filter(platform_index, id)
+  local filter = registry_assignment(platform_index, id)
   local blocks = filter and filters.copy_blocks(filter) or nil
   if not (blocks and blocks[index or 0]) then
     return false
   end
   blocks[index].group = name
   blocks[index].items = items
-  apply.filter_patch(player, platform_index, id, { blocks = blocks })
+  apply.assignment_patch(player, platform_index, id, { blocks = blocks })
   return true
 end
 
@@ -496,7 +493,7 @@ function apply.group_delete(player, name)
 end
 
 --- Группы силы, которые предлагает окно «Изменить логистическую группу»:
---- всё, кроме служебных групп самого мода (v2 и легаси).
+--- всё, кроме служебных групп самого мода (групп назначений).
 function apply.player_groups(platform)
   local groups = {}
   for _, name in ipairs(vanilla_groups.names(platform.hub.force)) do
@@ -516,7 +513,7 @@ function apply.open_group(player, platform_index, id, index, cursor)
     return
   end
   apply.mount_group(player.index, {
-    player = player.index, platform = platform_index, filter = id, block = index,
+    player = player.index, platform = platform_index, assignment = id, block = index,
     name = block.group or '',
     groups = apply.player_groups(platform),
     anchor = cursor and { x = cursor.x, y = cursor.y } or nil,

@@ -27,7 +27,7 @@ local Amount = {
   name = 'Amount',
   state = { value = 0, text = '0' },
   props = {
-    player = 0, platform = 0, filter = 0, block = 0, pos = 0,
+    player = 0, platform = 0, assignment = 0, block = 0, pos = 0,
     item = '', quality = 'normal', value = 0, stack = 100, anchor = nil,
   },
   on_create = function(ctx)
@@ -58,8 +58,8 @@ local Amount = {
         return
       end
       local props = ctx.props
-      apply.board_swap(game.get_player(props.player), props.platform, props.filter, props.block, props.pos, value.name, value.quality)
-      apply.open_amount(game.get_player(props.player), props.platform, props.filter, props.block, props.pos, props.anchor)
+      apply.board_swap(game.get_player(props.player), props.platform, props.assignment, props.block, props.pos, value.name, value.quality)
+      apply.open_amount(game.get_player(props.player), props.platform, props.assignment, props.block, props.pos, props.anchor)
     end,
     quality = function(ctx, event)
       -- Another quality chosen: the slot takes it, unless the pair is held
@@ -68,12 +68,12 @@ local Amount = {
       local props = ctx.props
       local chosen = event.element.elem_value
       if chosen and chosen ~= props.quality then
-        apply.board_quality(game.get_player(props.player), props.platform, props.filter, props.block, props.pos, chosen)
+        apply.board_quality(game.get_player(props.player), props.platform, props.assignment, props.block, props.pos, chosen)
       end
-      apply.open_amount(game.get_player(props.player), props.platform, props.filter, props.block, props.pos, props.anchor)
+      apply.open_amount(game.get_player(props.player), props.platform, props.assignment, props.block, props.pos, props.anchor)
     end,
     confirm = function(ctx)
-      apply.board_min(ctx.props.player, ctx.props.platform, ctx.props.filter, ctx.props.block, ctx.props.pos, ctx:get('value'))
+      apply.board_min(ctx.props.player, ctx.props.platform, ctx.props.assignment, ctx.props.block, ctx.props.pos, ctx:get('value'))
       apply.close_amount(ctx.props.player)
     end,
   },

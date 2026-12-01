@@ -29,8 +29,7 @@
 -- logistic-группу силы, которая не обязана быть подключена к хабу; у блока
 -- есть включение. Предметы назначения — объединение активных блоков.
 -- Инициализация ничего не удаляет: группы без префикса — кастом игрока.
--- Совместимость с легаси: платформы под реестром v2 пропускаются legacy-
--- контроллером и legacy-складами.
+-- Платформы без записей реестра мод не читает и не трогает.
 -- Чистая часть (compile, предикаты места, blocks_of, resolve, deficit)
 -- покрыта юнит-тестами; игровая часть принимает решения чистых функций и
 -- пишет секции ванильными средствами.
@@ -116,8 +115,8 @@ function filters.parse(group)
   }
 end
 
---- Служебная ли группа для легаси-слоёв: v2-группы не читаются и не
---- пишутся legacy-контроллером, складами и панелью секций.
+--- Служебная ли группа мода: группы назначений не входят в список групп
+--- игрока (`apply.player_groups`).
 function filters.is_service(group)
   return type(group) == 'string' and string.sub(group, 1, #filters.PREFIX) == filters.PREFIX
 end
@@ -136,7 +135,7 @@ local function registry_entry(platform)
   return registry[platform.index]
 end
 
---- Есть ли на платформе назначения: легаси-слои пропускают такие хабы.
+--- Есть ли на платформе назначения.
 function filters.managed(platform)
   local entry = storage.v2 and storage.v2[platform.index]
   return entry ~= nil and next(entry.filters) ~= nil
@@ -985,7 +984,6 @@ function filters.rewrite_all()
         filters.write(platform, filter, nil)
       end
     end
-    entry.taken_over = nil
   end
 end
 
@@ -1050,11 +1048,6 @@ function filters.remove(platform, id)
   entry.filters[id] = nil
   entry.version = (entry.version or 0) + 1
   entry.applied_location = false
-  if next(entry.filters) == nil then
-    -- Назначений не осталось: хаб вернётся к легаси-слоям, и перехват при
-    -- новом назначении выполняется заново.
-    entry.taken_over = nil
-  end
   if filters.changed_hook then
     filters.changed_hook(platform)
   end
@@ -1191,7 +1184,6 @@ function filters.migrate()
       registry[index] = nil
     else
       entry.applied_location = false
-      entry.taken_over = nil
     end
   end
 end

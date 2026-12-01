@@ -5,6 +5,102 @@
 и `.agents/skills/startup/SKILL.md`. Это не dump фактов и не журнал прогресса.
 Запись снимается только после переноса знания или явной отмены основания.
 
+## 2026-11-30, снятие легаси и переименование — T6, T8, T9 сделаны
+
+Сделано по слову владельца «доделай их всех» после релиза 1.0.0; тикеты
+цели orbital-assignment-logic.
+
+T6 — легаси снято целиком: удалены решатель меток и его кеш, реестр
+платформ, орбитальный след, служебные секции, направленные склады, линии
+снабжения и окно линий, `tests/ingame/`, world-набор складов
+(`tests/ui/depot-world.lua`, наборы matrix/input/safety/native-minimum/all
+запускателя) и 12 behaviors снятых схем. Контроллер обходит только
+платформы с назначениями (включение статических секций по месту и проход
+диспетчера), снимок хаба (`prototypes/snapshot.lua`) — место, содержимое и
+«в пути» для модалки. Для сохранений 0.1–1.0.0 —
+`prototypes/legacy_cleanup.lua` в миграции (`controller.migrate`):
+возвращает только выключенные старым решателем секции (записи released и
+owned_off — галочка игрока не трогается), включает исходные секции
+направленного склада, возвращает груз капсул склада источнику, снимает
+служебные секции `⚙ Orbital Logistics — auto #N` и `— depot #N` и их группы
+без участников, забывает хранилища; группы игрока со старыми метками в имени
+остаются обычными секциями, группы линий не трогаются. Канон — entity
+orbital-logistics (поля controller, retired_schemes), behavior
+orbital-mod-off-releases-hubs; руководство — шаг 29 manual
+test-orbital-manually; решение — CHANGELOG 2026-11-30.
+
+T8 — идентификаторы назначений названы `assignment`: имена элементов
+`shm_ol_assignment_*`, тег элементов `assignment`, пропы вторых модалок
+`assignment`, ключи компонентов (`assignments-title`, `assignments-empty`),
+функции `apply.assignment_*`, поля адаптера `debug_assignment*`, ключи
+локали (assignments, assignments-empty, assignment-unnamed,
+assignment-add-tooltip, assignment-remove) в 11 языках; файлы
+`assignment_board_gui.lua` (AssignmentBoard) и `events/on_board_press.lua`.
+Не менялись: формат реестра (`entry.filters`), модуль
+`prototypes/filters.lua`, имена групп, custom input `shm-ol-filter-drag`
+(по нему игра хранит привязку клавиш игрока).
+
+T9 — из локали в 11 языках сняты 35 мёртвых ключей снятых схем (линии,
+панель у окна хаба, их команда, import-tooltip, apply, lines); 93 ключа,
+наборы всех локалей равны en по составу и порядку, значения выживших
+сверены с git HEAD.
+
+Проверки (Factorio 2.1.25 Linux x64). T6: профиль orbital PASS run-XwJgZs
+(в сцене — следы снятых схем, шаг раскрытия вызывает миграцию: секция
+решателя снова включена, галочка игрока не тронута, служебные секции и
+группы сняты, хранилища забыты; первый прогон поймал ошибку очистки —
+get_logistic_group с ключом-числом), orbital-v2 PASS run-ZDQ7Yb,
+assignments PASS run-assignments-ry3RZJ (155), negative FAIL/1
+run-assignments-w6Eqlg, perf PASS run-perf-XbsVvN (мод 0,18 мс/тик
+насыщенное, 0,13 мс холостое). T8: orbital PASS run-S80aZZ, orbital-v2
+PASS run-xvJCXE (negative FAIL/1 run-LArME0), assignments PASS
+run-assignments-3QT0PW (negative FAIL/1 run-assignments-KqC2bL), perf PASS
+run-perf-I90ZxF. Финальное состояние T8+T9: orbital-v2 PASS run-gMO81S,
+orbital PASS run-C4FnbH. `npm run check`, `check:mod`,
+`check-lua` (126 файлов), unit Lua мода 95/95, self-test запускатора 7/7 —
+зелёные.
+
+Что не проверено: обновление живого сохранения владельца 1.0.0 с метками
+(manual test-orbital-manually, шаг 29). В changelog мода нет записей о
+снятии легаси — тикет T27 перед следующей публикацией.
+
+Отступление от правил в раунде: правка `tests/ui/depot-run.ts` (снятие
+наборов складов) сделана одноразовым python-скриптом вместо
+edit-инструмента — содержание проверено self-test'ом и прогонами.
+
+Открытый вопрос владельца: учебная страница
+`docs/explanation/shm-orbital-logistics-architecture.html` описывает снятую
+архитектуру (tags.lua, resolver, depot, lines) — пометить как историческую
+или переписать под назначения; правка HTML — только по явной просьбе.
+
+Следующее по очереди — T27 (раздел changelog мода следующего релиза) —
+перед публикацией; других открытых тикетов разработки у цели нет.
+
+Сообщения коммитов (по одному на тикет, в порядке):
+
+```
+refactor(orbital): remove the legacy controller, directed depots and supply lines
+
+- remove the tag resolver, its cache, platform registry, orbit trace, own service sections, directed depots, supply lines and the parked lines window, and clean saves of 0.1–1.0.0 once on configuration change through prototypes/legacy_cleanup.lua
+- check the cleanup of the retired schemes with the native orbital profile through dev-only probes and rename the second platform of the v2 profile to a plain one
+- bring the entity, behaviors, index, manual, README, LICENSE and the changelog of decisions to the single assignment design
+- drop the depot suites from the world launcher and the ingame test script of the mod
+```
+
+```
+refactor(orbital): name the identifiers of an assignment assignment
+
+- rename the element names to shm_ol_assignment_*, the element tag to assignment, the popup props, component keys and apply functions to assignment, the adapter fields to debug_assignment*, the board widget to AssignmentBoard in assignment_board_gui.lua and the press handler to on_board_press.lua, keeping the registry format, the filters module, the group names and the shm-ol-filter-drag input name
+- rename the five locale keys of the assignment list in 11 languages and check the profiles orbital and orbital-v2 and the world suites
+- record the naming boundary in the entity, the manual and the dev readme of the gui
+```
+
+```
+chore(orbital): drop the dead locale keys of the retired schemes
+
+- remove 35 keys of the supply lines, the old hub panel, their command and the unused hints from the 11 locale files, keeping the key sets equal to en (93 keys)
+```
+
 ## 2026-11-30, релиз 1.0.0 опубликован
 
 Опубликован на портале по решению владельца — до снятия легаси (T6):

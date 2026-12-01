@@ -4,7 +4,7 @@
 -- капсулями мода. Здесь только fixture/lifecycle и наблюдение: ни выбора
 -- перевозчика, ни create_cargo_pod, ни вставки доставленного товара в
 -- получателя. Назначения создаются production-путём мода (dev-only
--- debug_filter_add / debug_filter адаптера), проходы — публичным remote.pass.
+-- debug_assignment_add / debug_assignment адаптера), проходы — публичным remote.pass.
 -- Каждая проба — своя сила со своими платформами и планетарной ячейкой на
 -- Наувисе; «другая орбита» эмулируется сменой мест назначения: секции и
 -- диспетчер решают по текущему месту и спискам назначения одинаково.
@@ -120,10 +120,10 @@ end
 local function assign(case, entity, spec)
   local key = spec.key or case.roles[entity.unit_number]
   player.force = case.force
-  local id = remote.call("shm-orbital-ui-tests", "debug_filter_add", player.index, entity.surface.platform.index)
+  local id = remote.call("shm-orbital-ui-tests", "debug_assignment_add", player.index, entity.surface.platform.index)
   local items = {}
   for index, entry in ipairs(spec.items) do items[index] = {name = entry[1], min = entry[2]} end
-  remote.call("shm-orbital-ui-tests", "debug_filter", player.index, entity.surface.platform.index, {
+  remote.call("shm-orbital-ui-tests", "debug_assignment", player.index, entity.surface.platform.index, {
     id = id, name = spec.name or key, kind = spec.kind, from = set(spec.from), to = set(spec.to),
     source = spec.source, sink = spec.sink, supply = spec.supply, proxy = spec.proxy == true,
     blocks = { {active = true, items = items} },
@@ -150,7 +150,7 @@ local function patch(case, entity, key, changes)
     for index, entry in ipairs(changes.items) do items[index] = {name = entry[1], min = entry[2]} end
     payload.blocks = { {active = true, items = items} }
   end
-  remote.call("shm-orbital-ui-tests", "debug_filter", player.index, entity.surface.platform.index, payload)
+  remote.call("shm-orbital-ui-tests", "debug_assignment", player.index, entity.surface.platform.index, payload)
 end
 
 --- Планетарная ячейка: площадка; с силосами — рабочая робосеть и провайдер.
@@ -716,7 +716,7 @@ local function build()
     if on_hub > 0 then
       c.introduced = c.introduced - inventory(needy).remove{name = IRON, count = on_hub}
     end
-    remote.call("shm-orbital-ui-tests", "debug_filter_remove", player.index, former.surface.platform.index, c.filters.giver)
+    remote.call("shm-orbital-ui-tests", "debug_assignment_remove", player.index, former.surface.platform.index, c.filters.giver)
     c.sections_after_removal = section_state(former)
   end
   unassigned.verify = function(c)

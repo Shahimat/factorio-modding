@@ -55,7 +55,7 @@ verified_note: >-
   снова с ним) — PASS run-assignments-0TdERo, негативный контроль FAIL/1
   run-assignments-TwZcww. Нативный профиль orbital-v2: отказ через
   debug_board_set — реестр третьего назначения без предмета и секций;
-  после выбора его строки в панели красная строка shm_ol_filter_notice с
+  после выбора его строки в панели красная строка shm_ol_assignment_notice с
   ключом warning-rejected — PASS run-snOGyT и, после тикета T5, run-YzTJNL
   (negative — см. orbital-v2-detail-edits). Не показано прогонами: строка
   warning-duplicate для внешней правки общей группы и отказ при включении

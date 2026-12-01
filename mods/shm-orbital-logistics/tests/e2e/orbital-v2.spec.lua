@@ -1,5 +1,5 @@
 -- Native acceptance of the v2 detail on two platforms: one seeded with v2
--- assignments as map data, one legacy with the player's tagged groups only.
+-- assignments as map data, one plain with the player's groups only.
 -- The list shows registry assignments only under a header with the add icon
 -- button; each row carries a red trash. A selected row is a toggled
 -- button; the pencil opens the inline name field, the type glyph opens the
@@ -42,8 +42,8 @@ local scenario = {
 }
 local OWNER = "shm-orbital-logistics"
 local PREFIX = "⚙ Orbital Logistics — v2 "
-local LEGACY_RESERVE = "Legacy reserve [reserve]"
-local LEGACY_DEPOT = "Legacy depot [depot:nauvis;up;proxy]"
+local PLAIN_RESERVE = "Plain reserve"
+local PLAIN_DEPOT = "Plain depot"
 -- A long schedule loop of the third platform, parked at its first stop:
 -- sixteen stops do not fit the header, so the row shows a window of them.
 local LOOP_STOPS = {
@@ -52,8 +52,8 @@ local LOOP_STOPS = {
 }
 local platform
 local hub
-local legacy
-local legacy_hub
+local plain
+local plain_hub
 local loop
 local negative
 local renamed_caption
@@ -79,7 +79,7 @@ local inactive_click
 local inactive_closed
 local inactive_since
 -- The press-and-hold drag: the item on its new slot, the vacated slot, the
--- absence of the amount window. The rare plate on the legacy board: the
+-- absence of the amount window. The rare plate on the plain board: the
 -- slot look and tooltip, the registry, the hub section; the second modal
 -- on it and the quality change.
 local drag_view
@@ -114,15 +114,15 @@ local function element(player, name)
 end
 
 --- Filter rows of one platform's list: every row keeps a name button
---- shm_ol_filter_name_<platform>_<id>.
-local function filter_row_count(root, index)
+--- shm_ol_assignment_name_<platform>_<id>.
+local function assignment_row_count(root, index)
   local count = 0
   if not (root and root.valid) then return count end
   for _, child in pairs(root.children) do
-    if type(child.name) == "string" and string.match(child.name, "^shm_ol_filter_name_" .. index .. "_%d+$") then
+    if type(child.name) == "string" and string.match(child.name, "^shm_ol_assignment_name_" .. index .. "_%d+$") then
       count = count + 1
     end
-    count = count + filter_row_count(child, index)
+    count = count + assignment_row_count(child, index)
   end
   return count
 end
@@ -230,7 +230,7 @@ end
 
 --- Locale key of the selected filter's single status line.
 local function status_key(root)
-  local label = find(root, "shm_ol_filter_status")
+  local label = find(root, "shm_ol_assignment_status")
   return label and label.caption[4] and label.caption[4][1] or "<missing>"
 end
 
@@ -334,8 +334,9 @@ local function v2_groups(value)
   return names
 end
 
---- Sorted names of the mod's legacy service groups left on a hub.
-local function legacy_service_groups(value)
+--- Sorted names of the service groups other than the assignment ones left
+--- on a hub: an orphan of a retired scheme shows up here.
+local function plain_service_groups(value)
   local names = {}
   for _, group in pairs(trace(value).groups) do
     if string.sub(group, 1, 3) == "⚙" and string.sub(group, 1, #PREFIX) ~= PREFIX then
@@ -346,7 +347,7 @@ local function legacy_service_groups(value)
   return names
 end
 
-local function registry_filter(state, index, id)
+local function registry_assignment(state, index, id)
   for _, filter in pairs(state.v2[tostring(index)].filters) do
     if filter.id == id then return filter end
   end
@@ -367,8 +368,8 @@ end
 --- The production edit path with a renamed / retyped filter, as the inline
 --- name field and the type strip send it.
 local function edit_filter(player, index, id, patch)
-  local filter = assert(registry_filter(probe(), index, id), "Filter is not registered")
-  remote.call("shm-orbital-ui-tests", "debug_filter", player.index, index, {
+  local filter = assert(registry_assignment(probe(), index, id), "Filter is not registered")
+  remote.call("shm-orbital-ui-tests", "debug_assignment", player.index, index, {
     id = id,
     name = patch.name or filter.name,
     kind = patch.kind or filter.kind,
@@ -431,19 +432,19 @@ function scenario.setup(player, options)
   copper.set_slot(1, {value = {type = "item", name = "steel-plate", quality = "normal", comparator = "="}, min = 50, request_from = "planet", import_from = "nauvis"})
   local copper_hold = assert(sections.add_section(f2_hold))
   copper_hold.set_slot(1, {value = {type = "item", name = "steel-plate", quality = "normal", comparator = "="}, min = 0, request_from = "all"})
-  -- A legacy platform: only tagged player's groups, no registry filters.
-  legacy = assert(player.force.create_space_platform{
-    name = "UI v2 legacy", planet = "nauvis", starter_pack = "space-platform-starter-pack"
+  -- A plain platform: only the player's groups, no assignments.
+  plain = assert(player.force.create_space_platform{
+    name = "UI v2 plain", planet = "nauvis", starter_pack = "space-platform-starter-pack"
   })
-  legacy.apply_starter_pack()
-  legacy.paused = true
-  legacy_hub = assert(legacy.hub)
-  legacy_hub.request_missing_construction_materials = false
-  legacy_hub.get_inventory(defines.inventory.hub_main).clear()
-  local legacy_sections = legacy_hub.get_logistic_sections()
-  for index = legacy_sections.sections_count, 1, -1 do legacy_sections.remove_section(index) end
-  put_slot(assert(legacy_sections.add_section(LEGACY_RESERVE)), "iron-plate", 100, "planet")
-  put_slot(assert(legacy_sections.add_section(LEGACY_DEPOT)), "copper-plate", 50, "planet")
+  plain.apply_starter_pack()
+  plain.paused = true
+  plain_hub = assert(plain.hub)
+  plain_hub.request_missing_construction_materials = false
+  plain_hub.get_inventory(defines.inventory.hub_main).clear()
+  local plain_sections = plain_hub.get_logistic_sections()
+  for index = plain_sections.sections_count, 1, -1 do plain_sections.remove_section(index) end
+  put_slot(assert(plain_sections.add_section(PLAIN_RESERVE)), "iron-plate", 100, "planet")
+  put_slot(assert(plain_sections.add_section(PLAIN_DEPOT)), "copper-plate", 50, "planet")
   -- A platform with a long schedule loop, parked at its first stop: the
   -- route bar of its row shows the loop and names the legs in words.
   loop = assert(player.force.create_space_platform{
@@ -467,13 +468,13 @@ scenario.actions = {
     return assert(find(card(player, platform), "shm_ol_row_toggle"), "Production row toggle is missing")
   end},
   {id = "select-depot", locate_at = 560, click_at = 590, element = function(player)
-    return element(player, "shm_ol_filter_name_" .. platform.index .. "_2")
+    return element(player, "shm_ol_assignment_name_" .. platform.index .. "_2")
   end, after = function(player)
     local row = card(player, platform)
     check(interim, "the selected row is a toggled name button", true,
-      (find(row, "shm_ol_filter_name_" .. platform.index .. "_2") or {}).toggled)
+      (find(row, "shm_ol_assignment_name_" .. platform.index .. "_2") or {}).toggled)
     check(interim, "the other row is not toggled", false,
-      (find(row, "shm_ol_filter_name_" .. platform.index .. "_1") or {}).toggled or false)
+      (find(row, "shm_ol_assignment_name_" .. platform.index .. "_1") or {}).toggled or false)
     check(interim, "the depot assignment pane shows the supply radio group", true,
       find(row, "shm_ol_v2_supply_" .. platform.index .. "_2") ~= nil)
     check(interim, "the pane hides the source radios for a depot", true,
@@ -501,48 +502,48 @@ scenario.actions = {
     check(interim, "the proxy checkbox leaves the hub providing flag off", false, hub.providing_to_other_platforms)
   end},
   {id = "edit", locate_at = 830, click_at = 850, element = function(player)
-    return element(player, "shm_ol_filter_pencil_" .. platform.index .. "_2")
+    return element(player, "shm_ol_assignment_pencil_" .. platform.index .. "_2")
   end, after = function(player)
     local row = card(player, platform)
     check(interim, "the pencil shows the inline name field", true,
-      (find(row, "shm_ol_filter_edit_" .. platform.index .. "_2") or {}).visible)
+      (find(row, "shm_ol_assignment_edit_" .. platform.index .. "_2") or {}).visible)
     check(interim, "the name button hides while editing", false,
-      (find(row, "shm_ol_filter_name_" .. platform.index .. "_2") or {}).visible or false)
+      (find(row, "shm_ol_assignment_name_" .. platform.index .. "_2") or {}).visible or false)
     check(interim, "the pencil is toggled while editing", true,
-      (find(row, "shm_ol_filter_pencil_" .. platform.index .. "_2") or {}).toggled)
+      (find(row, "shm_ol_assignment_pencil_" .. platform.index .. "_2") or {}).toggled)
     -- The type strip is a mode of its own: the pencil does not open it.
     check(interim, "the pencil keeps the type strip closed", false,
-      (find(row, "shm_ol_filter_kinds_" .. platform.index .. "_2") or {}).visible or false)
+      (find(row, "shm_ol_assignment_kinds_" .. platform.index .. "_2") or {}).visible or false)
     check(interim, "the type glyph is not toggled by the pencil", false,
-      (find(row, "shm_ol_filter_kind_" .. platform.index .. "_2") or {}).toggled or false)
+      (find(row, "shm_ol_assignment_kind_" .. platform.index .. "_2") or {}).toggled or false)
   end},
   {id = "pick", locate_at = 900, click_at = 920, element = function(player)
-    return element(player, "shm_ol_filter_kind_" .. platform.index .. "_2")
+    return element(player, "shm_ol_assignment_kind_" .. platform.index .. "_2")
   end, after = function(player)
     local row = card(player, platform)
     check(interim, "the type glyph shows the type strip", true,
-      (find(row, "shm_ol_filter_kinds_" .. platform.index .. "_2") or {}).visible)
+      (find(row, "shm_ol_assignment_kinds_" .. platform.index .. "_2") or {}).visible)
     check(interim, "the type glyph closes the inline name field", false,
-      (find(row, "shm_ol_filter_edit_" .. platform.index .. "_2") or {}).visible or false)
+      (find(row, "shm_ol_assignment_edit_" .. platform.index .. "_2") or {}).visible or false)
     check(interim, "the name button is back with the strip open", true,
-      (find(row, "shm_ol_filter_name_" .. platform.index .. "_2") or {}).visible)
+      (find(row, "shm_ol_assignment_name_" .. platform.index .. "_2") or {}).visible)
     check(interim, "the pencil is not toggled by the type glyph", false,
-      (find(row, "shm_ol_filter_pencil_" .. platform.index .. "_2") or {}).toggled or false)
+      (find(row, "shm_ol_assignment_pencil_" .. platform.index .. "_2") or {}).toggled or false)
     check(interim, "the type glyph is toggled with the strip open", true,
-      (find(row, "shm_ol_filter_kind_" .. platform.index .. "_2") or {}).toggled)
+      (find(row, "shm_ol_assignment_kind_" .. platform.index .. "_2") or {}).toggled)
     -- The edited filter is a depot: the third glyph of the strip is toggled.
     check(interim, "the strip marks the current type", "false,false,true", table.concat({
-      tostring((find(row, "shm_ol_filter_pick_" .. platform.index .. "_2_reserve") or {}).toggled),
-      tostring((find(row, "shm_ol_filter_pick_" .. platform.index .. "_2_transport") or {}).toggled),
-      tostring((find(row, "shm_ol_filter_pick_" .. platform.index .. "_2_depot") or {}).toggled),
+      tostring((find(row, "shm_ol_assignment_pick_" .. platform.index .. "_2_reserve") or {}).toggled),
+      tostring((find(row, "shm_ol_assignment_pick_" .. platform.index .. "_2_transport") or {}).toggled),
+      tostring((find(row, "shm_ol_assignment_pick_" .. platform.index .. "_2_depot") or {}).toggled),
     }, ","))
   end},
   {id = "kind", locate_at = 950, click_at = 970, element = function(player)
-    return element(player, "shm_ol_filter_pick_" .. platform.index .. "_2_transport")
+    return element(player, "shm_ol_assignment_pick_" .. platform.index .. "_2_transport")
   end, after = function(player)
     -- A click on a type applies it at once and closes the strip.
     check(interim, "the type change closes the strip", false,
-      (find(card(player, platform), "shm_ol_filter_kinds_" .. platform.index .. "_2") or {}).visible or false)
+      (find(card(player, platform), "shm_ol_assignment_kinds_" .. platform.index .. "_2") or {}).visible or false)
     check(interim, "a type change removes the groups of the old type", false,
       group_exists(f2_req) or group_exists(f2_hold) or group_exists(PREFIX .. own .. "2 depot pull · Copper"))
     check(interim, "a type change moves the item section in place", '["steel-plate",50,"planet","nauvis"]',
@@ -551,16 +552,16 @@ scenario.actions = {
     check(interim, "after the type change the hub keeps exactly the mod's groups", table.concat({
       f1_hold, f1_req, f2_transport_req
     }, "|"), table.concat(v2_groups(platform), "|"))
-    local filter = registry_filter(probe(), platform.index, 2)
+    local filter = registry_assignment(probe(), platform.index, 2)
     check(interim, "the type change keeps the items", "transport/1/steel-plate/50",
       filter.kind .. "/" .. #filter.items .. "/" .. filter.items[1].name .. "/" .. filter.items[1].min)
   end},
   {id = "add", locate_at = 1010, click_at = 1030, element = function(player)
-    return element(player, "shm_ol_filter_add_" .. platform.index)
+    return element(player, "shm_ol_assignment_add_" .. platform.index)
   end, after = function(player)
-    check(interim, "the add button lists the new filter at once", 3, filter_row_count(card(player, platform), platform.index))
+    check(interim, "the add button lists the new filter at once", 3, assignment_row_count(card(player, platform), platform.index))
     check(interim, "the add button registers an empty filter without hub sections", false, group_exists(f3_req))
-    local added = registry_filter(probe(), platform.index, 3)
+    local added = registry_assignment(probe(), platform.index, 3)
     check(interim, "a new filter starts with one inline block", "1/true",
       #added.blocks .. "/" .. tostring(added.blocks[1].active))
     edit_filter(player, platform.index, 1, {name = "Iron renamed"})
@@ -583,11 +584,11 @@ scenario.actions = {
     remote.call("shm-orbital-ui-tests", "debug_board_set", player.index, platform.index, 3, 1,
       { {name = "copper-plate", min = 50} })
     check(interim, "an item kept by another assignment is not added", "0/0",
-      #registry_filter(probe(), platform.index, 3).items .. "/" .. #registry_filter(probe(), platform.index, 3).blocks[1].items)
+      #registry_assignment(probe(), platform.index, 3).items .. "/" .. #registry_assignment(probe(), platform.index, 3).blocks[1].items)
     check(interim, "the refused pick writes no section", false, group_exists(f3_req))
   end},
   {id = "select-first", locate_at = 1100, click_at = 1120, element = function(player)
-    return element(player, "shm_ol_filter_name_" .. platform.index .. "_1")
+    return element(player, "shm_ol_assignment_name_" .. platform.index .. "_1")
   end, after = function(player)
     local row = card(player, platform)
     local board = "shm_ol_v2_quota" .. block_id
@@ -595,7 +596,7 @@ scenario.actions = {
     check(interim, "the first assignment's board lists the items by name", "item/copper-plate,item/iron-plate",
       (first and first.sprite or "<none>") .. "," .. (second and second.sprite or "<none>"))
     check(interim, "a selected row leaves editing on the other row", false,
-      (find(row, "shm_ol_filter_kinds_" .. platform.index .. "_2") or {}).visible or false)
+      (find(row, "shm_ol_assignment_kinds_" .. platform.index .. "_2") or {}).visible or false)
     local picker = find(row, "shm_ol_v2_from_" .. platform.index .. "_1__add_0")
     local slot = board_slot(row, board, 3)
     local same = picker and slot
@@ -649,7 +650,7 @@ scenario.actions = {
         .. "/elem_tooltip=" .. tostring(filled and filled.elem_tooltip and filled.elem_tooltip.name or "nil"))
     -- Two source planets through the production patch path: the native
     -- driver cannot pick a planet in the chooser.
-    remote.call("shm-orbital-ui-tests", "debug_filter", player.index, platform.index,
+    remote.call("shm-orbital-ui-tests", "debug_assignment", player.index, platform.index,
       {id = 1, from = {fulgora = true, nauvis = true}})
   end},
   {id = "remove-fulgora", locate_at = 1190, click_at = 1210, element = function(player)
@@ -660,7 +661,7 @@ scenario.actions = {
     for _, child in ipairs(picker and picker.children or {}) do kinds[#kinds + 1] = child.type end
     check(interim, "removing the first planet keeps the second one and the free slot", "sprite-button,choose-elem-button",
       table.concat(kinds, ","))
-    check(interim, "the removal reaches the registry", "nauvis", registry_filter(probe(), platform.index, 1).from)
+    check(interim, "the removal reaches the registry", "nauvis", registry_assignment(probe(), platform.index, 1).from)
     -- The positional keys of the picker shifted: the engine pass after it
     -- must be healthy (a name collision froze the live modal once).
     local healthy = pcall(remote.call, OWNER, "on_sim_tick")
@@ -670,7 +671,7 @@ scenario.actions = {
     return element(player, "shm_ol_v2_source_" .. platform.index .. "_1__2")
   end, after = function(player)
     check(interim, "the source radio switches the intake to platforms", "platforms",
-      registry_filter(probe(), platform.index, 1).source)
+      registry_assignment(probe(), platform.index, 1).source)
     check(interim, "only the chosen source radio is checked", "false,true,false", source_states(player))
     -- Platform intake is carried by mod pods: the assignment has no planet
     -- request, and with an empty «To» no lock either.
@@ -680,7 +681,7 @@ scenario.actions = {
   {id = "source-planets", locate_at = 1370, click_at = 1390, element = function(player)
     return element(player, "shm_ol_v2_source_" .. platform.index .. "_1__1")
   end, after = function(player)
-    check(interim, "the source radio switches back to planets", "planet", registry_filter(probe(), platform.index, 1).source)
+    check(interim, "the source radio switches back to planets", "planet", registry_assignment(probe(), platform.index, 1).source)
     check(interim, "only the planet radio is checked again", "true,false,false", source_states(player))
   end},
   {id = "sink-platforms", locate_at = 1460, click_at = 1480, element = function(player)
@@ -693,7 +694,7 @@ scenario.actions = {
     check(interim, "the transport gets the delivery radio: planet, platforms, either", "3/false,true,false",
       #group.children .. "/" .. table.concat(states, ","))
     check(interim, "the delivery radio switches the transport to platforms", "platforms",
-      registry_filter(probe(), platform.index, 1).sink)
+      registry_assignment(probe(), platform.index, 1).sink)
     -- An empty «To» carries no lock either way: the sections stay as they were.
     check(interim, "the delivery switch leaves the sections of an empty To alone", table.concat({
       f1_transport_req, f2_transport_req
@@ -731,7 +732,7 @@ scenario.actions = {
     local row = card(player, platform)
     local board = "shm_ol_v2_quota" .. block_id
     check(interim, "the confirm closes the amount window", true, player.gui.screen.shm_ol_amount == nil)
-    check(interim, "the confirm keeps the untouched minimum", 50, registry_filter(probe(), platform.index, 1).items[1].min)
+    check(interim, "the confirm keeps the untouched minimum", 50, registry_assignment(probe(), platform.index, 1).items[1].min)
     -- The slot drag goes through the production path: the native driver
     -- sends no mouse-down and mouse-up.
     remote.call("shm-orbital-ui-tests", "debug_board_move", player.index, platform.index, 1, 1, 1, 2)
@@ -741,7 +742,7 @@ scenario.actions = {
     check(interim, "the swap rewrites the hub section with the same values",
       '["iron-plate",100,"planet","nauvis"]|["copper-plate",50,"planet","nauvis"]',
       slot_json(f1_transport_req, "iron-plate") .. "|" .. slot_json(f1_transport_req, "copper-plate"))
-    local filter = registry_filter(probe(), platform.index, 1)
+    local filter = registry_assignment(probe(), platform.index, 1)
     check(interim, "the registry keeps the swapped order and positions in the block", "iron-plate@1,copper-plate@2",
       filter.blocks[1].items[1].name .. "@" .. tostring(filter.blocks[1].items[1].pos) .. ","
         .. filter.blocks[1].items[2].name .. "@" .. tostring(filter.blocks[1].items[2].pos))
@@ -763,7 +764,7 @@ scenario.actions = {
     -- The typed name goes through the production confirm path: the native
     -- driver cannot type.
     remote.call("shm-orbital-ui-tests", "debug_group", player.index, platform.index, 1, 1, "Iron renamed", false)
-    local filter = registry_filter(probe(), platform.index, 1)
+    local filter = registry_assignment(probe(), platform.index, 1)
     linked_group = filter.blocks[1].group
     check(interim, "the confirm closes the change-group window", true, player.gui.screen.shm_ol_group == nil)
     check(interim, "an unknown name creates a vanilla logistic group and links the group to it", "Iron renamed", linked_group)
@@ -779,7 +780,7 @@ scenario.actions = {
     return element(player, "shm_ol_v2_group_add_" .. platform.index .. "_1")
   end, after = function(player)
     local row = card(player, platform)
-    local filter = registry_filter(probe(), platform.index, 1)
+    local filter = registry_assignment(probe(), platform.index, 1)
     check(interim, "Add group appends an unnamed empty group", "2/nil/0",
       #filter.blocks .. "/" .. tostring(filter.blocks[2].group) .. "/" .. #filter.blocks[2].items)
     check(interim, "the Add group button stays after adding", true,
@@ -802,7 +803,7 @@ scenario.actions = {
   {id = "off", locate_at = 1910, click_at = 1930, element = function(player)
     return element(player, "shm_ol_v2_block_active" .. block_id)
   end, after = function(player)
-    local filter = registry_filter(probe(), platform.index, 1)
+    local filter = registry_assignment(probe(), platform.index, 1)
     check(interim, "the checkbox switches the block off in the registry", false, filter.blocks[1].active)
     check(interim, "the checkbox is unchecked", false,
       (find(card(player, platform), "shm_ol_v2_block_active" .. block_id) or {}).state)
@@ -813,7 +814,7 @@ scenario.actions = {
   {id = "on", locate_at = 2000, click_at = 2020, element = function(player)
     return element(player, "shm_ol_v2_block_active" .. block_id)
   end, after = function()
-    local filter = registry_filter(probe(), platform.index, 1)
+    local filter = registry_assignment(probe(), platform.index, 1)
     check(interim, "the checkbox switches the block back on", true, filter.blocks[1].active)
     -- An empty «To» gives the cargo everywhere but the sources: there is
     -- nothing to hold, so the assignment has no lock section.
@@ -827,68 +828,60 @@ scenario.actions = {
   end, after = function(player)
     local row = card(player, platform)
     check(interim, "the trash removes an empty group from the assignment", 1,
-      #registry_filter(probe(), platform.index, 1).blocks)
+      #registry_assignment(probe(), platform.index, 1).blocks)
     check(interim, "the Add group button stays after the removal", true,
       find(row, "shm_ol_v2_group_add_" .. platform.index .. "_1") ~= nil)
     check(interim, "the removed group's header is gone", true,
       find(row, "shm_ol_v2_block_" .. platform.index .. "_1_2") == nil)
   end},
   {id = "select-third", locate_at = 2180, click_at = 2200, element = function(player)
-    return element(player, "shm_ol_filter_name_" .. platform.index .. "_3")
+    return element(player, "shm_ol_assignment_name_" .. platform.index .. "_3")
   end, after = function(player)
-    local notice = find(card(player, platform), "shm_ol_filter_notice")
+    local notice = find(card(player, platform), "shm_ol_assignment_notice")
     check(interim, "the refused pick leaves a red notice in the pane of the refused assignment",
       "label/shm-orbital-logistics.warning-rejected", notice and notice.type .. "/" .. tostring(notice.caption[2][1]) or "<missing>")
-    check(interim, "the refused assignment still has no items", 0, #registry_filter(probe(), platform.index, 3).items)
+    check(interim, "the refused assignment still has no items", 0, #registry_assignment(probe(), platform.index, 3).items)
   end},
   {id = "remove", locate_at = 2270, click_at = 2290, element = function(player)
-    return element(player, "shm_ol_filter_trash_" .. platform.index .. "_3")
+    return element(player, "shm_ol_assignment_trash_" .. platform.index .. "_3")
   end, after = function(player)
     check(interim, "the trash removes the assignment from the registry", 2, #probe().v2[tostring(platform.index)].filters)
-    check(interim, "the trash removes its row at once", 2, filter_row_count(card(player, platform), platform.index))
+    check(interim, "the trash removes its row at once", 2, assignment_row_count(card(player, platform), platform.index))
     check(interim, "the trash leaves the other assignments' groups alone", table.concat({
       f1_transport_req, f2_transport_req
     }, "|"), table.concat(v2_groups(platform), "|"))
   end},
   {id = "collapse", locate_at = 2360, click_at = 2380, element = function(player)
-    local row = assert(find(card(player, platform), "shm_ol_filter_name_" .. platform.index .. "_1"), "Renamed row is missing")
+    local row = assert(find(card(player, platform), "shm_ol_assignment_name_" .. platform.index .. "_1"), "Renamed row is missing")
     renamed_caption = row.caption
     transport_status = status_key(card(player, platform))
     return assert(find(card(player, platform), "shm_ol_row_toggle"), "Production row toggle is missing")
   end},
-  {id = "expand-legacy", locate_at = 2450, click_at = 2470, element = function(player)
-    return assert(find(card(player, legacy), "shm_ol_row_toggle"), "Legacy row toggle is missing")
+  {id = "expand-plain", locate_at = 2450, click_at = 2470, element = function(player)
+    return assert(find(card(player, plain), "shm_ol_row_toggle"), "Plain row toggle is missing")
   end, after = function(player)
-    local trace_value = trace(legacy)
-    check(interim, "the legacy platform keeps its own service section before the first assignment", true, trace_value.own)
-    check(interim, "the legacy platform keeps its resolver state before the first assignment", true, trace_value.state)
-    check(interim, "the legacy platform keeps a directed depot before the first assignment", true,
-      probe().depot_hubs[tostring(legacy_hub.unit_number)] ~= nil)
-    check(interim, "the legacy platform lists no assignments", 0, filter_row_count(card(player, legacy), legacy.index))
-    check(interim, "the legacy platform offers the add button", true,
-      find(card(player, legacy), "shm_ol_filter_add_" .. legacy.index) ~= nil)
+    check(interim, "the plain platform lists no assignments", 0, assignment_row_count(card(player, plain), plain.index))
+    check(interim, "the plain platform offers the add button", true,
+      find(card(player, plain), "shm_ol_assignment_add_" .. plain.index) ~= nil)
+    check(interim, "the player's groups on the plain hub stay as they are", "true/true",
+      tostring(has_group(plain, PLAIN_RESERVE)) .. "/" .. tostring(has_group(plain, PLAIN_DEPOT)))
   end},
   {id = "add-first", locate_at = 2540, click_at = 2560, element = function(player)
-    return assert(find(card(player, legacy), "shm_ol_filter_add_" .. legacy.index), "Production add button is missing")
+    return assert(find(card(player, plain), "shm_ol_assignment_add_" .. plain.index), "Production add button is missing")
   end, after = function(player)
     local state = probe()
-    local trace_value = trace(legacy)
-    local row = card(player, legacy)
-    check(interim, "the first assignment registers on the legacy platform", 1, #(state.v2[tostring(legacy.index)].filters))
-    check(interim, "the new assignment starts with the default name", "Assignment 1", registry_filter(state, legacy.index, 1).name)
-    check(interim, "takeover removes the legacy service section", false, trace_value.own)
-    check(interim, "takeover clears the resolver state", false, trace_value.state)
-    check(interim, "takeover clears the orbit trace", false, trace_value.orbit)
-    check(interim, "takeover drops the directed depot state", false, state.depot_hubs[tostring(legacy_hub.unit_number)] ~= nil)
-    check(interim, "the player's reserve group stays on the hub", true, has_group(legacy, LEGACY_RESERVE))
-    check(interim, "the player's depot group stays on the hub", true, has_group(legacy, LEGACY_DEPOT))
+    local row = card(player, plain)
+    check(interim, "the first assignment registers on the plain platform", 1, #(state.v2[tostring(plain.index)].filters))
+    check(interim, "the new assignment starts with the default name", "Assignment 1", registry_assignment(state, plain.index, 1).name)
+    check(interim, "the player's reserve group stays on the hub", true, has_group(plain, PLAIN_RESERVE))
+    check(interim, "the player's depot group stays on the hub", true, has_group(plain, PLAIN_DEPOT))
     check(interim, "an empty first filter leaves no service groups", "",
-      table.concat(v2_groups(legacy), "|") .. table.concat(legacy_service_groups(legacy), "|"))
-    check(interim, "the new filter is listed at once", 1, filter_row_count(row, legacy.index))
+      table.concat(v2_groups(plain), "|") .. table.concat(plain_service_groups(plain), "|"))
+    check(interim, "the new filter is listed at once", 1, assignment_row_count(row, plain.index))
     check(interim, "the new selected row is a toggled button", true,
-      (find(row, "shm_ol_filter_name_" .. legacy.index .. "_1") or {}).toggled)
+      (find(row, "shm_ol_assignment_name_" .. plain.index .. "_1") or {}).toggled)
     check(interim, "the new row is not in the editing mode", false,
-      (find(row, "shm_ol_filter_edit_" .. legacy.index .. "_1") or {}).visible or false)
+      (find(row, "shm_ol_assignment_edit_" .. plain.index .. "_1") or {}).visible or false)
   end},
   {id = "planet", locate_at = 2630, click_at = 2650, element = function(player)
     return assert(find(card(player, platform), "shm_ol_route_planet"), "Production route stop is missing")
@@ -900,27 +893,27 @@ scenario.actions = {
       .. tostring(player.gui.screen.shm_ol_overview ~= nil)
   end},
   {id = "name", locate_at = 2720, click_at = 2740, element = function(player)
-    return assert(find(card(player, legacy), "shm_ol_row_name"), "Legacy row name is missing")
+    return assert(find(card(player, plain), "shm_ol_row_name"), "Plain row name is missing")
   end, after = function(player)
     -- The name opens the hub and brings the view to its platform even from
     -- a remote view of a planet, left by the previous click; the modal stays
     -- and yields to the hub window. The hub is closed again for the checks
     -- of the end state.
-    local on_platform = player.surface and legacy_hub.surface and player.surface.name == legacy_hub.surface.name
+    local on_platform = player.surface and plain_hub.surface and player.surface.name == plain_hub.surface.name
     hub_view = tostring(player.controller_type == defines.controllers.remote) .. "/"
       .. tostring(on_platform) .. "/"
-      .. tostring(player.opened == legacy_hub) .. "/"
+      .. tostring(player.opened == plain_hub) .. "/"
       .. tostring(player.gui.screen.shm_ol_overview ~= nil) .. "/"
       .. tostring(player.gui.screen.shm_ol_overview and player.gui.screen.shm_ol_overview.style.minimal_width or 0)
     player.opened = nil
     -- A pick in an empty slot goes through the production path of the board:
     -- the native driver cannot pick in the game's item chooser. The next
     -- click confirms the window that the pick opened.
-    remote.call("shm-orbital-ui-tests", "debug_board_pick", player.index, legacy.index, 1, 1, "copper-plate", 1, 600, 300)
+    remote.call("shm-orbital-ui-tests", "debug_board_pick", player.index, plain.index, 1, 1, "copper-plate", 1, 600, 300)
   end},
   {id = "pick-confirm", locate_at = 2810, click_at = 2830, element = function(player)
     local window = player.gui.screen.shm_ol_amount
-    local slot = board_slot(card(player, legacy), "shm_ol_v2_quota_" .. legacy.index .. "_1_1", 1)
+    local slot = board_slot(card(player, plain), "shm_ol_v2_quota_" .. plain.index .. "_1_1", 1)
     local item = window and find(window, "shm_ol_amount_item")
     local field = window and find(window, "shm_ol_amount_value")
     -- Read before the click closes the window: the picked slot carries its
@@ -930,21 +923,21 @@ scenario.actions = {
       .. (field and field.text or "<missing>") .. "/" .. tostring(slot and slot.toggled)
     return assert(find(window, "shm_ol_amount_confirm"), "Amount confirm button is missing after the pick")
   end, after = function(player)
-    local slot = board_slot(card(player, legacy), "shm_ol_v2_quota_" .. legacy.index .. "_1_1", 1)
+    local slot = board_slot(card(player, plain), "shm_ol_v2_quota_" .. plain.index .. "_1_1", 1)
     pick_closed = tostring(player.gui.screen.shm_ol_amount == nil) .. "/" .. tostring(slot and slot.toggled)
-    local entry = registry_filter(probe(), legacy.index, 1).blocks[1].items[1]
+    local entry = registry_assignment(probe(), plain.index, 1).blocks[1].items[1]
     picked_view = entry and (entry.name .. "@" .. tostring(entry.pos) .. "/" .. tostring(entry.min)) or nil
     -- The assignment now takes only over Vulcanus: over Nauvis, where the
     -- platform parks, its slot is inactive — switched off like the slot of
     -- a switched-off hub section, with an invisible overlay for the clicks.
-    remote.call("shm-orbital-ui-tests", "debug_filter", player.index, legacy.index, { id = 1, from = { vulcanus = true } })
+    remote.call("shm-orbital-ui-tests", "debug_assignment", player.index, plain.index, { id = 1, from = { vulcanus = true } })
   end},
   {id = "inactive-click", locate_at = 2900, click_at = 2920, element = function(player)
     -- The locator adds its invisible mark as a child of the target: the
     -- switched-off slot button takes it inside the slot, and the click lands
     -- on the overlay lying over the button.
-    local row = card(player, legacy)
-    local board = "shm_ol_v2_quota_" .. legacy.index .. "_1_1"
+    local row = card(player, plain)
+    local board = "shm_ol_v2_quota_" .. plain.index .. "_1_1"
     local slot = board_slot(row, board, 1)
     inactive_view = tostring(slot and slot.enabled) .. "/"
       .. tostring(find(row, board .. "__hit_1") ~= nil) .. "/"
@@ -954,7 +947,7 @@ scenario.actions = {
   end, after = function(player)
     -- The cursor moved onto the overlay before the click: the overlay must
     -- raise hover events, like a slot (the drag release relies on them).
-    local overlay = "shm_ol_v2_quota_" .. legacy.index .. "_1_1__hit_1"
+    local overlay = "shm_ol_v2_quota_" .. plain.index .. "_1_1__hit_1"
     local hit = false
     for _, name in ipairs(remote.call("shm-orbital-ui-tests", "debug_hovers", inactive_since)) do
       if string.sub(name, 1, #overlay) == overlay then hit = true end
@@ -964,55 +957,55 @@ scenario.actions = {
   {id = "inactive-confirm", locate_at = 2990, click_at = 3010, element = function(player)
     return assert(find(player.gui.screen.shm_ol_amount, "shm_ol_amount_confirm"), "Amount confirm button is missing after the inactive click")
   end, after = function(player)
-    local slot = board_slot(card(player, legacy), "shm_ol_v2_quota_" .. legacy.index .. "_1_1", 1)
+    local slot = board_slot(card(player, plain), "shm_ol_v2_quota_" .. plain.index .. "_1_1", 1)
     inactive_closed = tostring(player.gui.screen.shm_ol_amount == nil) .. "/" .. tostring(slot and slot.enabled) .. "/"
       .. tostring(slot and slot.toggled)
   end},
   {id = "drag", locate_at = 3080, click_at = 3100, element = function(player)
     -- The press-and-hold drag starts on the switched-off slot — through its
     -- overlay — and ends over the third slot of the same group.
-    local board = "shm_ol_v2_quota_" .. legacy.index .. "_1_1"
-    return assert(board_slot(card(player, legacy), board, 1), "Picked slot is missing before the drag")
+    local board = "shm_ol_v2_quota_" .. plain.index .. "_1_1"
+    return assert(board_slot(card(player, plain), board, 1), "Picked slot is missing before the drag")
   end, drag_to = function(player)
-    local board = "shm_ol_v2_quota_" .. legacy.index .. "_1_1"
-    return assert(board_slot(card(player, legacy), board, 3), "Third slot is missing before the drag")
+    local board = "shm_ol_v2_quota_" .. plain.index .. "_1_1"
+    return assert(board_slot(card(player, plain), board, 3), "Third slot is missing before the drag")
   end, after = function(player)
     -- The item sits on the third slot, the first one is empty again, and
     -- no amount window opened: the click the game raises for the slot
     -- under the cursor after the move is swallowed.
-    local board = "shm_ol_v2_quota_" .. legacy.index .. "_1_1"
-    local first = board_slot(card(player, legacy), board, 1)
-    local third = board_slot(card(player, legacy), board, 3)
+    local board = "shm_ol_v2_quota_" .. plain.index .. "_1_1"
+    local first = board_slot(card(player, plain), board, 1)
+    local third = board_slot(card(player, plain), board, 3)
     drag_view = (third and (third.type == 'sprite-button' and third.sprite or third.type) or "<none>") .. "/"
       .. (first and (first.type == 'sprite-button' and first.sprite or first.type) or "<none>") .. "/"
       .. tostring(player.gui.screen.shm_ol_amount == nil)
     -- A filter of another quality (decision of the owner, 2026-11-29): the
-    -- rare iron plate joins the block of the legacy assignment through the
+    -- rare iron plate joins the block of the plain assignment through the
     -- production path of the board; the normal iron plate is not its rival.
     local items = {}
-    for _, entry in ipairs(registry_filter(probe(), legacy.index, 1).blocks[1].items) do
+    for _, entry in ipairs(registry_assignment(probe(), plain.index, 1).blocks[1].items) do
       items[#items + 1] = { name = entry.name, quality = entry.quality, min = entry.min, pos = entry.pos }
     end
     items[#items + 1] = { name = "iron-plate", quality = "rare", min = 150, pos = 2 }
     -- The normal plate joins too: it is another pair, and later the quality
     -- choice of the rare slot must refuse to become it.
     items[#items + 1] = { name = "iron-plate", quality = "normal", min = 10, pos = 4 }
-    remote.call("shm-orbital-ui-tests", "debug_board_set", player.index, legacy.index, 1, 1, items)
+    remote.call("shm-orbital-ui-tests", "debug_board_set", player.index, plain.index, 1, 1, items)
   end},
   {id = "quality", locate_at = 3170, click_at = 3190, element = function(player)
     -- The slot of the rare plate: its quality mark, its tooltip and its
     -- section on the hub; the click opens the second modal of the filter.
-    local row = card(player, legacy)
-    local board = "shm_ol_v2_quota_" .. legacy.index .. "_1_1"
+    local row = card(player, plain)
+    local board = "shm_ol_v2_quota_" .. plain.index .. "_1_1"
     local slot = board_slot(row, board, 2)
     local entry
-    for _, held in ipairs(registry_filter(probe(), legacy.index, 1).blocks[1].items) do
+    for _, held in ipairs(registry_assignment(probe(), plain.index, 1).blocks[1].items) do
       if held.name == "iron-plate" and held.quality == "rare" then entry = held end
     end
     quality_view = (slot and slot.sprite or "<none>") .. "/" .. tostring(slot and slot.quality and slot.quality.name) .. "/"
       .. tostring(slot and slot.elem_tooltip and slot.elem_tooltip.name) .. "/" .. slot_counts(row, board, 2) .. "/"
       .. ((entry and (entry.name .. "|" .. tostring(entry.quality) .. "/" .. tostring(entry.min))) or "<none>") .. "/"
-      .. hub_slot_quality(legacy, "req_vulcanus", "iron-plate")
+      .. hub_slot_quality(plain, "req_vulcanus", "iron-plate")
     return assert(slot, "Slot of the rare plate is missing")
   end, after = function(player)
     -- The window is the second modal of the filter: the cell names the pair,
@@ -1031,20 +1024,20 @@ scenario.actions = {
     -- The quality button of the window through its production path: epic
     -- replaces rare; the normal quality is refused — the normal plate
     -- already sits on another slot of the block.
-    local epic = remote.call("shm-orbital-ui-tests", "debug_board_quality", player.index, legacy.index, 1, 1, 2, "epic")
-    local normal = remote.call("shm-orbital-ui-tests", "debug_board_quality", player.index, legacy.index, 1, 1, 2, "normal")
-    local row = card(player, legacy)
-    local board = "shm_ol_v2_quota_" .. legacy.index .. "_1_1"
+    local epic = remote.call("shm-orbital-ui-tests", "debug_board_quality", player.index, plain.index, 1, 1, 2, "epic")
+    local normal = remote.call("shm-orbital-ui-tests", "debug_board_quality", player.index, plain.index, 1, 1, 2, "normal")
+    local row = card(player, plain)
+    local board = "shm_ol_v2_quota_" .. plain.index .. "_1_1"
     local slot = board_slot(row, board, 2)
     quality_changed = tostring(epic) .. "/" .. tostring(normal) .. "/" .. tostring(slot and slot.quality and slot.quality.name) .. "/"
-      .. hub_slot_quality(legacy, "req_vulcanus", "iron-plate")
+      .. hub_slot_quality(plain, "req_vulcanus", "iron-plate")
   end},
   {id = "pipette-item", locate_at = 3350, click_at = 3370, control = "pipette", element = function(player)
     -- The pipette key over a filled slot: the pair of the slot is set to go
     -- into the player's hand. The test player of a simulation holds nothing
     -- in the cursor (the game drops it in the same tick), so the hand itself
     -- is checked in the live game only; here the key path must stay healthy.
-    return assert(board_slot(card(player, legacy), "shm_ol_v2_quota_" .. legacy.index .. "_1_1", 2), "Slot of the epic plate is missing")
+    return assert(board_slot(card(player, plain), "shm_ol_v2_quota_" .. plain.index .. "_1_1", 2), "Slot of the epic plate is missing")
   end},
   {id = "pipette-planet", locate_at = 3440, click_at = 3460, control = "pipette", element = function(player)
     -- The pipette key over a stop of the route of the first row (its header
@@ -1055,29 +1048,29 @@ scenario.actions = {
   end, after = function(player)
     remote.call("shm-orbital-ui-tests", "debug_pipette", player.index, "nauvis")
     pipette_planet = remote.call("shm-orbital-ui-tests", "debug_pipette_planet", player.index) .. "/"
-      .. registry_filter(probe(), legacy.index, 1).from .. "/"
-      .. tostring(picker_add(card(player, legacy), "shm_ol_v2_from_" .. legacy.index .. "_1") ~= nil)
+      .. registry_assignment(probe(), plain.index, 1).from .. "/"
+      .. tostring(picker_add(card(player, plain), "shm_ol_v2_from_" .. plain.index .. "_1") ~= nil)
   end},
   {id = "pipette-place", locate_at = 3530, click_at = 3550, element = function(player)
     -- A left click on the "+" of the From picker under the pipette: the
     -- planet of the hand joins the places, the "+" stays.
-    return assert(picker_add(card(player, legacy), "shm_ol_v2_from_" .. legacy.index .. "_1"), "Plus of the From picker is missing")
+    return assert(picker_add(card(player, plain), "shm_ol_v2_from_" .. plain.index .. "_1"), "Plus of the From picker is missing")
   end, after = function(player)
-    pipette_place = registry_filter(probe(), legacy.index, 1).from .. "/"
+    pipette_place = registry_assignment(probe(), plain.index, 1).from .. "/"
       .. remote.call("shm-orbital-ui-tests", "debug_pipette_planet", player.index) .. "/"
-      .. tostring(picker_add(card(player, legacy), "shm_ol_v2_from_" .. legacy.index .. "_1") ~= nil)
+      .. tostring(picker_add(card(player, plain), "shm_ol_v2_from_" .. plain.index .. "_1") ~= nil)
   end},
   {id = "pipette-replace", locate_at = 3620, click_at = 3640, element = function(player)
     -- A click on a chosen planet under the pipette replaces it; the planet
     -- of the hand is already chosen, so the clicked one just goes away.
-    return assert(find(card(player, legacy), "shm_ol_v2_from_" .. legacy.index .. "_1__vulcanus"), "Chosen planet is missing")
+    return assert(find(card(player, plain), "shm_ol_v2_from_" .. plain.index .. "_1__vulcanus"), "Chosen planet is missing")
   end, after = function(player)
-    pipette_replace = registry_filter(probe(), legacy.index, 1).from .. "/"
-      .. tostring(picker_add(card(player, legacy), "shm_ol_v2_from_" .. legacy.index .. "_1") ~= nil)
+    pipette_replace = registry_assignment(probe(), plain.index, 1).from .. "/"
+      .. tostring(picker_add(card(player, plain), "shm_ol_v2_from_" .. plain.index .. "_1") ~= nil)
   end},
   {id = "pipette-release", locate_at = 3710, click_at = 3730, control = "pipette", element = function(player)
     -- The pipette key not over a planet or a slot releases the pipette.
-    return assert(find(card(player, legacy), "shm_ol_v2_group_add_" .. legacy.index .. "_1"), "Add group button is missing")
+    return assert(find(card(player, plain), "shm_ol_v2_group_add_" .. plain.index .. "_1"), "Add group button is missing")
   end, after = function(player)
     pipette_released = remote.call("shm-orbital-ui-tests", "debug_pipette_planet", player.index)
   end},
@@ -1085,9 +1078,9 @@ scenario.actions = {
     -- A name that is no space location never reaches the picker (the stand
     -- has no moon: the mapping of a moon is covered by the unit test).
     remote.call("shm-orbital-ui-tests", "debug_pipette", player.index, "muluna")
-    return assert(picker_add(card(player, legacy), "shm_ol_v2_from_" .. legacy.index .. "_1"), "Plus of the From picker is missing")
+    return assert(picker_add(card(player, plain), "shm_ol_v2_from_" .. plain.index .. "_1"), "Plus of the From picker is missing")
   end, after = function(player)
-    pipette_unknown = registry_filter(probe(), legacy.index, 1).from
+    pipette_unknown = registry_assignment(probe(), plain.index, 1).from
   end}
 }
 
@@ -1115,26 +1108,26 @@ function scenario.before(player)
     select(2, pcall(remote.call, OWNER, "on_game_tick")))
   check(checks, "expanded platform row belongs to the production mod", OWNER, row.get_mod())
   check(checks, "platform row is expanded by native input", true, find(row, "shm_ol_row_detail") ~= nil)
-  check(checks, "rediscovery registered the seeded filters", 2, filter_row_count(row, platform.index))
+  check(checks, "rediscovery registered the seeded filters", 2, assignment_row_count(row, platform.index))
   check(checks, "the first row is selected and toggled", true,
-    (find(row, "shm_ol_filter_name_" .. platform.index .. "_1") or {}).toggled)
+    (find(row, "shm_ol_assignment_name_" .. platform.index .. "_1") or {}).toggled)
   check(checks, "no row is being edited before a click", false,
-    (find(row, "shm_ol_filter_edit_" .. platform.index .. "_1") or {}).visible or false)
+    (find(row, "shm_ol_assignment_edit_" .. platform.index .. "_1") or {}).visible or false)
   check(checks, "the reserve pane shows the source group", true,
     find(row, "shm_ol_v2_source_" .. platform.index .. "_1") ~= nil)
   check(checks, "the reserve pane shows no delivery radio: only a transport delivers", true,
     find(row, "shm_ol_v2_sink_" .. platform.index .. "_1") == nil)
-  local add = find(row, "shm_ol_filter_add_" .. platform.index)
-  check(checks, "the add button is an icon button in the list header", "sprite-button/shm_ol_filter_header_" .. platform.index,
+  local add = find(row, "shm_ol_assignment_add_" .. platform.index)
+  check(checks, "the add button is an icon button in the list header", "sprite-button/shm_ol_assignment_header_" .. platform.index,
     add and add.type .. "/" .. add.parent.name or "<missing>")
   local source = find(row, "shm_ol_v2_source_" .. platform.index .. "_1")
   check(checks, "the source is a radio group with the planet option checked", "radiobutton/3/true,false",
     source and source.children[1].type .. "/" .. #source.children .. "/"
       .. tostring(source.children[1].state) .. "," .. tostring(source.children[2].state) or "<missing>")
-  local trash = find(row, "shm_ol_filter_trash_" .. platform.index .. "_1")
+  local trash = find(row, "shm_ol_assignment_trash_" .. platform.index .. "_1")
   check(checks, "every filter row carries a red trash", "red_slot_button", trash and trash.style.name or "<missing>")
   check(checks, "the pane has no big remove button", true, find(row, "shm_ol_v2_remove_" .. platform.index .. "_1") == nil)
-  check(checks, "the legacy giving block is gone", true, find(row, "shm_ol_now") == nil)
+  check(checks, "the old panel giving block is gone", true, find(row, "shm_ol_now") == nil)
   check(checks, "hub providing starts from the seeded state", false, hub.providing_to_other_platforms)
   check(checks, "the iron request slot survived rediscovery with its source planet", '["iron-plate",100,"planet","nauvis"]', slot_json(f1_req, "iron-plate"))
   check(checks, "the item board shows the items and the empty rest of the row", 10, board_slot_count(row, board))
@@ -1215,7 +1208,7 @@ function scenario.checks(player, observed)
     owned = owned and event.owner == OWNER
     if event.name == "shm_ol_v2_block_active" .. block_id then
       checkbox_clicks = checkbox_clicks + 1
-    elseif event.name ~= "shm_ol_v2_quota_" .. legacy.index .. "_1_1__hit_2" then
+    elseif event.name ~= "shm_ol_v2_quota_" .. plain.index .. "_1_1__hit_2" then
       -- The click on the second overlay (the quality step) opens the amount
       -- window; whether the observer sees the overlay before the window's
       -- refresh varies, so it is verified by the window state only.
@@ -1224,25 +1217,25 @@ function scenario.checks(player, observed)
   end
   check(checks, "all native clicks hit real production targets in order", table.concat({
     "shm_ol_overview_button", "shm_ol_row_toggle",
-    "shm_ol_filter_name_" .. platform.index .. "_2",
+    "shm_ol_assignment_name_" .. platform.index .. "_2",
     "shm_ol_v2_supply_" .. platform.index .. "_2__2",
     "shm_ol_v2_proxy_" .. platform.index .. "_2",
-    "shm_ol_filter_pencil_" .. platform.index .. "_2",
-    "shm_ol_filter_kind_" .. platform.index .. "_2",
-    "shm_ol_filter_pick_" .. platform.index .. "_2_transport",
-    "shm_ol_filter_add_" .. platform.index,
-    "shm_ol_filter_name_" .. platform.index .. "_1",
+    "shm_ol_assignment_pencil_" .. platform.index .. "_2",
+    "shm_ol_assignment_kind_" .. platform.index .. "_2",
+    "shm_ol_assignment_pick_" .. platform.index .. "_2_transport",
+    "shm_ol_assignment_add_" .. platform.index,
+    "shm_ol_assignment_name_" .. platform.index .. "_1",
     "shm_ol_v2_source_" .. platform.index .. "_1__2",
     "shm_ol_v2_source_" .. platform.index .. "_1__1",
     "shm_ol_v2_sink_" .. platform.index .. "_1__2",
     "shm_ol_v2_quota" .. block_id .. "__slot_1",
     "shm_ol_v2_block_pencil" .. block_id,
     "shm_ol_v2_group_add_" .. platform.index .. "_1",
-    "shm_ol_filter_name_" .. platform.index .. "_3",
+    "shm_ol_assignment_name_" .. platform.index .. "_3",
     "shm_ol_row_toggle", "shm_ol_row_toggle",
-    "shm_ol_filter_add_" .. legacy.index, "shm_ol_route_planet", "shm_ol_row_name",
+    "shm_ol_assignment_add_" .. plain.index, "shm_ol_route_planet", "shm_ol_row_name",
     -- The click on the inactive slot is raised by its overlay.
-    "shm_ol_v2_quota_" .. legacy.index .. "_1_1__hit_1"
+    "shm_ol_v2_quota_" .. plain.index .. "_1_1__hit_1"
   }, ","), table.concat(names, ","))
   check(checks, "all on_gui_click events belong to the production mod", true, owned)
   check(checks, "a click on a route stop opens the planet in remote view and keeps the modal",
@@ -1295,7 +1288,7 @@ function scenario.checks(player, observed)
     hub_group_sections(linked_group) .. "/" .. group_filter_count(linked_group))
   local state = probe()
   check(checks, "the registry ends with the two seeded filters", 2, #state.v2[tostring(platform.index)].filters)
-  check(checks, "the legacy platform ends with one filter", 1, #state.v2[tostring(legacy.index)].filters)
+  check(checks, "the plain platform ends with one filter", 1, #state.v2[tostring(plain.index)].filters)
   return checks
 end
 

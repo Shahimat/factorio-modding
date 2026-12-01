@@ -65,10 +65,10 @@ end
 
 --- Назначение production-путём мода (dev-only адаптер), предметы — {{имя, минимум}}.
 local function assign(entity, spec)
-  local id = remote.call(TESTS, "debug_filter_add", player.index, entity.surface.platform.index)
+  local id = remote.call(TESTS, "debug_assignment_add", player.index, entity.surface.platform.index)
   local items = {}
   for index, entry in ipairs(spec.items) do items[index] = {name = entry[1], min = entry[2]} end
-  remote.call(TESTS, "debug_filter", player.index, entity.surface.platform.index, {
+  remote.call(TESTS, "debug_assignment", player.index, entity.surface.platform.index, {
     id = id, name = spec.name, kind = spec.kind, from = spec.from, to = spec.to,
     source = spec.source, supply = spec.supply, proxy = false,
     blocks = { {active = true, items = items} },

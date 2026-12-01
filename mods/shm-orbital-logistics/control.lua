@@ -20,7 +20,7 @@ local on_gui_opened = require('src.gui.events.on_gui_opened')
 local on_gui_closed = require('src.gui.events.on_gui_closed')
 local on_gui_hover = require('src.gui.events.on_gui_hover')
 local on_gui_leave = require('src.gui.events.on_gui_leave')
-local on_filter_press = require('src.gui.events.on_filter_press')
+local on_board_press = require('src.gui.events.on_board_press')
 local on_confirm = require('src.gui.events.on_confirm')
 local on_cursor_stack_changed = require('src.gui.events.on_cursor_stack_changed')
 local on_pipette = require('src.gui.events.on_pipette')
@@ -49,7 +49,7 @@ script.on_event(defines.events.on_gui_opened, on_gui_opened.handle)
 script.on_event(defines.events.on_gui_closed, on_gui_closed.handle)
 script.on_event(defines.events.on_gui_hover, on_gui_hover.handle)
 script.on_event(defines.events.on_gui_leave, on_gui_leave.handle)
-script.on_event(constants.INPUT_DRAG, on_filter_press.handle)
+script.on_event(constants.INPUT_DRAG, on_board_press.handle)
 script.on_event(constants.INPUT_CONFIRM, on_confirm.handle)
 script.on_event(constants.INPUT_PIPETTE, on_pipette.handle)
 script.on_event(defines.events.on_player_cursor_stack_changed, on_cursor_stack_changed.handle)
@@ -74,9 +74,8 @@ script.on_event(defines.events.on_space_platform_changed_state, function(event)
   end
 end)
 
--- Домен: смена фильтра секции сбрасывает кеш этой секции или её группы;
--- правка слота ванильной группы, на которую ссылается фильтр v2,
--- пересобирает фильтр.
+-- Домен: правка слота ванильной группы, на которую ссылается назначение,
+-- пересобирает его секции и модель.
 script.on_event(defines.events.on_entity_logistic_slot_changed, on_slot_changed.handle)
 
 -- Изменился набор доступных предметов силы — исследование завершено или
@@ -91,7 +90,6 @@ script.on_event(defines.events.on_forces_merging, on_research.handle)
 script.on_event(defines.events.on_runtime_mod_setting_changed, controller.on_setting_changed)
 
 script.on_init(function()
-  controller.on_init()
   gui.on_init()
   open_button.ensure_all()
   -- Factoriopedia-симуляции не тикают модовые on_tick/on_nth_tick — драйвер
@@ -141,12 +139,9 @@ if debug_build and script.active_mods['shm-ui-test-engine'] then
   require('tests.ui.adapter').register()
 end
 
--- [FROZEN 2026-11-19] The /shm-orbital-lines command and the supply-lines
--- window are removed with the feature freeze; see src/gui/legacy/lines.lua.
-
--- `pass` — пройти контроллером сейчас, не дожидаясь секунды: так тот, кто
--- только что поставил метки скриптом (стенд, другой мод), не даёт ванили
--- отдать груз до первого прохода.
+-- `pass` — пройти контроллером сейчас, не дожидаясь секунды: так стенд или
+-- другой мод, переписавший реестр назначений скриптом, не ждёт до
+-- следующего круга.
 remote.add_interface('shm-orbital-logistics', {
   pass = controller.pass,
   on_sim_tick = gui.on_sim_tick,
@@ -155,10 +150,3 @@ remote.add_interface('shm-orbital-logistics', {
   -- проверить проводку тика (в simulation модовый on_tick не тикает).
   on_game_tick = tick.run,
 })
-
--- Стенд для тестов внутри игры — только в отладочной сборке: сценарии
--- запускает мод `factorio-test`, когда он включён. В релизе `tests/` нет, и
--- установленный у игрока `factorio-test` не заставит мод искать тесты.
-if debug_build and script.active_mods['factorio-test'] then
-  require('tests.ingame.suite')()
-end
