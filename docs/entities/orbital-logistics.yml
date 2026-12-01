@@ -21,7 +21,7 @@ package:
   name: shm-orbital-logistics
   dir: mods/shm-orbital-logistics/
   title: Orbital Logistics
-  version: 1.0.1
+  version: 1.0.2
   version_note: |
     Решение владельца 2026-11-04: целевая версия раунда orbital-02 —
     1.0.0, выход из беты. Релиз 1.0.0 опубликован 2026-11-30 (тикет T7
@@ -41,13 +41,14 @@ package:
   dependencies_note: |
     Мод использует прототипы платформ Space Age и его значок `planet-route.png`
     для пипетки. Флаг `space_travel_required` сам по себе этих прототипов
-    не добавляет (entity `engine-data-stage`). В опубликованной версии 1.0.1
-    зависимость ещё была необязательной.
+    не добавляет (entity `engine-data-stage`). В версии 1.0.1 `space-age`
+    был указан как необязательная зависимость, в 1.0.2 — как обязательная.
   locale: Базовый набор языков, convention `localization`.
   portal: |
     Опубликован 2026-10-30, релиз 0.1.0; релиз 0.1.1 (сворачивание панели
     по фидбеку игрока) — 2026-11-03; релиз 1.0.0 (назначения) — 2026-11-30;
-    релиз 1.0.1 (без легаси, пипетка в удалённом виде) — 2026-12-01 —
+    релизы 1.0.1 (без легаси, пипетка в удалённом виде) и 1.0.2
+    (обязательный Space Age) — 2026-12-01 —
     https://mods.factorio.com/mod/shm-orbital-logistics.
     Страница 1.0.1: `edit_details` с `description=<README.md` (README с
     пунктом об обновлении с 0.1–1.0.0), summary, теги, лицензия, категория
