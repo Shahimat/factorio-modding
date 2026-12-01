@@ -37,18 +37,18 @@ external:
 
 sync:
   index_source: https://raw.githubusercontent.com/Shahimat/ai-prompts/main/prompts/index.yml
-  index_sha: 9ad5662324769c2ffb3ff79e49b7d7db86521436bc18e2d86d15f85ef9b90484
+  index_sha: 2d25c0787006bc85ea1d1b967e448773e96cd10fe4e99e8b6ce40ec6f0321a30
   contract:
     key: agent-operational-contract-v2-1
-    synced_sha: 3c640220e07095899b9d8ceb7cad9d553b615c9fa06e0f6e3e4fbd702f2fca2f
-    synced_at: "2026-12-01"
+    synced_sha: f36894cd3f2306e253cca8333639ea8db394efc32aa8db2bee29e51ad25d53ca
+    synced_at: "2026-12-02"
     parts:
       skills:
         flow: ca140d10fa2cb8819042269898916342c70d916154aff242b85e40f527ba8c2c
         project-docs: c3f9a995d0711c952e59d370ea7d18e49c58f25b1be6c9f3d9bb412272d8446d
         data-structures: 1a32e10c7fa82d0ee72f0930e4f7649ca747a47ed0c54083b605ff1011e7ff40
-        goals: d738297e60eb8037b8483b49c09b21f1616e73c620ee19556ba61f4a2aeebe9e
+        goals: 4a56305b1a7aaaf26f2ca34889700b6f86b62b3d3a1a12d23d6ba9295ebe4ef8
         manuals: fd52e4cdb1e11058ee82f043667741ab55696807263ef3b716b24866781c72f8
         contract-setup: f9c8aa1bbc16ad570da5658cbc9041edd7438089d13bfcb2b42b534573373ac9
         source-sync: 28096b09b1f923ea47fd71ae634390fbb05c92f2351894b06ec05aa34db1a20b
-        skill-builder: ef678ffdf89da51c947d3a2a728126c36fd59be146f3728b52f99a07c3b47e77
+        skill-builder: 5a3dfdca589b7eba318de1de56278bcd706e8a5a461e2db0209dfb71b945e82b
