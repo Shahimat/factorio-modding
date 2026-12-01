@@ -151,6 +151,10 @@ remote.add_interface("shm-ui-test-engine", {
         end
       end
       for index, action in ipairs(actions) do
+        -- Late hooks of a step — tick -> function(player): a step can act
+        -- long after its own click (close a window the click opened, give
+        -- a layout time to settle before the next step finds its target).
+        if action.hooks and action.hooks[age] then action.hooks[age](player) end
         if age == action.locate_at then
           if action.before then action.before(player) end
           targets[index] = action.element and locator.prepare(action.element(player)) or {query = action.query}

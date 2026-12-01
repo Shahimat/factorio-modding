@@ -212,6 +212,19 @@ function adapter.register()
     debug_legacy_pending = function()
       return legacy_cleanup.pending()
     end,
+    -- Dev-only probes of the real hand of the test player: put one piece of
+    -- an item into the hand and read the hand back ('' when empty). Under the
+    -- character controller the simulation player keeps a script-made item,
+    -- so the pipette is checked on the real hand (the orbital profile).
+    debug_cursor_set = function(player_index, name)
+      local player = assert(game.get_player(player_index))
+      return player.cursor_stack.set_stack({ name = name, count = 1 })
+    end,
+    debug_cursor_read = function(player_index)
+      local player = assert(game.get_player(player_index))
+      local stack = player.cursor_stack
+      return stack.valid_for_read and (stack.name .. 'x' .. stack.count) or ''
+    end,
     -- Dev-only: the typed group name through the production confirm path of
     -- the change-group window — the native driver cannot type.
     debug_group = function(player_index, platform_index, id, block, name, whole)

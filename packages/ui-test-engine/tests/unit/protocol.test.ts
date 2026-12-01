@@ -88,16 +88,24 @@ test('assertions compare primitive values without coercion', () => {
 test('real-mod trace requires all three native actions, a pre-capture checkpoint and correct scenario', () => {
   const frame = { x: 100, y: 40, width: 760, height: 600 };
   const checks = [{ name: 'state', actual: true, expected: true }];
+  const stepEvents = (step: string, action: 'mouse_click' | 'control') => [
+    event({ type: 'located', step, position: { x: 1, y: 2 } }),
+    event({ type: 'input', step, action }),
+  ];
   const events: NativeEvent[] = [
     event({ type: 'started', scenario: 'orbital' }),
-    ...['open', 'expand'].flatMap((step) => [
-      event({ type: 'located', step, position: { x: 1, y: 2 } }),
-      event({ type: 'input', step, action: 'mouse_click' }),
-    ]),
+    ...stepEvents('open', 'mouse_click'),
+    ...stepEvents('expand', 'mouse_click'),
     event({ type: 'checkpoint', checks, frame }),
+    // The pipette on the real hand by the steps of the owner's report.
+    ...stepEvents('q-first', 'control'),
+    ...stepEvents('hub-name', 'mouse_click'),
+    ...stepEvents('q-remote', 'control'),
+    ...stepEvents('stop-click', 'mouse_click'),
+    ...stepEvents('q-after-stop', 'control'),
+    ...stepEvents('q-release', 'control'),
     event({ type: 'capture', role: 'before' }),
-    event({ type: 'located', step: 'collapse', position: { x: 1, y: 2 } }),
-    event({ type: 'input', step: 'collapse', action: 'mouse_click' }),
+    ...stepEvents('collapse', 'mouse_click'),
     event({ type: 'result', checks, frame }),
     event({ type: 'capture', role: 'after' }), event({ type: 'complete' }),
   ];

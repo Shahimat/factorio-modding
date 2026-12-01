@@ -43,6 +43,9 @@ const orbital: Profile = {
   window: '1600x1000', viewport: { width: 1920, height: 1080 },
   reference: { x: 64, y: 48, width: 256, height: 64 },
   order: ['started', 'located:open', 'input:open', 'located:expand', 'input:expand', 'checkpoint',
+    'located:q-first', 'input:q-first', 'located:hub-name', 'input:hub-name', 'located:q-remote', 'input:q-remote',
+    'located:stop-click', 'input:stop-click', 'located:q-after-stop', 'input:q-after-stop',
+    'located:q-release', 'input:q-release',
     'capture:before', 'located:collapse', 'input:collapse', 'result', 'capture:after', 'complete'],
 };
 

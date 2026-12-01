@@ -26,6 +26,10 @@ local retired_own_group
 local retired_mirror_group
 local RETIRED_OWN = "⚙ Orbital Logistics — auto #"
 local RETIRED_DEPOT = "⚙ Orbital Logistics — depot #"
+local PLANET_ICON = "shm-ol-planet-"
+-- The real hand of the test player (the character controller keeps a
+-- script-made item in the simulation): what it holds after each Q.
+local hand = {}
 
 local function find(root, name)
   if not (root and root.valid) then return nil end
@@ -56,6 +60,30 @@ end
 
 local function toggle(player)
   return assert(find(row(player), "shm_ol_row_toggle"), "Row toggle is missing")
+end
+
+--- Содержимое курсора тестового игрока: имя предмета с числом или ''.
+local function read_hand(player, key)
+  hand[key] = remote.call("shm-orbital-ui-tests", "debug_cursor_read", player.index)
+end
+
+--- Остановки маршрута строки по порядку расписания.
+local function stops(player)
+  local found = {}
+  local function walk(root)
+    for _, child in ipairs(root.children) do
+      if child.tags.route_stop then found[#found + 1] = child end
+      walk(child)
+    end
+  end
+  walk(assert(find(row(player), "shm_ol_route")))
+  table.sort(found, function(a, b) return a.tags.route_stop < b.tags.route_stop end)
+  return found
+end
+
+--- Кнопка «+» назначений: поднимает наведение, но Q по ней ничего не берёт.
+local function add_button(player)
+  return assert(find(row(player), "shm_ol_assignment_add_" .. platform_index), "Add button is missing")
 end
 
 local function header_center()
@@ -177,6 +205,39 @@ scenario.actions = {
     -- The migration of a save as on_configuration_changed runs it.
     remote.call("shm-orbital-ui-tests", "debug_migrate")
   end},
+  -- The pipette on the real hand, by the steps of the owner's report: Q over
+  -- a stop puts the planet icon into the hand; the hub button switches the
+  -- player to the remote view; Q must keep working there (and after a stop
+  -- click, which is the remote view too). Q off the stops releases the icon.
+  {id = "q-first", locate_at = 125, click_at = 135, control = "pipette", element = function(player)
+    return assert(stops(player)[1], "First route stop is missing")
+  end, after = function(player) read_hand(player, "first") end},
+  {id = "hub-name", locate_at = 145, click_at = 150, element = function(player)
+    return assert(find(row(player), "shm_ol_row_name"), "Platform name button is missing")
+  end, before = function(player) read_hand(player, "first_kept") end,
+    after = function(player) read_hand(player, "after_hub") end,
+    -- The hub window stays open for a while, then closes: at the stand's
+    -- width it covers the right part of the narrowed modal. The player stays
+    -- in the remote view — the condition under test.
+    hooks = { [205] = function(player) player.opened = nil end }},
+  {id = "q-remote", locate_at = 230, click_at = 240, control = "pipette", element = function(player)
+    return assert(stops(player)[1], "First route stop is missing")
+  end, after = function(player) read_hand(player, "remote") end},
+  {id = "stop-click", locate_at = 250, click_at = 260, element = function(player)
+    return assert(stops(player)[2], "Second route stop is missing")
+  end, before = function(player) read_hand(player, "remote_kept") end,
+    after = function(player) read_hand(player, "after_stop") end},
+  {id = "q-after-stop", locate_at = 275, click_at = 285, control = "pipette", element = function(player)
+    return assert(stops(player)[1], "First route stop is missing")
+  end, after = function(player)
+    read_hand(player, "after_stop_q")
+    -- The hub cycle is over: the stops must survive the collapse and the
+    -- refreshes from here on.
+    header_position = header_center()
+    route_elements = route_parts(player)
+  end},
+  {id = "q-release", locate_at = 295, click_at = 305, control = "pipette", element = add_button,
+    after = function(player) read_hand(player, "released") end},
   {id = "collapse", locate_at = 620, click_at = 650, element = function(player)
     local button = toggle(player)
     if negative then button.enabled = false end
@@ -253,8 +314,15 @@ function scenario.checks(player, observed)
     {name = "platform header y stays fixed on collapse", expected = header_position.y, actual = position.y},
     {name = "row collapsed", expected = false, actual = find(item, "shm_ol_row_detail") ~= nil},
     {name = "expand tooltip restored", expected = "shm-orbital-logistics.expand", actual = toggle(player).tooltip[1]},
-    {name = "native GUI targets", expected = "shm_ol_overview_button,shm_ol_row_toggle,shm_ol_row_toggle", actual = table.concat(names, ",")},
-    {name = "native GUI events belong to production mod", expected = true, actual = all_owned}
+    {name = "native GUI targets", expected = "shm_ol_overview_button,shm_ol_row_toggle,shm_ol_row_name,shm_ol_route_planet,shm_ol_row_toggle", actual = table.concat(names, ",")},
+    {name = "native GUI events belong to production mod", expected = true, actual = all_owned},
+    {name = "Q over a route stop puts the planet icon into the hand", expected = PLANET_ICON .. "nauvisx1", actual = hand.first},
+    {name = "the icon stays in the hand", expected = PLANET_ICON .. "nauvisx1", actual = hand.first_kept},
+    {name = "the icon survives the switch to the remote view", expected = PLANET_ICON .. "nauvisx1", actual = hand.after_hub},
+    {name = "Q after the hub button puts the icon into the hand in the remote view", expected = PLANET_ICON .. "nauvisx1", actual = hand.remote},
+    {name = "the icon stays in the hand in the remote view", expected = PLANET_ICON .. "nauvisx1", actual = hand.remote_kept},
+    {name = "Q after a stop click puts the icon into the hand", expected = PLANET_ICON .. "nauvisx1", actual = hand.after_stop_q},
+    {name = "Q off the stops releases the icon", expected = "", actual = hand.released}
   }, player)
 end
 
