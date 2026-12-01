@@ -1,13 +1,3 @@
--- Clean radio group widget: N mutually exclusive options, each a native
--- radiobutton with a caption. No state and no domain knowledge: the selection
--- arrives in props, a change is emitted to the owner as {selected = index}.
--- The game does not group radiobuttons: a click checks the clicked one on
--- its own, and a script write that unchecks the former one raises no event
--- (engine-ui-simulations). So the owner passes the new selection back, and
--- a click on the already selected option changes nothing. The direction
--- prop lays the options out in a row or in a column: the owner sets it by
--- the width it has (decision of the owner, 2026-11-29 — a column when the
--- row does not fit).
 local gui = require('gui-engine.init')
 local layout = require('src.gui.overview_layout')
 

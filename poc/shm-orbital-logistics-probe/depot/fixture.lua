@@ -1,4 +1,3 @@
--- Isolated scratch-world fixtures; never run against a player save.
 local fixture = {}
 
 function fixture.request(entity, item, amount, source, import_from)

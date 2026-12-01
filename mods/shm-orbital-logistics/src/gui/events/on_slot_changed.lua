@@ -1,6 +1,3 @@
--- A logistic slot changed on any entity. An assignment linked to the
--- changed vanilla group is rebuilt in the same tick; the gui model follows
--- through apply.
 local filters = require('prototypes.filters')
 local apply = require('src.gui.modal.shared.apply')
 

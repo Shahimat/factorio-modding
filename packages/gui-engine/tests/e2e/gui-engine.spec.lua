@@ -1,7 +1,7 @@
 local SPEC = require("spec")
 local OPTIONS = require("run-options")
 local VALUE = require("__shm-gui-engine-examples__/gui-engine/value")
-local FIXTURE = "shm-gui-engine-examples" -- shm-gui-engine-examples/control.lua
+local FIXTURE = "shm-gui-engine-examples"
 
 local suite = SPEC.new({name = "gui-engine"})
 local describe, it, test, expect = suite.describe, suite.it, suite.test, suite.expect
@@ -130,7 +130,6 @@ end)
 
 describe("Native API", function()
   suite.afterEach(dispose_fixture)
-  -- Deliberately checks programmatic state/GUI changes, not drag or text input.
   it("separates widget creation properties from runtime slider updates", function(page)
     page:evaluate(function()
       local widgets = native(page).widgets
@@ -197,8 +196,6 @@ end)
 
 describe("Broken render", function()
   suite.afterEach(dispose_fixture)
-  -- A root whose render dies must not freeze the other windows of the engine
-  -- and must come back rebuilt on the next pass, with its own frame kept.
   it("a failed render resets only its root and the next pass rebuilds the tree", function(page)
     local before
     page:evaluate(function()
@@ -224,8 +221,6 @@ describe("Broken render", function()
   end)
 end)
 
--- The final GUI is held until the OUTER capture and isolated process shutdown,
--- including FAIL. The initial PNG comes from a separate clean baseline phase.
 describe("Counter — native input and PNG", function()
   suite.afterEach(function(page) page:screenshot({name = "after"}) end)
 

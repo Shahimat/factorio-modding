@@ -1,11 +1,3 @@
--- The custom input bound to the left mouse button fired: a press. It arrives
--- before the game's own handling of the click, so the drag singleton sees
--- the press on a board slot first. Under the planet pipette (Q put the
--- hidden item "planet icon" into the hand) a press on the "+" of a places
--- picker is the paste itself: the picker's click action runs right here and
--- recreates the "+", so the release of the button lands on no
--- choose-elem-button and the game's chooser never opens — closing it after
--- the click was a race (the stand hung on the open chooser).
 local drag = require('src.gui.modal.shared.drag')
 local pipette = require('src.gui.modal.shared.pipette')
 local engine_api = require('src.gui.engine')

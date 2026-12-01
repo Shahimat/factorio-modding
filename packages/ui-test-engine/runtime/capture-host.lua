@@ -17,8 +17,6 @@ function capture_host.new(options, emit)
   local complete_requested = false
   local completed = false
 
-  -- Этот handler регистрируется при загрузке control.lua в каждом мире.
-  -- Только OUTER вызывает start/update; у INNER нет игрока этого host.
   script.on_event(defines.events.on_udp_packet_received, function(event)
     if not player or game.simulation or completed then return end
     if event.source_port ~= options.node_port or type(event.payload) ~= "string"

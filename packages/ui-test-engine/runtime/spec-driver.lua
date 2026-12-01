@@ -15,7 +15,6 @@ local function emit(event)
   log("SHM_UI_TEST " .. helpers.table_to_json(event))
 end
 
--- A suite must request the terminal capture; otherwise the phase would hang until the Node timeout.
 local function tracked_emit(event)
   if event.type == "capture-request" then capture_requested = true end
   emit(event)

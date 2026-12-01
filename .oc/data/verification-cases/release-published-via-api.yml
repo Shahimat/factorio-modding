@@ -1,0 +1,81 @@
+id: release-published-via-api
+namespace: delivery
+components: [mod-portal]
+title: Релиз уходит на портал через API двухшаговой загрузкой
+scenarios:
+  - given: новый мод, которого на портале ещё нет
+    when: выполняется POST `init_publish` с телом `mod=<name>` и заголовком Bearer
+    then: >-
+      в ответе приходит `upload_url`; POST на него с `file`, `description`,
+      `category`, `license=default_mit` и `source_url` возвращает
+      `success: true` и путь к странице мода
+  - given: мод уже существует на портале
+    when: выполняется POST `init_upload` и затем POST zip на выданный `upload_url`
+    then: 'ответ содержит `success: true`, новый релиз появляется в списке релизов мода'
+  - given: API-ключ без нужного scope
+    when: выполняется запрос
+    then: 'ответ содержит `error: Forbidden` либо `error: InvalidApiKey`, релиз не создаётся'
+  - given: имя мода уже занято на портале
+    when: выполняется `init_publish`
+    then: 'ответ содержит `error: ModAlreadyExists`'
+  - given: ошибка семейства InternalError или Unknown
+    when: инструмент публикации обрабатывает ответ
+    then: повтор идёт с exponential backoff, как просит Wube в usage guidelines
+  - given: мод с заполненной страницей на портале
+    when: >-
+      выполняется POST `edit_details` ключом с usage ModPortal Edit Mods
+    then: >-
+      summary, description, category, tags, license и source_url на странице
+      мода обновляются без выпуска нового релиза
+  - given: API-ключ
+    when: он используется инструментом
+    then: >-
+      ключ читается из переменной окружения и не попадает ни в git, ни в логи
+      инструмента
+verified: false
+verified_at: null
+verified_note: >-
+  Сценарий 1 подтверждён 2026-10-23 публикацией K2-fuels-fork 1.0.0 по
+  `.oc/manuals/publish-new-mod.md` (curl): `init_publish` отдал `upload_url`, загрузка с
+  `license`, `category`, `source_url` и `description` вернула
+  `success: true`, `/api/mods/K2-fuels-fork/full` показывает релиз с тем же
+  SHA-1, что у локального zip. Ключ читался из `.env.local` и в вывод не
+  попал. Сценарий `edit_details` подтверждён тем же днём: POST с
+  `tags=transportation` и `tags=power` (поле повторяется на каждый тег)
+  вернул `success: true`; `/full` показал теги не сразу, а примерно через
+  20 секунд — ответ API кэшируется. Повторено 2026-10-25 публикацией
+  shm-k2-superior-inserters-full-hand-switcher 1.0.0 тем же путём: SHA-1
+  релиза совпал с локальным zip, тег `logistics` через `edit_details`
+  принят. Повторено 2026-10-25 публикацией shm-advanced-belts 1.0.0:
+  SHA-1 совпал, категория `content`, тег `logistics` приняты. Ключ в
+  `.env.local` записан строкой `export …=…` — читать его
+  `source`, а не `grep`. Сценарий `init_upload` подтверждён 2026-10-25
+  релизом shm-advanced-belts 1.0.1: `{"success":true}`, SHA-1 на портале
+  совпал с локальным zip. Повторено 2026-10-27 релизами
+  shm-advanced-belts 1.0.2 и shm-k2-superior-inserters-full-hand-switcher
+  1.0.1 (SHA-1 совпали) и `edit_details` описания второго мода
+  (`description=<README.md`, новый текст на странице через ~25 секунд).
+  Повторено 2026-10-30 первой публикацией shm-orbital-logistics 0.1.0:
+  SHA-1 совпал, категория `utilities`, теги `logistics` и `transportation`,
+  summary через `edit_details` приняты. Повторено 2026-11-03 релизом
+  shm-orbital-logistics 0.1.1 по `.oc/manuals/release-mod.md`: `init_upload` →
+  загрузка zip на `upload_url` → `{"success":true}`, релиз виден в
+  публичном API. Повторено 2026-11-30 релизом shm-orbital-logistics 1.0.0
+  через `npm run publish:mod` (`.oc/manuals/release-mod.md`): `init_upload` →
+  загрузка `dist/shm-orbital-logistics_1.0.0.zip` → версия подтверждена
+  публичным API, SHA-1 релиза на портале совпал с локальным архивом
+  (`eee82e3576a7…`). Сценарий `edit_details` повторён тем же днём: POST с
+  новым `summary` (301 символ) и `description=<README.md` вернул
+  `{"success":true}`, страница показала новые тексты через ~25 секунд, теги,
+  лицензия, категория и `source_url` не изменились (поля в запрос не
+  входили). Ключ читался из `.env.local` (`source` в оболочке для curl) и в
+  вывод не попал. Остальные сценарии (ошибки, backoff) ещё не
+  проверялись — поэтому `verified` остаётся `false`. Повторено
+  2026-12-01 релизом shm-orbital-logistics 1.0.1 тем же путём: версия
+  подтверждена публичным API, SHA-1 совпал (`c22e6628…`), `edit_details`
+  с `description=<README.md` вернул `success: true`, страница показала
+  новый текст через ~25 секунд. При публикации 1.0.2 (2026-12-01) портал
+  принял ZIP, но короткий API за пять попыток ещё не показал версию.
+  Без повторной загрузки `/api/mods/shm-orbital-logistics/full` подтвердил
+  1.0.2 для Factorio 2.1, обязательную зависимость `space-age` и совпадение
+  SHA-1 с локальным архивом (`179104bc…`).

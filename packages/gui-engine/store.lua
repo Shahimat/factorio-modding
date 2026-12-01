@@ -27,7 +27,6 @@ function store.overlaps(first, second)
   return true
 end
 
--- data остаётся исходной таблицей storage; подписчики живут только в локальном объекте.
 function store.new(data, before_change)
   assert(type(data) == "table", "[gui-engine] model table required")
   local listeners = {}

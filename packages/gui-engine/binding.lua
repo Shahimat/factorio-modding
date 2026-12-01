@@ -46,7 +46,6 @@ function binding.resolve(item, context, model, paths)
   return result
 end
 
--- Пропсы экземпляра сериализуемы. Мапперы остаются в view/render, не в storage.
 function binding.props(items)
   assert(items == nil or type(items) == "table", "[gui-engine] props table required")
   local function check(item, seen)

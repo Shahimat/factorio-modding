@@ -40,7 +40,6 @@ remote.add_interface("shm-ui-test-fixture", {
   end
 })
 
--- Единственный путь изменения счётчика — настоящее событие GUI движка.
 script.on_event(defines.events.on_gui_click, function(event)
   if not (event.element and event.element.valid and event.element.name == button_name) then return end
   local count = storage.clicks[event.player_index] + 1

@@ -1,0 +1,34 @@
+key: components
+title: Компоненты проекта Factorio
+summary: Устройство модов, библиотек и инструментов, формат мод-пакета и интерфейс портала; источники, ограничения и связанные проверки.
+records:
+  - id: advanced-belts
+    file: advanced-belts.yml
+    summary: Тиры лент после турбо, маски спрайтов, API переопределений, лоадеры AAI и переключение полной стопки.
+  - id: gui-engine
+    file: gui-engine.yml
+    summary: Общая Lua-библиотека GUI — состояние экземпляров, привязки, дерево компонентов, стили, доставка в мод и границы E2E.
+  - id: k2-fuels
+    file: k2-fuels.yml
+    summary: Форк K2-fuels — объединение категорий топлива у предметов и топок без списка имён транспорта.
+  - id: k2-full-hand-switcher
+    file: k2-full-hand-switcher.yml
+    summary: Переключение полной руки манипуляторов K2 заменой прототипа, сохранение настроек и работа с призраками.
+  - id: logistic-buildings
+    file: logistic-buildings.yml
+    summary: Проектируемый логистический режим зданий — спрос сети, партии дронов, скрытые сундуки и критерии прототипа.
+  - id: mod-package
+    file: mod-package.yml
+    summary: Формат каталога мода и его ZIP — манифест, зависимости, флаги Space Age и исключения из упаковки.
+  - id: mod-portal
+    file: mod-portal.yml
+    summary: Публичный профиль и выпущенные моды, API публикации, права ключа, ограничения сервиса и источники актуальных данных.
+  - id: orbital-logistics
+    file: orbital-logistics.yml
+    summary: Назначения космических платформ, статические секции хаба, диспетчер капсул, модалка и миграция сохранений.
+  - id: repo-toolchain
+    file: repo-toolchain.yml
+    summary: Инструменты монорепозитория — TypeScript, Lua-харнесс, проверки проекта, упаковка, графика и публикация.
+  - id: ui-test-engine
+    file: ui-test-engine.yml
+    summary: Нативный игровой ввод и PNG, профили GUI, приёмка Orbital на обычной карте и хранение доказательств.

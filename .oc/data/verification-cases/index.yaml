@@ -1,0 +1,152 @@
+key: verification-cases
+title: Сценарии проверки
+summary: Ожидаемое поведение модов, инструментов и публикации, способы его проверки и границы подтверждённого.
+skill: factorio-testing
+records:
+  - id: explanation-server-opens-and-reloads
+    file: explanation-server-opens-and-reloads.yml
+    summary: Локальный сервер открывает index.html и перезагружает HTML-объяснения без создания страниц.
+  - id: no-secrets-in-versioned-files
+    file: no-secrets-in-versioned-files.yml
+    summary: В версионируемые файлы не попадает ничего чувствительного
+  - id: toolchain-builds-under-strict-ts
+    file: toolchain-builds-under-strict-ts.yml
+    summary: Инструменты собираются TypeScript в strict-режиме без ослаблений
+  - id: tools-covered-by-unit-tests
+    file: tools-covered-by-unit-tests.yml
+    summary: Логика покрыта юнит-тестами своего скоупа, тесты входят в проверку
+  - id: ui-test-engine-native-poc
+    file: ui-test-engine-native-poc.yml
+    summary: Нативный клик в Counter PoC, подтверждение по PNG и отрицательные пробы на ложный PASS.
+  - id: native-e2e-spec-api
+    file: native-e2e-spec-api.yml
+    summary: Lua describe/it/test/expect, lazy locators, native click, per-test результаты и terminal PNG в отдельных фазах.
+  - id: ui-artifacts-cleanup
+    file: ui-artifacts-cleanup.yml
+    summary: Retention UI-прогонов, удаление временного runtime, защита активных запусков и пруфов из документации.
+  - id: changelog-parses-in-game
+    file: changelog-parses-in-game.yml
+    summary: changelog.txt парсится игрой без ошибок в логе
+  - id: mod-zip-matches-portal-rules
+    file: mod-zip-matches-portal-rules.yml
+    summary: Собранный zip соответствует требованиям портала к артефакту релиза
+  - id: release-published-via-api
+    file: release-published-via-api.yml
+    summary: Релиз уходит на портал через API двухшаговой загрузкой
+  - id: aai-loader-price-divided-in-expensive-mode
+    file: aai-loader-price-divided-in-expensive-mode.yml
+    summary: Делитель цены уменьшает рецепты лоадеров AAI только в режиме expensive
+  - id: aai-loaders-follow-belt-tiers
+    file: aai-loaders-follow-belt-tiers.yml
+    summary: При AAI Loaders у каждого включённого тира есть свой лоадер
+  - id: aai-loaders-unlock-with-belt-technology
+    file: aai-loaders-unlock-with-belt-technology.yml
+    summary: По флажку лоадеры AAI открываются технологиями своих лент
+  - id: advanced-belt-tiers-follow-settings
+    file: advanced-belt-tiers-follow-settings.yml
+    summary: Тиры лент после турбо создаются со скоростью и дальностью из настроек
+  - id: advanced-belts-api-overrides-tiers
+    file: advanced-belts-api-overrides-tiers.yml
+    summary: Другой мод перенастраивает тиры через API ShmAdvancedBelts
+  - id: batch-cycle-keeps-robots-loaded
+    file: batch-cycle-keeps-robots-loaded.yml
+    summary: Заказ и отгрузка идут партиями по будильнику, дроны летают полными
+  - id: building-settings-survive-blueprint-and-copy
+    file: building-settings-survive-blueprint-and-copy.yml
+    summary: Настройки режима переживают чертёж и штатное копирование настроек
+  - id: consumables-delivered-by-request-proxy
+    file: consumables-delivered-by-request-proxy.yml
+    summary: Топливо, патроны и семена доставляются призраком запроса, способ доставки переключается без потерь
+  - id: disabled-tier-is-bridged
+    file: disabled-tier-is-bridged.yml
+    summary: Выключенный тир не создаётся, а цепочка сшивается через него
+  - id: full-hand-mode-survives-blueprint-and-paste
+    file: full-hand-mode-survives-blueprint-and-paste.yml
+    summary: Режим полной руки переживает чертёж и копирование настроек
+  - id: full-hand-switch-keeps-inserter-settings
+    file: full-hand-switch-keeps-inserter-settings.yml
+    summary: Переключение режима полной руки не теряет настройки манипулятора
+  - id: full-stack-switch-keeps-loader-settings
+    file: full-stack-switch-keeps-loader-settings.yml
+    summary: Переключение режима полной стопки не теряет настройки лоадера
+  - id: gui-engine-reactive-components
+    file: gui-engine-reactive-components.yml
+    summary: Локальные состояния, readonly props и кеш; закрытый root блокирует рендер без dirty-флагов.
+  - id: gui-engine-native-examples
+    file: gui-engine-native-examples.yml
+    summary: "Counter/ValuePair/EventCounter: native input, кеш и PNG; регрессии API, readonly и восстановления дерева."
+  - id: hidden-chests-follow-building-lifecycle
+    file: hidden-chests-follow-building-lifecycle.yml
+    summary: Скрытые сундуки живут ровно столько, сколько здание, и ни один предмет не пропадает
+  - id: k2-fuels-burn-as-chemical
+    file: k2-fuels-burn-as-chemical.yml
+    summary: Топливо K2 горит везде, где принимается химическое топливо
+  - id: loaders-stack-and-wait-for-full-stack
+    file: loaders-stack-and-wait-for-full-stack.yml
+    summary: Лоадеры кладут стопки на ленту и по умолчанию ждут полную стопку
+  - id: logistic-mode-available-on-any-building
+    file: logistic-mode-available-on-any-building.yml
+    summary: Логистический режим включается на любом подходящем здании без кода под конкретный мод
+  - id: logistic-panel-reports-building-state
+    file: logistic-panel-reports-building-state.yml
+    summary: Панель здания объясняет, почему здание стоит, и даёт все настройки режима
+  - id: mod-loads-in-target-factorio
+    file: mod-loads-in-target-factorio.yml
+    summary: Мод загружается в целевой мажорной версии игры и не загружается в чужой
+  - id: mod-name-carries-author-prefix
+    file: mod-name-carries-author-prefix.yml
+    summary: Каждый мод несёт авторскую приписку shm- в name, форк — суффикс -fork, title без ника, и проходит ограничения портала
+  - id: mod-script-fits-tick-budget
+    file: mod-script-fits-tick-budget.yml
+    summary: Скрипт мода укладывается в тиковый бюджет на базе из 10 000 зданий
+  - id: orbital-row-expands-by-native-input
+    file: orbital-row-expands-by-native-input.yml
+    summary: Раскрытие и сворачивание строки платформы настоящими кликами, проверка заголовка и детальной части по PNG.
+  - id: orbital-v2-detail-edits
+    file: orbital-v2-detail-edits.yml
+    summary: Редактирование назначений в карточке платформы, места и получатели, группы предметов и качество, окно количества, перенос и пипетка.
+  - id: orbital-assignment-planet-exchange
+    file: orbital-assignment-planet-exchange.yml
+    summary: Обмен с планетой по назначениям — ракетное пополнение, выдача площадке, включение секций и замка по месту.
+  - id: orbital-assignment-pod-exchange
+    file: orbital-assignment-pod-exchange.yml
+    summary: Доставка капсулами между платформами — выбор получателя и поставщика, недостача, приоритет заборщиков и отсутствие циклов.
+  - id: orbital-one-item-one-assignment
+    file: orbital-one-item-one-assignment.yml
+    summary: Принадлежность пары «предмет + качество» одному назначению и разрешение конфликтов после правки общей группы.
+  - id: orbital-dispatcher-fits-tick-budget
+    file: orbital-dispatcher-fits-tick-budget.yml
+    summary: Бюджет тика и распределение капсул на множестве платформ с назначениями; замеры насыщенного и холостого хода.
+  - id: orbital-route-stop-opens-remote-view
+    file: orbital-route-stop-opens-remote-view.yml
+    summary: Клик по остановке расписания открывает поверхность планеты в удалённом виде.
+  - id: orbital-platform-name-opens-hub
+    file: orbital-platform-name-opens-hub.yml
+    summary: Открытие хаба по имени платформы из разных видов, сужение и возврат модалки.
+  - id: orbital-hub-chooser-stays-open
+    file: orbital-hub-chooser-stays-open.yml
+    summary: Сохранение открытого окна выбора предмета в хабе при фоновых проходах мода.
+  - id: orbital-mod-off-releases-hubs
+    file: orbital-mod-off-releases-hubs.yml
+    summary: Снятие и восстановление секций хаба при выключении мода, одноразовая очистка следов снятых схем при обновлении сохранения.
+  - id: orbital-overview-button-matches-mod-gui
+    file: orbital-overview-button-matches-mod-gui.yml
+    summary: Кнопка Orbital в общей рамке mod-gui, перенос старой кнопки и сохранность соседних кнопок.
+  - id: orbital-overview-layout-stays-stable
+    file: orbital-overview-layout-stays-stable.yml
+    summary: Обычное раскрытие меняет высоту карточки, но не положение окна, ширину viewport и колонок; лишних рамок, padding и горизонтального scroll нет.
+  - id: orbital-route-shows-schedule-loop
+    file: orbital-route-shows-schedule-loop.yml
+    summary: Остановки и плечи цикла, подсветка, окно длинного маршрута и пипетка; динамика перелётов после перехода на модалку не перепроверена.
+  - id: production-follows-network-demand
+    file: production-follows-network-demand.yml
+    summary: Здание производит, только пока запас в сети меньше цели
+  - id: robot-capacity-override-is-name-agnostic
+    file: robot-capacity-override-is-name-agnostic.yml
+    summary: Переопределение вместимости дронов работает по всем прототипам и технологиям, без имён
+  - id: superior-inserters-wait-for-full-hand
+    file: superior-inserters-wait-for-full-hand.yml
+    summary: Превосходные манипуляторы K2 по умолчанию ждут полную руку
+  - id: vehicles-run-on-chemical-fuel
+    file: vehicles-run-on-chemical-fuel.yml
+    summary: Транспорт K2 снова ездит на ванильном топливе

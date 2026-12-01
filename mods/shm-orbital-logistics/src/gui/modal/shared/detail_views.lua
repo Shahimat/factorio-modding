@@ -1,10 +1,3 @@
--- Display fragments of the v2 assignment pane by assignment kind: places,
--- intake (the source radio buttons, or supply with the proxy checkbox), item
--- groups (vanilla logistic groups or inline lists, each like a hub section
--- with a board) and state. Plain node tables without game reads; interactive
--- nodes carry the actions of PlatformDetail, the component that returns
--- them.
-
 local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
 local Label = require('src.gui.modal.components.label_gui')
@@ -14,10 +7,6 @@ local AssignmentBoard = require('src.gui.modal.widget.assignment_board_gui')
 
 local views = {}
 
---- Поднять события наведения у всех flow-узлов дерева: flow сообщают о
---- наведении только на собственной площади. Курсор, входящий в деталь
---- извне, сначала попадает на такую площадь и снимает устаревший перенос
---- слота (кнопку отпустили вне доски) — раньше, чем на слот.
 function views.raise_flows(node)
   if type(node) ~= 'table' then
     return node
@@ -43,8 +32,6 @@ local function caption(key)
   return { component = Label.name, key = key, props = { caption = { constants.PREFIX .. '.' .. key }, style = 'caption_label' } }
 end
 
---- Одна колонка мест: подпись и пикер («+» и выбранные планеты) — слоты
---- размера слотов доски, по ширине колонки.
 local function place_column(row, role, label_key, width)
   return section({
     caption(label_key),
@@ -62,9 +49,6 @@ local function place_column(row, role, label_key, width)
   })
 end
 
---- Получатель груза транспорта на «Куда» — радиокнопки «Отдаём: Планете /
---- Платформам / Любому» (решение владельца 2026-11-28): площадке по её
---- запросу, платформам капсулами мода или любому.
 local function sink_column(row, width)
   return section({
     caption('pane-sink'),
@@ -86,9 +70,6 @@ local function sink_column(row, width)
   })
 end
 
---- Источник пополнения — радиокнопки «Планеты / Платформы / Любой
---- источник», как «Импорт с» в окне хаба: у запаса — во всю панель, у
---- транспорта — под «Откуда» в левой колонке мест.
 local function source_column(row, width)
   return section({
     caption('pane-source'),
@@ -110,10 +91,6 @@ local function source_column(row, width)
   })
 end
 
---- Места по типу: запас — «Откуда», транспорт — «Откуда» и «Куда» в две
---- колонки, склад — «Где». Колонки выровнены по содержимому (решение
---- владельца 2026-11-29): слева под «Откуда» стоит «Источник», справа под
---- «Куда» — получатель груза, и ряд не разъезжается по высоте.
 function views.places(row, inner)
   if row.kind == 'transport' then
     local half = math.floor((inner - layout.SECTION_GAP) / 2)
@@ -133,10 +110,6 @@ function views.places(row, inner)
   return section({ place_column(row, 'from', row.kind == 'depot' and 'pane-where' or 'pane-from', inner) })
 end
 
---- Пополнение: у запаса — источник радиокнопками (планет может быть
---- несколько — их выбирает пикер выше); у склада — кого снабжает, тоже
---- радиокнопками, и прокси. Источника транспорта здесь нет: он стоит в
---- колонке мест (views.places).
 function views.intake(row, inner)
   if row.kind == 'reserve' then
     return source_column(row, inner)
@@ -182,10 +155,6 @@ function views.intake(row, inner)
   })
 end
 
---- Одна группа предметов — как секция хаба: включение, имя группы (без
---- имени — «[Группа не назначена]»), карандаш, открывающий окно «Изменить
---- логистическую группу», и красная урна, снимающая группу с назначения;
---- под заголовком доска слотов; урна — квадратом с карандаш, вплотную за ним.
 function views.block(row, block, inner)
   local id = '_' .. row.platform .. '_' .. row.index .. '_' .. block.index
   local tags = { assignment = row.index, block = block.index }
@@ -218,7 +187,6 @@ function views.block(row, block, inner)
             style = 'slot_button', style_mods = { size = layout.BLOCK_PENCIL },
           },
           {
-            -- Right after the pencil, the same square: no spring between them.
             type = 'sprite-button', name = 'shm_ol_v2_block_trash' .. id,
             sprite = constants.SPRITE_REMOVE, tooltip = { constants.PREFIX .. '.block-remove-tooltip' },
             tags = tags, on_click = 'block_remove', raise_hover_events = true,
@@ -231,10 +199,7 @@ function views.block(row, block, inner)
         props = {
           name = 'shm_ol_v2_quota' .. id,
           items = block.items,
-          -- Live item data for the slots: name, stock on the hub, in transit.
           live = block.live,
-          -- A short slot goes red only where the assignment can take the
-          -- item now and the block is on.
           accepts = row.intake_open == true and block.active ~= false,
           available = row.available,
           available_version = row.available_version,
@@ -248,9 +213,6 @@ function views.block(row, block, inner)
   }
 end
 
---- Предметы назначения — группы, каждая со своей доской; внизу широкая
---- кнопка «Добавить группу» — всегда: групп может быть сколько угодно,
---- пустые остаются, пока их не снимут урной.
 function views.items(row, inner)
   local children = {
     {
@@ -262,8 +224,6 @@ function views.items(row, inner)
   for _, block in ipairs(row.blocks or {}) do
     children[#children + 1] = views.block(row, block, inner)
   end
-  -- The button keeps a key of its own: it must survive added and removed
-  -- groups as the same element.
   children[#children + 1] = {
     type = 'button', key = 'add', name = 'shm_ol_v2_group_add_' .. row.platform .. '_' .. row.index,
     caption = { constants.PREFIX .. '.block-add-group' },
@@ -273,9 +233,6 @@ function views.items(row, inner)
   return section(children)
 end
 
---- Состояние выбранного назначения — одна строка: точка-статус, фаза по
---- текущему месту и «в пути»; пояснений на предмет нет. Красная строка —
---- только когда назначение записано на хаб частично.
 function views.state(row, inner)
   local children = {
     caption('pane-state'),
@@ -298,11 +255,7 @@ function views.state(row, inner)
       },
     }
   end
-  -- One item — one assignment: an item kept by another assignment of the
-  -- platform, and an addition refused for that reason, as red lines.
   for _, notice in ipairs(row.notices or {}) do
-    -- The pair "item + quality" as the game's own rich text: with the
-    -- quality for another quality than normal.
     local rich = notice.quality and notice.quality ~= 'normal'
       and ('[item=' .. notice.item .. ',quality=' .. notice.quality .. ']') or ('[item=' .. notice.item .. ']')
     children[#children + 1] = {

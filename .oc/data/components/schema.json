@@ -1,0 +1,731 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Компонент проекта Factorio",
+  "description": "Устройство компонента, источники и границы применения. Мод, библиотека, инструментарий, формат пакета и внешний сервис имеют разные предметные поля. Результаты проверок хранятся в verification-cases.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "kind", "namespace", "version", "title", "summary", "verification_cases"],
+  "properties": {
+    "id": { "$ref": "#/$defs/id", "description": "Постоянный идентификатор компонента; совпадает с именем файла без .yml." },
+    "kind": { "enum": ["mod", "library", "toolchain", "format", "service"], "description": "Что описано: мод, общая библиотека, инструментальный контур, формат или внешний сервис." },
+    "namespace": { "enum": ["mods", "platform", "delivery"], "description": "Область из .oc/project.yml: устройство модов, инфраструктура разработки или доставка." },
+    "version": { "$ref": "#/$defs/line", "description": "Версия описания компонента; у внешнего сервиса — поколение API. Версия выпускаемого мода задаётся его info.json." },
+    "title": { "$ref": "#/$defs/line", "description": "Человекочитаемое название компонента." },
+    "summary": { "$ref": "#/$defs/line", "description": "Назначение компонента одной строкой." },
+    "spec": { "type": "string", "pattern": "^(none|specs/[^/]+\\.md)$", "description": "Входящее ТЗ от корня репозитория; none — отдельного ТЗ нет." },
+    "spec_note": { "$ref": "#/$defs/text", "description": "Происхождение требований, решения владельца и граница между проектируемым и реализованным." },
+    "verification_cases": { "$ref": "#/$defs/ids", "description": "Идентификаторы связанных проверок из .oc/data/verification-cases/; обратная ссылка кейса — components." },
+    "components": { "$ref": "#/$defs/ids", "description": "Идентификаторы связанных записей из .oc/data/components/." },
+    "engine_facts": { "$ref": "#/$defs/ids", "description": "Темы наблюдений об игре из .oc/data/engine-facts/, на которых основано устройство компонента." },
+    "manuals": { "$ref": "#/$defs/ids", "description": "Имена процедур .oc/manuals/<имя>.md для использования или проверки компонента." },
+    "goals": {
+      "type": "array", "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^\\.oc/goals/(goal|program)--[a-z0-9]+(-[a-z0-9]+)*\\.yaml$" },
+      "description": "Пути к существующим целям и программам, которые ведут оставшуюся работу."
+    },
+    "skills": { "$ref": "#/$defs/ids", "description": "Имена проектных skills в .agents/skills/ с правилами для компонента." },
+    "features_enabled": { "$ref": "#/$defs/ids", "description": "Возможности компонента в описанном объёме. Для проектируемого мода — возможности по ТЗ, а не свидетельство их приёмки." },
+    "features_disabled": { "$ref": "#/$defs/ids", "description": "Возможности, исключённые из описанного объёма или не используемые проектом." },
+    "paths": { "$ref": "#/$defs/pathRoles", "description": "Карта исходников, фикстур и проверок: путь от корня репозитория → назначение." },
+
+    "origin": { "$ref": "#/$defs/origin", "description": "Оригинал форка либо аналоги, происхождение реализации и лицензионные основания." },
+    "package": { "$ref": "#/$defs/modPackage", "description": "Манифест поставляемого мода и предметные пояснения к нему, либо требования к ещё не созданному пакету." },
+    "tiers": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/tier" }, "description": "Исходный баланс Advanced Belts по порядку тиров, от первого после турбо." },
+    "tiers_note": { "$ref": "#/$defs/text", "description": "Происхождение таблицы тиров, канон текущих значений и согласованные отличия от ТЗ." },
+    "prototypes": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "naming": { "$ref": "#/$defs/text", "description": "Как именуются прототипы тира и лоадера AAI." },
+        "player_names": { "$ref": "#/$defs/text", "description": "Как игроку показываются названия технологий и лоадеров." },
+        "speed": { "$ref": "#/$defs/text", "description": "Пересчёт пропускной способности в скорость прототипа и шаг движка." },
+        "graphics": { "$ref": "#/$defs/text", "description": "Источник спрайтов, построение слоёв и масок для тира." },
+        "recipes": { "$ref": "#/$defs/text", "description": "Состав, категории и условия изготовления рецептов." },
+        "disabled_tier": { "$ref": "#/$defs/text", "description": "Что происходит с рецептами и цепочкой при пропуске тира." },
+        "upgrades": { "$ref": "#/$defs/text", "description": "Порядок улучшений и взаимодействие с другими модами." }
+      }, "required": ["naming", "graphics", "recipes", "upgrades"],
+      "description": "Генерация предметов, сущностей, рецептов и технологий лент."
+    },
+    "stages": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "settings": { "$ref": "#/$defs/text", "description": "Объявление настроек мода." },
+        "data": { "$ref": "#/$defs/text", "description": "Что публикуется для зависимых модов на стадии data." },
+        "data_updates": { "$ref": "#/$defs/text", "description": "Построение тиров и переработки после вызовов API." },
+        "data_final_fixes": { "$ref": "#/$defs/text", "description": "Правки готовых прототипов в конце стадии данных." }
+      }, "required": ["settings", "data", "data_updates", "data_final_fixes"],
+      "description": "Разделение работы мода по стадиям загрузки Factorio."
+    },
+    "api": {
+      "oneOf": [
+        { "type": "string", "pattern": "^packages/[^/]+/README\\.md$" },
+        { "$ref": "#/$defs/beltApi" }
+      ], "description": "У библиотеки — путь к публичному API, у Advanced Belts — интерфейс конфигурации тиров."
+    },
+    "aai": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "loaders": { "$ref": "#/$defs/text", "description": "Создание подходящих лоадеров включённых тиров." },
+        "loaders_in_belt_technologies": { "$ref": "#/$defs/text", "description": "Перенос открытия рецепта лоадера в технологию его ленты." },
+        "price_divisor": { "$ref": "#/$defs/text", "description": "Удешевление рецептов и пересборка переработки в expensive." },
+        "runtime_contract": { "$ref": "#/$defs/text", "description": "Что рантайм AAI ожидает от лоадера и его скрытой трубы." }
+      }, "required": ["loaders", "loaders_in_belt_technologies", "price_divisor", "runtime_contract"],
+      "description": "Интеграция тиров лент с AAI Loaders."
+    },
+    "loader_stacking": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "scope": { "$ref": "#/$defs/text", "description": "Типы прототипов, на которые распространяется механика." },
+        "stacking": { "$ref": "#/$defs/text", "description": "Настройка стопок на ленте." },
+        "full_stack": { "$ref": "#/$defs/text", "description": "Режим ожидания и пара вариантов прототипа." },
+        "switch": { "$ref": "#/$defs/text", "description": "Как заменяются лоадер, призрак и труба без потери состояния." },
+        "controls": { "$ref": "#/$defs/text", "description": "Клавиша и панель переключения, чертежи и копирование." }
+      }, "required": ["scope", "stacking", "full_stack", "switch", "controls"],
+      "description": "Стопки и переключение ожидания у лоадеров."
+    },
+    "settings_lock": { "$ref": "#/$defs/text", "description": "Как зависимый мод может зафиксировать стартовые настройки и какие значения игнорирует движок." },
+    "settings": { "oneOf": [{ "$ref": "#/$defs/textList" }, { "$ref": "#/$defs/buildingSettings" }], "description": "Настройки мода, область действия и эффект; у Logistic Buildings — проектируемые стартовые и изменяемые в игре настройки." },
+    "testing": { "oneOf": [{ "$ref": "#/$defs/text" }, { "$ref": "#/$defs/libraryTests" }], "description": "Наборы проверок мода или разделение unit/E2E библиотеки с командами, результатами и границами." },
+    "graphics_tool": { "$ref": "#/$defs/text", "description": "Источник масок и команда подготовки графики лент." },
+    "mechanics": { "oneOf": [{ "$ref": "#/$defs/fuelMerge" }, { "$ref": "#/$defs/inserterSwitch" }], "description": "Основная механика мода K2: слияние топливных категорий или смена варианта манипулятора." },
+    "compatibility": { "$ref": "#/$defs/text", "description": "Какие объекты сторонних модов подхватываются и какие свойства сохраняются." },
+
+    "scope": { "oneOf": [{ "$ref": "#/$defs/text" }, { "$ref": "#/$defs/buildingScope" }], "description": "Границы компонента. Для Logistic Buildings отдельно перечислены поддерживаемые и исключённые объекты." },
+    "compatibility_rule": { "$ref": "#/$defs/text", "description": "Определение устройств по свойствам прототипа, целевые сочетания модов и ограничения поверхностей." },
+    "building_types": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "producer": { "$ref": "#/$defs/text", "description": "Машины с выбираемым рецептом." },
+        "furnace": { "$ref": "#/$defs/text", "description": "Печи с автоматическим выбором рецепта." },
+        "lab": { "$ref": "#/$defs/text", "description": "Заказ колб текущего исследования." },
+        "mining_drill": { "$ref": "#/$defs/text", "description": "Выход твёрдой продукции бура и его буфер." },
+        "burner_only": { "$ref": "#/$defs/text", "description": "Доставка топлива и вывоз отработанного для зданий с топкой." },
+        "turret": { "$ref": "#/$defs/text", "description": "Обслуживание турелей и артиллерии боеприпасами." },
+        "agricultural_tower": { "$ref": "#/$defs/text", "description": "Заказ семян и отгрузка урожая." },
+        "rocket_silo": { "$ref": "#/$defs/text", "description": "Граница между заказом компонентов ракеты и её грузом." },
+        "note": { "$ref": "#/$defs/text", "description": "Общая классификация устройств без списка имён." }
+      }, "description": "Модель обслуживания каждого класса зданий."
+    },
+    "io_model": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "solid_ingredient": { "$ref": "#/$defs/text", "description": "Источник твёрдого ингредиента." },
+        "fluid": { "$ref": "#/$defs/text", "description": "Способ подвода жидкостей." },
+        "fuel": { "$ref": "#/$defs/text", "description": "Источник топлива." },
+        "ammo": { "$ref": "#/$defs/text", "description": "Источник патронов." },
+        "seed": { "$ref": "#/$defs/text", "description": "Источник семян." },
+        "main_product": { "$ref": "#/$defs/text", "description": "Режим отгрузки главного продукта." },
+        "other_products": { "$ref": "#/$defs/text", "description": "Режим отгрузки побочных продуктов." },
+        "off_quality_product": { "$ref": "#/$defs/text", "description": "Отгрузка продукта иного качества." },
+        "note": { "$ref": "#/$defs/text", "description": "Учёт внешних входов, локальных выходов и гибридных схем." }
+      }, "description": "Каналы входа и выхода здания."
+    },
+    "hidden_chests": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "prototypes": { "$ref": "#/$defs/textList", "description": "Типы служебных сундуков." },
+        "requirements": { "$ref": "#/$defs/textList", "description": "Ограничения прототипов, вместимости и взаимодействия." },
+        "creation": { "$ref": "#/$defs/text", "description": "Когда нужен каждый сундук и как переносится его содержимое." }
+      }, "required": ["prototypes", "requirements", "creation"],
+      "description": "Назначение и жизненный цикл служебных сундуков."
+    },
+    "availability": { "$ref": "#/$defs/text", "description": "Как открытые рецепты логистических сундуков определяют доступные режимы." },
+    "request_proxy": { "$ref": "#/$defs/text", "description": "Доставка и изъятие расходников призраком запроса, область работы роботов и исключения." },
+    "demand_model": { "$ref": "#/$defs/text", "description": "Расчёт запаса и спроса сети по предмету и качеству, условия включения производителя." },
+    "batch_cycle": { "$ref": "#/$defs/batchCycle", "description": "Состояния пакетного заказа, пробуждения, пороги и отгрузка." },
+    "panel": { "$ref": "#/$defs/text", "description": "Поля панели здания, отображаемый статус и объяснения простоя." },
+    "robot_capacity": { "$ref": "#/$defs/text", "description": "Расчёт вместимости дронов и влияние на дерево исследований." },
+    "lifecycle": { "$ref": "#/$defs/text", "description": "Постройка и снос зданий, сохранность предметов, копирование и состояние в мультиплеере." },
+    "performance_budget": { "$ref": "#/$defs/text", "description": "Целевой бюджет тика для зданий и способ распределения обходов." },
+    "version_compat_layer": { "$ref": "#/$defs/text", "description": "Решение о совместимости с разными дорожками Factorio и его источник." },
+    "future_ideas": { "$ref": "#/$defs/text", "description": "Идеи из ТЗ за пределами принятого объёма; не задачи очереди и не готовые функции." },
+
+    "controller": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "slices": { "$ref": "#/$defs/text", "description": "Каденс и кеш порций платформ, обновление орбит и модели окна." },
+        "lifecycle": { "$ref": "#/$defs/text", "description": "Миграция сохранений, снятие секций и повторное включение мода." }
+      }, "required": ["slices", "lifecycle"], "description": "Порции и жизненный цикл контроллера Orbital Logistics."
+    },
+    "retired_schemes": { "$ref": "#/$defs/text", "description": "История снятых схем Orbital, распознавание следов и одноразовая очистка старых сохранений." },
+    "v2_scheme": { "$ref": "#/$defs/text", "description": "Устройство назначений платформы, данные карты, границы восстановления реестра, блоки предметов и взаимодействие с GUI." },
+    "assignment_scheme": { "$ref": "#/$defs/text", "description": "Исполнение назначений: секции req/hold, обмен с планетой и платформами, учёт капсул, качества и бюджета." },
+    "architecture": { "$ref": "#/$defs/text", "description": "Границы отображения, внутренней логики мода и регистрации событий." },
+    "overview_button": { "$ref": "#/$defs/text", "description": "Размещение и перенос кнопки открытия обзора." },
+    "overview_layout": { "$ref": "#/$defs/text", "description": "Геометрия модалки и карточек, раскрытие и совместное размещение с окном хаба." },
+    "overview_route": { "$ref": "#/$defs/text", "description": "Петля расписания, окно длинного маршрута, навигация и неоднозначные участки полёта." },
+    "terms": { "$ref": "#/$defs/text", "description": "Термины интерфейса мода и соответствие названиям в локалях игры." },
+    "tips": { "$ref": "#/$defs/text", "description": "Страница мода в советах и подсказках игры." },
+    "art": { "$ref": "#/$defs/text", "description": "Происхождение иллюстраций и глифов, назначение и воспроизводимый способ генерации." },
+    "debug": { "$ref": "#/$defs/text", "description": "Как определяется отладочная сборка и почему тестовый код недоступен в ZIP." },
+    "ui_test_adapter": { "$ref": "#/$defs/text", "description": "Что игровой стенд может подготовить, измерить и считать через dev-only remote." },
+    "places_picker": { "$ref": "#/$defs/text", "description": "Компонент выбора мест и взаимодействие с назначением." },
+    "native_ui_testing": { "$ref": "#/$defs/text", "description": "Что принято нативным вводом в каждом профиле, где используется адаптер и что остаётся непроверенным." },
+    "remote_interface": { "$ref": "#/$defs/text", "description": "Публичный runtime-вызов мода и его эффект." },
+
+    "schema": {
+      "type": "object", "additionalProperties": false, "required": ["source", "field"],
+      "properties": {
+        "source": { "type": "string", "pattern": "\\.lua$", "description": "Путь к модулю Lua с версией сохраняемых данных." },
+        "field": { "$ref": "#/$defs/line", "description": "Имя константы в этом модуле." }
+      }, "description": "Указатель на версию формата сохранённых экземпляров GUI."
+    },
+    "state": { "$ref": "#/$defs/text", "description": "Где сохраняются экземпляры, модель и подписки GUI." },
+    "reactivity": { "$ref": "#/$defs/text", "description": "Что запускает обход и рендер, как учитывается кеш." },
+    "component_tree": { "$ref": "#/$defs/text", "description": "Дерево экземпляров gui-engine: ключи, согласование, события, удаление и восстановление после ошибки." },
+    "styles": { "$ref": "#/$defs/text", "description": "Стили native-узлов, повторное применение и сброс свойств." },
+    "static": { "$ref": "#/$defs/text", "description": "Версионированные свойства native-узла, не участвующие в сравнении каждого прохода." },
+    "delivery": { "$ref": "#/$defs/text", "description": "Как исходники библиотеки включаются в мод и изолированные тестовые пакеты." },
+
+    "structure": { "$ref": "#/$defs/pathRoles", "description": "Каталоги и конфигурационные файлы монорепозитория с их назначением." },
+    "language_split": {
+      "type": "object", "additionalProperties": false, "required": ["mod_sources", "tooling", "rationale"],
+      "properties": {
+        "mod_sources": { "$ref": "#/$defs/line", "description": "Язык исполняемого игрой кода." },
+        "tooling": { "$ref": "#/$defs/line", "description": "Язык инструментов вне игры." },
+        "rationale": { "$ref": "#/$defs/text", "description": "Почему проведена граница рантаймов и где нужны исключения." }
+      }, "description": "Разделение языков модов и инструментов."
+    },
+    "agent_protection": {
+      "type": "object", "additionalProperties": false, "required": ["settings", "owner", "mechanism", "limitations", "evidence"],
+      "properties": {
+        "settings": { "$ref": "#/$defs/line", "description": "Конфиг действующих ограничений инструмента." },
+        "owner": { "$ref": "#/$defs/text", "description": "Кто управляет проектным конфигом." },
+        "mechanism": { "$ref": "#/$defs/text", "description": "Механизм ограничений, отдельно от правил документации." },
+        "limitations": { "$ref": "#/$defs/text", "description": "Границы прежних проб; что они не доказывают." },
+        "evidence": { "$ref": "#/$defs/text", "description": "Дата, происхождение и метод проведённых проб." }
+      }, "description": "Проектный конфиг агента и исторические наблюдения о его действии."
+    },
+    "typescript_requirements": {
+      "type": "object", "additionalProperties": false, "required": ["strict", "note"],
+      "properties": {
+        "strict": { "type": "boolean", "description": "Обязательность строгого режима TypeScript." },
+        "note": { "$ref": "#/$defs/text", "description": "Где настроена строгость и как сохраняется гарантия." }
+      }, "description": "Требования к типизации инструментов."
+    },
+    "runtime": { "$ref": "#/$defs/repoRuntime", "description": "Требования к Node, исполнение TypeScript и внешние инструменты." },
+    "tools_implemented": {
+      "type": "object", "additionalProperties": false, "minProperties": 1,
+      "properties": { "npm-scripts": { "$ref": "#/$defs/text", "description": "Где объявлены команды пакета и как разделены скоупы запуска." } },
+      "patternProperties": { "^(tools|packages)/[A-Za-z0-9._/-]+$": { "$ref": "#/$defs/text", "description": "Что делает инструмент по указанному пути и чем ограничен результат." } },
+      "description": "Реализованные инструменты: скрипты npm, исходник инструмента или пакет и его ответственность."
+    },
+    "ingame_test_stand": { "$ref": "#/$defs/ingameStand", "description": "Устройство, происхождение и границы сохранившегося контура FactorioTest." },
+    "editor_tooling": { "$ref": "#/$defs/editorTools", "description": "Интеграция редактора с Factorio, альтернативы и пересечение с собственными инструментами." },
+    "note_on_features": { "$ref": "#/$defs/text", "description": "Где находятся связанные спецификации и задачи по возможностям инструментария." },
+    "dev_dependencies": { "$ref": "#/$defs/npmRoles", "description": "Назначение dev-зависимостей; состав и версии пакетов задаёт package.json." },
+    "external_deps_considered": { "$ref": "#/$defs/npmRoles", "description": "Рассмотренные внешние пакеты и причины отказа от них." },
+
+    "execution": { "$ref": "#/$defs/text", "description": "Как launcher и оба игровых мира доставляют ввод, снимают PNG и выдают вердикт." },
+    "sprite_locator": { "$ref": "#/$defs/text", "description": "Как нативный локатор находит sprite-button, не подменяя цель клика." },
+    "orbital_images": { "$ref": "#/$defs/text", "description": "Что сравнивают изображения настоящего окна Orbital и где предел этой проверки." },
+    "orbital_ring_images": { "$ref": "#/$defs/text", "description": "История снятого профиля кольца планеты и оставшаяся реализация его проверки PNG." },
+    "orbital_v2": { "$ref": "#/$defs/text", "description": "Сценарий редактирования назначений, нативные действия и роль тестовых пробников." },
+    "orbital_depot": { "$ref": "#/$defs/text", "description": "История снятого профиля направленного склада и его проверки PNG." },
+    "orbital_depot_world": { "$ref": "#/$defs/text", "description": "Стенд на обычной карте, приёмка обмена, контроль баланса и замер производительности." },
+    "commands": { "$ref": "#/$defs/uiCommands", "description": "Команды запуска профилей, отрицательных контролей, очистки и статических проверок." },
+    "artifacts": { "$ref": "#/$defs/text", "description": "Состав отчётов и снимков, правила сохранения доказательств и удаления временного runtime." },
+    "isolation": { "$ref": "#/$defs/text", "description": "Отделение личного профиля игры, процессов и тестовых пакетов от прогона и релиза." },
+    "limitations": { "$ref": "#/$defs/textList", "description": "Непокрытые сценарии, платформенные ограничения и известные неоднозначные результаты." },
+    "engine_evidence": { "type": "string", "pattern": "^\\.oc/data/engine-facts/[a-z0-9-]+\\.yml$", "description": "Запись наблюдений об игровом API, на котором построен нативный стенд." },
+
+    "layout": { "$ref": "#/$defs/packageLayout", "description": "Состав рабочего каталога мода и файлов, попадающих в релизный архив." },
+    "test_script": { "$ref": "#/$defs/text", "description": "Как workspace мода использует общий тестовый раннер." },
+    "info_json_fields": { "$ref": "#/$defs/manifestFields", "description": "Смысл обязательных и необязательных полей манифеста мода." },
+    "dependencies_syntax": { "$ref": "#/$defs/text", "description": "Префиксы, операторы версии и значения по умолчанию зависимостей мода." },
+    "prototype_namespacing": { "$ref": "#/$defs/text", "description": "Пространство имён игровых прототипов и локалей, включая форки." },
+    "localization": {
+      "description": "Набор языков пакета и данные, по которым его выбрали.",
+      "type": "object", "additionalProperties": false, "required": ["base_languages", "selection_basis"],
+      "properties": {
+        "base_languages": {
+          "description": "Коды каталогов locale для каждого переведённого пакета.",
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z]{2}(-[A-Z]{2})?$" }
+        },
+        "selection_basis": { "$ref": "#/$defs/text", "description": "Дата, выборка и основание принятого набора." }
+      }
+    },
+    "constraints": {
+      "type": "object", "additionalProperties": false, "required": ["mod_name_length", "title_length", "mod_name_immutable"],
+      "properties": {
+        "mod_name_length": { "$ref": "#/$defs/text", "description": "Ограничение портала на длину имени мода." },
+        "title_length": { "$ref": "#/$defs/text", "description": "Ограничение игры на видимый заголовок." },
+        "mod_name_immutable": { "$ref": "#/$defs/text", "description": "Что происходит с именем после первой публикации." }
+      }, "description": "Ограничения совместимости формата пакета с игрой и порталом."
+    },
+
+    "account": { "$ref": "#/$defs/portalAccount", "description": "Публичная идентичность автора, датированные выпуски и источники актуальных сведений." },
+    "api_keys": { "$ref": "#/$defs/portalKeys", "description": "Получение и области действия ключа по имени, без значений секретов." },
+    "endpoints": { "$ref": "#/$defs/portalEndpoints", "description": "Методы чтения и публикации, их аргументы и гарантии сервиса." },
+    "error_codes": {
+      "type": "object", "additionalProperties": false,
+      "patternProperties": { "^(InvalidApiKey|InvalidRequest|Forbidden|InvalidModRelease|InvalidModUpload|UnknownMod|ModAlreadyExists|InternalError|Unknown)$": { "$ref": "#/$defs/text", "description": "Значение кода ошибки, возвращённого порталом." } },
+      "description": "Коды ответа портала и их интерпретация."
+    },
+    "requires_space_age": { "$ref": "#/$defs/text", "description": "По чему портал ставит отметку Space Age, как это проверено и где граница наблюдения." },
+    "usage_rules": { "$ref": "#/$defs/text", "description": "Условия Wube для клиентов HTTP API." },
+    "license_enum": { "$ref": "#/$defs/textList", "description": "Идентификаторы лицензий для API портала, включая форму для собственной лицензии." },
+    "chosen_license": { "$ref": "#/$defs/line", "description": "Выбранная проектом лицензия для поля API портала." },
+    "catalog_surveys": {
+      "description": "Датированные наблюдения о каталоге, на которые опираются решения об именах и лицензиях.",
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["date", "sample", "result"],
+        "properties": {
+          "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Дата изученного среза." },
+          "sample": { "$ref": "#/$defs/text", "description": "Какая часть каталога изучалась." },
+          "result": { "$ref": "#/$defs/text", "description": "Наблюдаемые значения и их значение для решения проекта." }
+        }
+      }
+    },
+    "category_enum": { "$ref": "#/$defs/textList", "description": "Распознаваемые категории листинга модов." }
+  },
+  "oneOf": [
+    {
+      "title": "Мод Factorio",
+      "properties": { "kind": { "const": "mod" }, "api": { "type": "object" }, "testing": { "type": "string" }, "scope": { "type": "object" } },
+      "required": ["package", "spec"],
+      "propertyNames": { "anyOf": [{ "$ref": "#/$defs/commonKey" }, { "enum": [
+        "origin", "package", "tiers", "tiers_note", "prototypes", "stages", "api", "aai", "loader_stacking", "settings_lock", "settings", "testing", "graphics_tool",
+        "mechanics", "compatibility", "compatibility_rule", "scope", "building_types", "io_model", "hidden_chests", "availability", "request_proxy", "demand_model",
+        "batch_cycle", "panel", "robot_capacity", "lifecycle", "performance_budget", "version_compat_layer", "future_ideas",
+        "controller", "retired_schemes", "v2_scheme", "assignment_scheme", "architecture", "overview_button", "overview_layout", "overview_route",
+        "terms", "tips", "art", "debug", "ui_test_adapter", "places_picker", "native_ui_testing", "remote_interface"
+      ] }] }
+    },
+    {
+      "title": "Библиотека",
+      "properties": { "kind": { "const": "library" }, "api": { "type": "string" }, "testing": { "type": "object" }, "scope": { "type": "string" } },
+      "required": ["scope", "api", "schema", "state", "component_tree", "delivery", "testing"],
+      "propertyNames": { "anyOf": [{ "$ref": "#/$defs/commonKey" }, { "enum": ["scope", "api", "schema", "state", "reactivity", "component_tree", "styles", "static", "delivery", "testing"] }] }
+    },
+    {
+      "title": "Инструментальный контур",
+      "properties": { "kind": { "const": "toolchain" }, "scope": { "type": "string" } },
+      "oneOf": [
+        {
+          "title": "Инструменты монорепозитория",
+          "required": ["structure", "runtime", "tools_implemented", "language_split"],
+          "propertyNames": { "anyOf": [{ "$ref": "#/$defs/commonKey" }, { "enum": ["structure", "language_split", "agent_protection", "typescript_requirements", "runtime", "tools_implemented", "ingame_test_stand", "editor_tooling", "note_on_features", "dev_dependencies", "external_deps_considered"] }] }
+        },
+        {
+          "title": "Игровой тестовый стенд",
+          "required": ["scope", "execution", "paths", "commands", "artifacts", "isolation", "limitations"],
+          "propertyNames": { "anyOf": [{ "$ref": "#/$defs/commonKey" }, { "enum": ["scope", "execution", "sprite_locator", "orbital_images", "orbital_ring_images", "orbital_v2", "orbital_depot", "orbital_depot_world", "commands", "artifacts", "isolation", "limitations", "engine_evidence"] }] }
+        }
+      ]
+    },
+    {
+      "title": "Формат пакета",
+      "properties": { "kind": { "const": "format" } },
+      "required": ["layout", "info_json_fields", "dependencies_syntax", "constraints"],
+      "propertyNames": { "anyOf": [{ "$ref": "#/$defs/commonKey" }, { "enum": ["layout", "test_script", "info_json_fields", "dependencies_syntax", "prototype_namespacing", "localization", "constraints"] }] }
+    },
+    {
+      "title": "Внешний сервис",
+      "properties": { "kind": { "const": "service" } },
+      "required": ["account", "api_keys", "endpoints", "error_codes"],
+      "propertyNames": { "anyOf": [{ "$ref": "#/$defs/commonKey" }, { "enum": ["account", "api_keys", "endpoints", "error_codes", "requires_space_age", "usage_rules", "license_enum", "chosen_license", "catalog_surveys", "category_enum"] }] }
+    }
+  ],
+  "$defs": {
+    "commonKey": {
+      "enum": ["id", "kind", "namespace", "version", "title", "summary", "spec", "spec_note", "verification_cases", "components", "engine_facts", "manuals", "goals", "skills", "features_enabled", "features_disabled", "paths"]
+    },
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+    "ids": { "type": "array", "items": { "$ref": "#/$defs/id" }, "uniqueItems": true },
+    "text": { "type": "string", "minLength": 1 },
+    "line": { "type": "string", "pattern": "^[^\\r\\n]+$" },
+    "textList": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/text" } },
+    "date": { "type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$" },
+    "releaseVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "command": { "type": "string", "pattern": "^(npm|node) .+" },
+    "pathRoles": {
+      "type": "object", "minProperties": 1, "additionalProperties": false,
+      "patternProperties": { "^([A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+/?$": { "$ref": "#/$defs/text", "description": "Назначение файла или каталога, заданного относительным путём в ключе." } }
+    },
+    "npmRoles": {
+      "type": "object", "minProperties": 1, "additionalProperties": false,
+      "patternProperties": { "^(@[a-z0-9-]+/)?[a-z0-9][a-z0-9.-]*$": { "$ref": "#/$defs/text", "description": "Назначение или причина отказа от npm-пакета, названного ключом." } }
+    },
+    "origin": {
+      "type": "object", "additionalProperties": false, "required": ["note"],
+      "properties": {
+        "similar": { "$ref": "#/$defs/textList", "description": "Похожие моды и в чём они похожи." },
+        "mod": { "$ref": "#/$defs/line", "description": "Имя опубликованного оригинала форка." },
+        "title": { "$ref": "#/$defs/line", "description": "Заголовок оригинального мода." },
+        "author": { "$ref": "#/$defs/line", "description": "Публичное имя автора оригинала." },
+        "version": { "$ref": "#/$defs/releaseVersion", "description": "Версия оригинала, взятая за основу." },
+        "factorio_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$", "description": "Дорожка игры для оригинала." },
+        "license": { "$ref": "#/$defs/text", "description": "Лицензия оригинала и обозначение на портале." },
+        "note": { "$ref": "#/$defs/text", "description": "Что заимствовано, откуда взяты требования и на каких условиях." }
+      },
+      "oneOf": [{ "required": ["similar"] }, { "required": ["mod", "title", "author", "version", "factorio_version", "license"] }]
+    },
+    "modPackage": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "manifest": { "type": "string", "pattern": "^mods/[A-Za-z0-9_-]+/info\\.json$", "description": "Единственный источник имени, заголовка, версий, зависимостей и флагов поставляемого мода." },
+        "name": { "$ref": "#/$defs/line", "description": "Предложенное имя пакета, пока у него нет манифеста." },
+        "dir": { "type": "string", "pattern": "^mods/[A-Za-z0-9_-]+/$", "description": "Проектируемый каталог ещё не созданного пакета." },
+        "title": { "$ref": "#/$defs/line", "description": "Заголовок проектируемого пакета." },
+        "factorio_version": { "$ref": "#/$defs/text", "description": "Дорожка будущего пакета и принятые изменения требований к ней." },
+        "dependencies": { "$ref": "#/$defs/textList", "description": "Планируемые зависимости до появления манифеста." },
+        "naming": { "$ref": "#/$defs/text", "description": "Пояснение к выбору имени пакета." },
+        "version_note": { "$ref": "#/$defs/text", "description": "Решения о версиях релиза, составе и миграции." },
+        "feature_flags": { "$ref": "#/$defs/text", "description": "Причина отсутствия флагов DLC или требование к проектируемому пакету." },
+        "feature_flags_note": { "$ref": "#/$defs/text", "description": "Причина включения конкретного флага в манифест." },
+        "dependencies_note": { "$ref": "#/$defs/text", "description": "Почему выбран порядок загрузки, нужны обязательные и опциональные моды." },
+        "locale": { "oneOf": [{ "$ref": "#/$defs/text" }, { "$ref": "#/$defs/textList" }], "description": "Сведения о локализации или перечень языков по исходному ТЗ." },
+        "portal": { "$ref": "#/$defs/text", "description": "Особенности публикации и оформления этого мода; данные выпусков — у mod-portal." },
+        "portal_name": { "$ref": "#/$defs/text", "description": "Датированная проверка имени перед публикацией и её текущий контекст." },
+        "thumbnail": { "$ref": "#/$defs/text", "description": "Происхождение, сборка и лицензионные условия картинки мода." }
+      },
+      "oneOf": [{ "required": ["manifest"] }, { "required": ["name", "dir", "title", "factorio_version", "dependencies"] }]
+    },
+    "tier": {
+      "type": "object", "additionalProperties": false, "required": ["key", "name", "speed", "underground", "color", "planet", "ingredients", "technology"],
+      "properties": {
+        "key": { "$ref": "#/$defs/id", "description": "Ключ тира в API мода." },
+        "name": {
+          "type": "object", "additionalProperties": false, "required": ["ru", "en"],
+          "properties": {
+            "ru": { "$ref": "#/$defs/line", "description": "Русское название тира." },
+            "en": { "$ref": "#/$defs/line", "description": "Английское название тира." }
+          }, "description": "Названия тира в русской и опорной локали."
+        },
+        "speed": { "type": "number", "exclusiveMinimum": 0, "description": "Базовая скорость ленты в предметах в секунду." },
+        "underground": { "type": "integer", "minimum": 1, "description": "Базовая дальность подземной ленты в тайлах." },
+        "color": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "integer", "minimum": 0, "maximum": 255 }, "description": "Цвет тира: красная, зелёная и синяя компоненты в диапазоне 0–255." },
+        "planet": { "$ref": "#/$defs/line", "description": "Планета, с ресурсами которой связан тир." },
+        "ingredients": { "$ref": "#/$defs/text", "description": "Характерные ингредиенты рецептов этого тира." },
+        "technology": {
+          "type": "object", "additionalProperties": false, "required": ["count", "packs", "prerequisites"],
+          "properties": {
+            "count": { "type": "integer", "minimum": 1, "description": "Число единиц исследования." },
+            "packs": { "$ref": "#/$defs/text", "description": "Какие научные пакеты добавляются к предыдущим." },
+            "prerequisites": { "$ref": "#/$defs/ids", "description": "Предшествующие технологии или тиры." }
+          }, "description": "Исследование тира в исходном балансе."
+        }
+      }
+    },
+    "beltApi": {
+      "type": "object", "additionalProperties": false, "required": ["table", "when", "priority", "operations", "configure"],
+      "properties": {
+        "table": { "$ref": "#/$defs/line", "description": "Имя публичной таблицы Lua." },
+        "when": { "$ref": "#/$defs/text", "description": "Стадия вызова из зависимого мода." },
+        "priority": { "$ref": "#/$defs/text", "description": "Приоритет параметров API относительно настроек игрока." },
+        "operations": { "$ref": "#/$defs/text", "description": "Что можно и что нельзя изменить для известного тира." },
+        "configure": { "$ref": "#/$defs/text", "description": "Как накапливаются последовательные правки и затем накладываются на значения по умолчанию." }
+      }
+    },
+    "fuelMerge": {
+      "type": "object", "additionalProperties": false, "required": ["stage", "source_category", "target_category", "rule", "logic_module"],
+      "properties": {
+        "stage": { "$ref": "#/$defs/text", "description": "Стадия правки после K2 и совместимых модов." },
+        "source_category": { "$ref": "#/$defs/id", "description": "Категория топлива, чьи ссылки заменяются." },
+        "target_category": { "$ref": "#/$defs/id", "description": "Категория топлива после замены." },
+        "rule": { "$ref": "#/$defs/text", "description": "По каким полям проходит замена и что остаётся нетронутым." },
+        "logic_module": { "$ref": "#/$defs/text", "description": "Модуль чистого преобразования таблиц прототипов." }
+      }
+    },
+    "inserterSwitch": {
+      "type": "object", "additionalProperties": false, "required": ["family", "why_two_prototypes", "data_stage", "switch", "controls"],
+      "properties": {
+        "family": { "$ref": "#/$defs/ids", "description": "Исходные прототипы семейства переключаемых манипуляторов." },
+        "why_two_prototypes": { "$ref": "#/$defs/text", "description": "Почему режим нельзя просто записать в свойство LuaEntity." },
+        "data_stage": { "$ref": "#/$defs/text", "description": "Построение скрытых вариантов на стадии данных." },
+        "logic_module": { "$ref": "#/$defs/text", "description": "Модуль чистых преобразований." },
+        "runtime_module": { "$ref": "#/$defs/text", "description": "Модуль, выполняющий замену сущности в игре." },
+        "switch": { "$ref": "#/$defs/text", "description": "Как сущность и призрак меняют вариант, сохраняя настройки." },
+        "hand_build": { "$ref": "#/$defs/text", "description": "Как сохраняется вариант при постройке поверх призрака." },
+        "controls": {
+          "type": "object", "additionalProperties": false, "required": ["hotkey", "panel", "tips"],
+          "properties": {
+            "hotkey": { "$ref": "#/$defs/text", "description": "Клавиша, цель и область действия." },
+            "panel": { "$ref": "#/$defs/text", "description": "Привязка панели к окну сущности или призрака." },
+            "tips": { "$ref": "#/$defs/text", "description": "Подсказка и условие её открытия." }
+          }, "description": "Управление переключателем игроком."
+        },
+        "paste": { "$ref": "#/$defs/text", "description": "Перенос режима при копировании настроек." },
+        "removal": { "$ref": "#/$defs/text", "description": "Что происходит с вариантами при удалении мода." }
+      }
+    },
+    "buildingScope": {
+      "type": "object", "additionalProperties": false, "required": ["included", "excluded"],
+      "properties": {
+        "included": { "$ref": "#/$defs/textList", "description": "Классы и механики, вошедшие в ТЗ." },
+        "excluded": { "$ref": "#/$defs/textList", "description": "Классы и механики за пределами ТЗ." }
+      }
+    },
+    "buildingSettings": {
+      "type": "object", "additionalProperties": false, "required": ["startup", "runtime_global", "note"],
+      "properties": {
+        "startup": { "$ref": "#/$defs/settingDescriptions", "description": "Смысл стартовых настроек мода; для изменения нужна перезагрузка." },
+        "runtime_global": { "$ref": "#/$defs/settingDescriptions", "description": "Изменяемые в игре значения по умолчанию для зданий карты." },
+        "note": { "$ref": "#/$defs/text", "description": "Приоритет настроек здания, обновление и правила имён." }
+      }
+    },
+    "settingDescriptions": {
+      "type": "object", "additionalProperties": false, "minProperties": 1,
+      "patternProperties": { "^[a-z]+(-[a-z]+)*$": { "$ref": "#/$defs/text", "description": "Исходное значение и действие именованной настройки из ТЗ." } }
+    },
+    "batchCycle": {
+      "type": "object", "additionalProperties": false, "required": ["states", "hysteresis", "shipment", "actual_state_rule", "defaults", "defaults_note"],
+      "properties": {
+        "states": {
+          "type": "object", "additionalProperties": false, "required": ["sleep", "order", "load", "work"],
+          "properties": {
+            "sleep": { "$ref": "#/$defs/text", "description": "Ожидание спроса и источник пробуждения." },
+            "order": { "$ref": "#/$defs/text", "description": "Ожидание доставки партии." },
+            "load": { "$ref": "#/$defs/text", "description": "Загрузка здания и постановка будильника." },
+            "work": { "$ref": "#/$defs/text", "description": "Перекладка, дозаправка и дозаказ при пробуждении." }
+          }, "description": "Состояния автомата заказа и отгрузки."
+        },
+        "hysteresis": { "$ref": "#/$defs/text", "description": "Связь порога нового заказа с размером партии и остатком." },
+        "shipment": { "$ref": "#/$defs/text", "description": "Когда продукт отгружается партией или принудительно." },
+        "actual_state_rule": { "$ref": "#/$defs/text", "description": "Как проверяется реальный результат работы после пробуждения." },
+        "defaults": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "order_batch": { "$ref": "#/$defs/text", "description": "Исходная партия заказа ингредиентов." },
+            "order_threshold": { "$ref": "#/$defs/text", "description": "Исходный порог нового заказа." },
+            "shipment_batch": { "$ref": "#/$defs/text", "description": "Исходная партия отгрузки продукта." },
+            "science_batch": { "$ref": "#/$defs/text", "description": "Партия научных пакетов." },
+            "fuel": { "$ref": "#/$defs/text", "description": "Партия топлива и порог дозаказа." },
+            "ammo": { "$ref": "#/$defs/text", "description": "Партия патронов и порог дозаказа." },
+            "seeds": { "$ref": "#/$defs/text", "description": "Партия семян и порог дозаказа." },
+            "drill_buffer": { "$ref": "#/$defs/text", "description": "Размер буфера бура в слотах." }
+          }, "description": "Исходные параметры партии по ТЗ."
+        },
+        "defaults_note": { "$ref": "#/$defs/text", "description": "Где переопределяются параметры и откуда взяты значения." }
+      }
+    },
+    "libraryTests": {
+      "type": "object", "additionalProperties": false, "required": ["unit", "e2e", "status"],
+      "properties": {
+        "unit": { "$ref": "#/$defs/testSuite", "description": "Unit-набор чистых модулей библиотеки и адаптера." },
+        "e2e": { "$ref": "#/$defs/testSuite", "required": ["negative", "owner"], "description": "Нативная проверка на реальных элементах GUI с отрицательным контролем." },
+        "status": { "$ref": "#/$defs/text", "description": "Свидетельства прошлых прогонов и их границы." }
+      }
+    },
+    "testSuite": {
+      "type": "object", "additionalProperties": false, "required": ["path", "command", "scope"],
+      "properties": {
+        "path": { "type": "string", "pattern": "/tests/(unit|e2e)/$", "description": "Каталог набора тестов." },
+        "command": { "$ref": "#/$defs/command", "description": "Обычная команда прогона." },
+        "scope": { "$ref": "#/$defs/text", "description": "Что проверяет набор и какие случаи он не моделирует." },
+        "negative": { "$ref": "#/$defs/command", "description": "Команда отрицательного контроля." },
+        "owner": { "$ref": "#/$defs/id", "description": "Идентификатор компонента — владельца игрового контура." }
+      }
+    },
+    "repoRuntime": {
+      "type": "object", "additionalProperties": false, "required": ["node", "typescript_execution", "external_cli"],
+      "properties": {
+        "node": { "$ref": "#/$defs/line", "description": "Указатель на требование к версии Node в манифесте." },
+        "typescript_execution": { "$ref": "#/$defs/text", "description": "Как Node выполняет TypeScript и чем отдельно проверяются типы." },
+        "external_cli": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "zip": { "$ref": "#/$defs/text", "description": "Упаковка релиза." },
+            "jq": { "$ref": "#/$defs/text", "description": "Чтение полей JSON в ручной процедуре." },
+            "lua": { "$ref": "#/$defs/text", "description": "Выбор интерпретатора юнит-тестов и граница совместимости с игрой." },
+            "factorio": { "$ref": "#/$defs/text", "description": "Обнаружение установленной игры и выбор бинаря." }
+          }, "description": "Внешние исполняемые программы и причины их использования."
+        }
+      }
+    },
+    "ingameStand": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "cli_compatibility": { "$ref": "#/$defs/text", "description": "Датированная несовместимость обёртки и CLI, наблюдения о прямом запуске." },
+        "framework": { "$ref": "#/$defs/text", "description": "Исполняющий тесты мод, CLI, лицензия и исходный выбор." },
+        "how_to_run": { "$ref": "#/$defs/text", "description": "Точка входа стенда, конфиг, рабочий каталог и источник учётных данных по имени." },
+        "per_mod_config": { "$ref": "#/$defs/text", "description": "Конфиг скоупа мода, lock-файл и подключение зонда." },
+        "graphics_runs": { "$ref": "#/$defs/text", "description": "Выбор GUI-сценариев и завершение графического процесса." },
+        "steam": { "$ref": "#/$defs/text", "description": "Особенности запуска Steam-сборки." },
+        "release_isolation": { "$ref": "#/$defs/text", "description": "Как тестовый мод и его сценарии исключаются из релиза." },
+        "rejected": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "funit": { "$ref": "#/$defs/text", "description": "Почему при первоначальном выборе не подошёл FUnit." },
+            "factestio": { "$ref": "#/$defs/text", "description": "Ограничения factestio на момент сравнения." },
+            "own_stand": { "$ref": "#/$defs/text", "description": "Собственный стенд как запасной вариант при первоначальном выборе." }
+          }, "description": "Отвергнутые в момент выбора альтернативы, а не режимы текущего стенда."
+        }
+      }
+    },
+    "editorTools": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "vscode_extensions": { "$ref": "#/$defs/extensions", "description": "Расширения редактора и их роли в процессе разработки." },
+        "rejected": { "$ref": "#/$defs/extensions", "description": "Рассмотренные и отклонённые расширения." },
+        "overlap_with_own_tools": { "$ref": "#/$defs/text", "description": "Какие функции остаются у FMTK, а какие реализует проект." },
+        "forbidden": { "$ref": "#/$defs/text", "description": "Ограничения команд FMTK из-за их побочных действий." }
+      }
+    },
+    "extensions": {
+      "type": "object", "minProperties": 1, "additionalProperties": false,
+      "patternProperties": { "^[a-z0-9-]+\\.[a-z0-9-]+$": { "$ref": "#/$defs/text", "description": "Сведения о расширении VS Code в формате издатель.имя." } }
+    },
+    "uiCommands": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "cleanup": { "$ref": "#/$defs/command", "description": "Применить политику хранения завершённых прогонов." },
+        "cleanup_preview": { "$ref": "#/$defs/command", "description": "Показать план очистки без удаления." },
+        "cleanup_ttl_override": { "$ref": "#/$defs/command", "description": "Пример явного срока хранения." },
+        "gui_engine": { "$ref": "#/$defs/command", "description": "Положительный профиль библиотеки GUI." },
+        "gui_engine_negative": { "$ref": "#/$defs/command", "description": "Отрицательный контроль GUI-библиотеки." },
+        "positive": { "$ref": "#/$defs/command", "description": "Положительный самотест стенда." },
+        "negative": { "$ref": "#/$defs/command", "description": "Отрицательный самотест стенда." },
+        "orbital": { "$ref": "#/$defs/command", "description": "Нативный профиль обзора платформ." },
+        "orbital_negative": { "$ref": "#/$defs/command", "description": "Отрицательный контроль обзора." },
+        "orbital_v2": { "$ref": "#/$defs/command", "description": "Нативное редактирование назначений." },
+        "orbital_v2_negative": { "$ref": "#/$defs/command", "description": "Отрицательный контроль редактирования." },
+        "orbital_assignments_world": { "$ref": "#/$defs/command", "description": "Мировая приёмка обмена грузом." },
+        "orbital_assignments_world_negative": { "$ref": "#/$defs/command", "description": "Проверка провала доставки при пустых поставщиках." },
+        "orbital_assignments_perf": { "$ref": "#/$defs/command", "description": "Замер бюджета тика в мире." },
+        "orbital_world_self_test": { "$ref": "#/$defs/command", "description": "Самотест запускатора обычной карты." },
+        "orbital_workspace": { "$ref": "#/$defs/command", "description": "Запуск нативного профиля из workspace мода." },
+        "help": { "$ref": "#/$defs/command", "description": "Справка CLI стенда." },
+        "unit": { "$ref": "#/$defs/command", "description": "Unit-тесты инструментов стенда." },
+        "lua_dialect": { "$ref": "#/$defs/command", "description": "Проверка игрового диалекта Lua в скоупе стенда." },
+        "note": { "$ref": "#/$defs/text", "description": "Коды возврата, требования к дисплею и условия очистки." }
+      }, "required": ["positive", "negative", "unit", "cleanup", "note"]
+    },
+    "packageLayout": {
+      "type": "object", "additionalProperties": false, "required": ["required", "expected", "optional_lua", "optional_dirs", "repo_only", "note"],
+      "properties": {
+        "required": { "$ref": "#/$defs/textList", "description": "Файлы, обязательные для игры." },
+        "expected": { "$ref": "#/$defs/textList", "description": "Ожидаемые в пакете проекта сопутствующие файлы." },
+        "optional_lua": { "$ref": "#/$defs/textList", "description": "Необязательные Lua-точки входа Factorio." },
+        "optional_dirs": { "$ref": "#/$defs/textList", "description": "Распознаваемые игрой каталоги содержимого." },
+        "repo_only": { "$ref": "#/$defs/textList", "description": "Разработческие файлы и каталоги, не попадающие в ZIP." },
+        "note": { "$ref": "#/$defs/text", "description": "Основания раскладки и источник правил упаковщика." }
+      }
+    },
+    "manifestFields": {
+      "type": "object", "additionalProperties": false, "required": ["mandatory", "effectively_mandatory", "optional", "feature_flags", "note", "space_age_marker"],
+      "properties": {
+        "mandatory": {
+          "type": "object", "additionalProperties": false, "required": ["name", "version", "title", "author"],
+          "properties": {
+            "name": { "$ref": "#/$defs/text", "description": "Имя мода для зависимостей и портала." },
+            "version": { "$ref": "#/$defs/text", "description": "Формат номера версии мода." },
+            "title": { "$ref": "#/$defs/text", "description": "Ограничения видимого названия." },
+            "author": { "$ref": "#/$defs/text", "description": "Поле автора пакета проекта." }
+          }, "description": "Поля, обязательные для распознавания мода."
+        },
+        "effectively_mandatory": {
+          "type": "object", "additionalProperties": false, "required": ["factorio_version"],
+          "properties": { "factorio_version": { "$ref": "#/$defs/text", "description": "Одна поддерживаемая дорожка Factorio." } },
+          "description": "Поля, без которых пакет не подходит целевой игре."
+        },
+        "optional": { "$ref": "#/$defs/textList", "description": "Необязательные поля стандартного манифеста." },
+        "feature_flags": { "$ref": "#/$defs/textList", "description": "Флаги возможностей дополнения в info.json." },
+        "note": { "$ref": "#/$defs/text", "description": "Как портал трактует поля игры и автора." },
+        "space_age_marker": { "$ref": "#/$defs/text", "description": "Правило отметки требования Space Age при жёсткой зависимости." }
+      }
+    },
+    "portalAccount": {
+      "type": "object", "additionalProperties": false,
+      "required": ["username", "profile", "published_mods", "published", "publications_checked_at", "publications_source"],
+      "properties": {
+        "username": { "$ref": "#/$defs/line", "description": "Публичное имя загрузившего моды аккаунта." },
+        "profile": { "type": "string", "pattern": "^https://mods\\.factorio\\.com/user/[^/]+$", "description": "Страница автора на портале." },
+        "profile_bio": {
+          "type": "object", "additionalProperties": false, "required": ["filled_at", "edited_at", "rendering", "avatar", "text"],
+          "properties": {
+            "filled_at": { "$ref": "#/$defs/date", "description": "Дата заполнения профиля, YYYY-MM-DD." },
+            "edited_at": { "$ref": "#/$defs/text", "description": "Где в интерфейсе редактируется профиль." },
+            "rendering": { "$ref": "#/$defs/text", "description": "Как отображается сохранённый текст." },
+            "avatar": { "$ref": "#/$defs/text", "description": "Выбор изображения профиля на момент заполнения." },
+            "text": { "$ref": "#/$defs/text", "description": "Текст публичного профиля при заполнении." }
+          }, "description": "Датированное состояние публичной страницы автора."
+        },
+        "publications_checked_at": { "$ref": "#/$defs/date", "description": "Дата чтения списка публикаций и метаданных версий." },
+        "publications_source": { "$ref": "#/$defs/text", "description": "Как получить актуальные данные у сервиса и как читать даты снимка." },
+        "published_mods": { "type": "integer", "minimum": 0, "description": "Число модов, видимых в публичном профиле на дату снимка." },
+        "published": {
+          "type": "array", "items": {
+            "type": "object", "additionalProperties": false, "required": ["component", "page", "releases"],
+            "properties": {
+              "component": { "$ref": "#/$defs/id", "description": "Идентификатор мод-компонента в этой структуре." },
+              "page": { "type": "string", "pattern": "^https://mods\\.factorio\\.com/mod/[A-Za-z0-9_-]+$", "description": "Публичная страница опубликованного мода." },
+              "releases": {
+                "type": "array", "minItems": 1, "items": {
+                  "type": "object", "additionalProperties": false, "required": ["version", "date", "note"],
+                  "properties": {
+                    "version": { "$ref": "#/$defs/releaseVersion", "description": "Номер опубликованного релиза." },
+                    "date": { "$ref": "#/$defs/date", "description": "Дата публикации по журналу проекта." },
+                    "note": { "$ref": "#/$defs/text", "description": "Что отличало выпуск и как он был подтверждён." }
+                  }
+                }, "description": "История выпусков в хронологическом порядке."
+              }
+            }
+          }, "description": "Снимок опубликованных модов с привязкой к компонентам."
+        },
+        "confirmed_by": { "$ref": "#/$defs/text", "description": "Каким наблюдением подтверждена принадлежность аккаунта." },
+        "membership": { "$ref": "#/$defs/text", "description": "Условие членства и связывания Steam с аккаунтом Factorio." },
+        "rename_possible": { "type": "boolean", "description": "Доступно ли переименование аккаунта." },
+        "rename_limit": { "$ref": "#/$defs/text", "description": "Частота и место переименования." },
+        "rename_cost": { "$ref": "#/$defs/text", "description": "Последствия изменения идентичности игрока для сохранений." }
+      }
+    },
+    "portalKeys": {
+      "type": "object", "additionalProperties": false, "required": ["issued_at", "env_var", "scopes"],
+      "properties": {
+        "issued_at": { "$ref": "#/$defs/line", "description": "Публичная страница, на которой владелец выдаёт ключ." },
+        "strategy": { "$ref": "#/$defs/text", "description": "Почему для инструментов выбрано такое распределение прав." },
+        "env_var": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]+$", "description": "Только имя переменной окружения для ключа загрузки." },
+        "env_var_note": { "$ref": "#/$defs/text", "description": "Приоритет источников и поведение разбора файла окружения." },
+        "scopes": {
+          "type": "object", "additionalProperties": false, "required": ["ModPortal_Publish_Mods", "ModPortal_Upload_Mods", "ModPortal_Edit_Mods"],
+          "properties": {
+            "ModPortal_Publish_Mods": { "$ref": "#/$defs/text", "description": "Право на первую публикацию." },
+            "ModPortal_Upload_Mods": { "$ref": "#/$defs/text", "description": "Право на загрузку новой версии." },
+            "ModPortal_Edit_Mods": { "$ref": "#/$defs/text", "description": "Право изменять публичное оформление мода." }
+          }, "description": "Назначение разрешений ключа."
+        },
+        "scope_probe": { "$ref": "#/$defs/text", "description": "Как различаются ответы при проверке права без публикации." },
+        "not_covered_by_fmtk": { "$ref": "#/$defs/text", "description": "Операции портала вне возможностей FMTK." }
+      }
+    },
+    "portalEndpoints": {
+      "type": "object", "additionalProperties": false, "required": ["publish_new_mod", "upload_release", "edit_details", "add_image", "browse_readonly", "auth_header", "content_type", "note"],
+      "properties": {
+        "publish_new_mod": { "$ref": "#/$defs/upload", "required": ["init_body", "finish_body"], "description": "Две стадии первой публикации мода." },
+        "upload_release": { "$ref": "#/$defs/upload", "required": ["init_body", "finish_body"], "description": "Две стадии публикации следующей версии." },
+        "edit_details": {
+          "type": "object", "additionalProperties": false, "required": ["url", "body"],
+          "properties": {
+            "url": { "$ref": "#/$defs/line", "description": "Метод и адрес операции редактирования страницы." },
+            "body": { "$ref": "#/$defs/line", "description": "Поля запроса на изменение страницы." }
+          }, "description": "Изменение видимых сведений о моде."
+        },
+        "add_image": { "$ref": "#/$defs/upload", "description": "Загрузка изображения на выданный URL." },
+        "browse_readonly": {
+          "type": "object", "additionalProperties": false, "required": ["mods_list", "mod_short", "mod_full"],
+          "properties": {
+            "mods_list": { "$ref": "#/$defs/line", "description": "Публичная выдача модов." },
+            "mod_short": { "$ref": "#/$defs/line", "description": "Краткая версия карточки и релизов." },
+            "mod_full": { "$ref": "#/$defs/line", "description": "Полная карточка для сверки публичных метаданных." }
+          }, "description": "Чтение публичных данных без полномочий публикации."
+        },
+        "auth_header": { "$ref": "#/$defs/line", "description": "Формат заголовка авторизации с заполнителем вместо значения." },
+        "content_type": { "$ref": "#/$defs/line", "description": "MIME-тип формы запроса." },
+        "note": { "$ref": "#/$defs/text", "description": "Граница гарантируемой совместимости публичных и внутренних API." }
+      }
+    },
+    "upload": {
+      "type": "object", "additionalProperties": false, "required": ["init", "finish"],
+      "properties": {
+        "init": { "$ref": "#/$defs/line", "description": "Исходный запрос на получение URL загрузки." },
+        "finish": { "$ref": "#/$defs/line", "description": "Запрос по адресу, выданному на первом шаге." },
+        "init_body": { "$ref": "#/$defs/line", "description": "Поля первой формы." },
+        "finish_body": { "$ref": "#/$defs/line", "description": "Поля формы загрузки файла." },
+        "note": { "$ref": "#/$defs/text", "description": "Различие между успешной загрузкой и её подтверждением через кэшируемый API." }
+      }
+    }
+  }
+}

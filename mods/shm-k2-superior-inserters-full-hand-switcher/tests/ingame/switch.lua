@@ -1,6 +1,3 @@
--- Замена сущности при переключении: что переносится, что нет, разбор
--- клавиши и вставки настроек, разборка варианта «Сразу».
-
 local f = require('tests.ingame.fixture')
 local switch = require('runtime.switch')
 
@@ -57,7 +54,7 @@ describe('переключение', function()
     entity.health = entity.max_health / 2
     entity.held_stack.set_stack({ name = 'iron-gear-wheel', count = 2 })
     entity.get_wire_connector(RED, true).connect_to(combinator.get_wire_connector(RED, true))
-    local behavior = entity.get_or_create_control_behavior() --[[@as LuaInserterControlBehavior]]
+    local behavior = entity.get_or_create_control_behavior()
     behavior.circuit_enable_disable = true
     behavior.circuit_condition = {
       first_signal = { type = 'item', name = 'iron-plate' },
@@ -80,7 +77,7 @@ describe('переключение', function()
     assert(math.abs(new.health - new.max_health / 2) < 0.01, 'здоровье потеряно: ' .. new.health)
     assert(new.held_stack.valid_for_read and new.held_stack.name == 'iron-gear-wheel' and new.held_stack.count == 2, 'рука потеряна')
     assert(new.get_wire_connector(RED, true).is_connected_to(combinator.get_wire_connector(RED, true)), 'провод потерян')
-    local cb = new.get_control_behavior() --[[@as LuaInserterControlBehavior?]]
+    local cb = new.get_control_behavior()
     assert(cb and cb.circuit_enable_disable == true, 'включение по сети потеряно')
     local condition = cb.circuit_condition
     assert(condition and condition.constant == 5 and condition.comparator == '>' and condition.first_signal.name == 'iron-plate', 'условие сети потеряно')
@@ -102,7 +99,7 @@ describe('переключение', function()
     ghost.tags = { mark = 7 }
     ghost.insert_plan = { { id = { name = 'iron-plate' }, items = { in_inventory = { { inventory = defines.inventory.chest, stack = 0, count = 1 } } } } }
     ghost.get_wire_connector(RED, true).connect_to(combinator.get_wire_connector(RED, true))
-    local behavior = ghost.get_or_create_control_behavior() --[[@as LuaInserterControlBehavior]]
+    local behavior = ghost.get_or_create_control_behavior()
     behavior.circuit_enable_disable = true
     behavior.circuit_condition = { first_signal = { type = 'item', name = 'iron-plate' }, comparator = '>', constant = 5 }
 
@@ -122,7 +119,7 @@ describe('переключение', function()
     assert(new.tags and new.tags.mark == 7, 'метки потеряны')
     assert(#new.insert_plan == 1, 'план доставки потерян')
     assert(new.get_wire_connector(RED, true).is_connected_to(combinator.get_wire_connector(RED, true)), 'провод потерян')
-    local cb = new.get_control_behavior() --[[@as LuaInserterControlBehavior?]]
+    local cb = new.get_control_behavior()
     assert(cb and cb.circuit_enable_disable == true and cb.circuit_condition.constant == 5, 'условие сети потеряно')
 
     local back = switch.switch_to(new, true)
@@ -162,8 +159,6 @@ describe('переключение', function()
     local instant = f.create(f.SUP_INSTANT, { 0.5, 0.5 })
     local inventory = game.create_inventory(4)
     assert(instant.mine({ inventory = inventory }), 'не разобрался')
-    -- Отдельного предмета у варианта нет вовсе: в инвентаре ровно один
-    -- предмет, и это обычный превосходный манипулятор.
     assert(inventory.get_item_count(f.SUP) == 1, 'в инвентаре нет ' .. f.SUP)
     assert(inventory.get_item_count() == 1, 'в инвентаре лишнее: ' .. inventory.get_item_count())
     inventory.destroy()

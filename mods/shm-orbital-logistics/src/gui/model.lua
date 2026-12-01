@@ -1,12 +1,3 @@
--- Builds storage.model snapshots for the modal from live platforms. Game
--- state reads for the gui live here and in the runtime snapshot entity;
--- components stay clean consumers of plain snapshots. Called once per
--- second for the forces whose player has the modal open, on opening the
--- modal and on platform state changes; writes go through the engine store
--- so its root subscription refreshes the gui automatically. Domain
--- decisions on platform state changes are wired in control.lua before this
--- model refreshes.
-
 local constants = require('src.gui.modal.shared.constants')
 local model_route = require('src.gui.model_route')
 local detail_model = require('src.gui.modal.shared.detail_model')
@@ -21,8 +12,6 @@ local function platform_snapshot(platform, history)
   return {
     index = platform.index,
     name = platform.name,
-    -- The position of the platform is carried by the route: the orbit stop
-    -- or the flying leg is highlighted and named in its tooltip.
     route = model_route.build(platform, history, platform.index),
     detail = detail_model.build(platform, snap),
   }
@@ -39,8 +28,6 @@ local function live(force)
   return list
 end
 
---- Rebuild the platform snapshots of one force. `force_name` — имя силы;
---- departure history per platform is kept next to the snapshots.
 function model.refresh_force(force_name)
   local force = game.forces[force_name]
   if not force then
@@ -56,9 +43,6 @@ function model.refresh_force(force_name)
   engine_api.store():set({ constants.MODEL_FORCES, force.name, 'departures' }, history)
 end
 
---- Силы соединённых игроков с открытой модалкой: снимки читает только
---- открытое окно, поэтому закрытому секундная пересборка всех платформ
---- силы не нужна (на сотнях платформ это был основной потребитель тика).
 local function watched()
   local forces = {}
   for _, player in pairs(game.connected_players) do
@@ -69,18 +53,12 @@ local function watched()
   return forces
 end
 
---- Every second: refresh the forces of all connected players once each —
---- only those with an open modal.
 function model.refresh_all()
   for force_name in pairs(watched()) do
     model.refresh_force(force_name)
   end
 end
 
---- Секундный такт модели: пересобрать снапшоты сил соединённых игроков с
---- открытой модалкой. Гейт по game.tick: в Factoriopedia-симуляциях
---- on_nth_tick не тикает, а on_tick — тикает. Правки фильтра модель
---- пересобирает сразу, из обработчика (apply.refresh_force).
 function model.on_tick()
   if game.tick % 60 ~= 0 then
     return
@@ -88,20 +66,12 @@ function model.on_tick()
   model.refresh_all()
 end
 
---- Регистрация модели в singleton движка (engine.lua зовёт её per-tick в
---- симуляциях; engine.lua требует этот файл в конце своего файла).
 engine_api.model = model
 
---- Правка фильтра из модалки пересобирает снимок силы в том же тике.
 apply.refresh_force = model.refresh_force
 
---- Фокус в поле имени ищет элемент в окне игрока через движок.
 apply.find_element = engine_api.find_in_window
 
---- A platform changed state (arrival, departure): refresh the gui model
---- snapshot for this platform's force — only while a player of the force
---- has the modal open. The domain controller has already handled the same
---- event — control.lua wires both in order.
 function model.on_platform_changed_state(event)
   local platform = event.platform
   if not (platform and platform.valid and platform.force) then

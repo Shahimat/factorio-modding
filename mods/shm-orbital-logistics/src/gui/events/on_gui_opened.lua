@@ -1,7 +1,3 @@
--- A hub or landing pad window opened: shift the modal left and narrower so
--- it does not cover the vanilla window — mod screen windows draw above game
--- windows. The position is remembered in the engine; the restore lives in
--- on_gui_closed.
 local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
 local gui_engine = require('gui-engine.init')

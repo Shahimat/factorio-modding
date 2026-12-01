@@ -30,7 +30,6 @@ describe('filter board positions', function()
       full[pos] = { name = 'item-' .. pos, min = 1, pos = pos }
     end
     assert_eq({ board.slots(full).last, board.slots(full).rows }, { 10, 2 })
-    -- A position taken twice goes to the first free slot: the last one.
     full[10].pos = 9
     assert_eq(board.slots(full).position[10], 10)
     full[10] = nil
@@ -43,7 +42,6 @@ describe('filter board positions', function()
     local layout = board.slots({ { name = 'a', min = 1, pos = 1 }, { name = 'b', min = 2, pos = 10 } })
     assert_eq({ layout.placed[1], layout.placed[10], layout.last, layout.rows }, { 1, 2, 10, 2 })
     assert_nil(layout.placed[5])
-    -- A position taken twice goes to the first free slot, zero is no position.
     local clash = board.slots({ { name = 'a', pos = 3 }, { name = 'b', pos = 3 }, { name = 'c', pos = 0 } })
     assert_eq({ clash.position[1], clash.position[2], clash.position[3] }, { 3, 1, 2 })
   end)
@@ -85,10 +83,8 @@ describe('filter board positions', function()
     local items = { { name = 'iron-plate', min = 1, pos = 1 } }
     local added = board.add(items, 'iron-plate', 'rare', 0, 3)
     assert_eq({ names(added)[1], names(added)[2], added[2].quality, positions(added)[2] }, { 'iron-plate', 'iron-plate', 'rare', 3 })
-    -- The same pair twice is refused, whatever the slot.
     assert_nil(board.add(added, 'iron-plate', 'rare', 0, 5))
     assert_nil(board.add({ { name = 'a', quality = 'rare', pos = 1 } }, 'a', 'rare', 0, 2))
-    -- A record without the quality field is the normal quality.
     assert_true(board.holds({ { name = 'a', pos = 1 } }, 'a', 'normal'))
     assert_false(board.holds({ { name = 'a', pos = 1 } }, 'a', 'rare'))
   end)
@@ -97,9 +93,7 @@ describe('filter board positions', function()
     local items = { { name = 'a', quality = 'normal', min = 5, pos = 1 }, { name = 'a', quality = 'rare', min = 5, pos = 2 } }
     local updated = board.set_quality(items, 1, 'uncommon')
     assert_eq({ updated[1].quality, updated[1].min, updated[2].quality }, { 'uncommon', 5, 'rare' })
-    -- The rare plate already sits on the second slot.
     assert_nil(board.set_quality(items, 1, 'rare'))
-    -- The same quality changes nothing.
     assert_nil(board.set_quality(items, 1, 'normal'))
     assert_nil(board.set_quality(items, 9, 'epic'))
     assert_eq(items[1].quality, 'normal')

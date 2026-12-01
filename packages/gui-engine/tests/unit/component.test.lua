@@ -71,8 +71,6 @@ describe("gui-engine components", function()
     local id = engine:mount(host, "Root", {key = "static"})
     local element = engine:element(id)
     assert_eq(VALUE.copy(element.elem_filters), {"iron-plate", "copper-plate"})
-    -- Later writes land in a side store, so they can be counted: a key
-    -- already present in a plain table does not fire __newindex.
     local values = {}
     rawset(element, "elem_filters", nil)
     local writes = 0
@@ -80,19 +78,16 @@ describe("gui-engine components", function()
       if key == "elem_filters" then writes = writes + 1 end
       values[key] = value
     end})
-    -- Plain passes leave the heavy value alone: it is not diffed.
     engine:refresh()
     engine:context(id):set("version", 1)
     engine:refresh()
     assert_eq(writes, 0)
-    -- A new version rewrites the value on the same element, once.
     engine:context(id):set("version", 2)
     assert_true(engine:element(id) == element)
     assert_eq(writes, 1)
     assert_eq(VALUE.copy(element.elem_filters), {"iron-plate", "copper-plate"})
     engine:refresh()
     assert_eq(writes, 1)
-    -- A recreated element gets the static value again.
     element.valid = false
     engine:refresh()
     local recreated = engine:element(id)
@@ -185,7 +180,6 @@ describe("gui-engine components", function()
     local before = VALUE.copy(saved)
     local writes = adapter.writes
     local restored = COMPONENT.new(saved, model, adapter, registry)
-    -- The table-double contains parent/children cycles; the plain harness comparator does not walk them.
     assert_true(VALUE.equal(saved, before))
     assert_eq(adapter.writes, writes)
     assert_eq(created, 1)
@@ -407,7 +401,6 @@ describe("gui-engine components", function()
     engine:toggle_window(args)
     assert_true(engine:window_open("win"))
     assert_eq(#host.children, 1)
-    -- Windows are isolated per key; the key embeds the player index.
     assert_false(engine:window_open("other"))
   end)
 
@@ -433,8 +426,6 @@ describe("gui-engine components", function()
     local engine, _, adapter, host = fixture({Broken = {
       view = {type = "flow", direction = "vertical", style_mods = {horizontal_spacing = 4}},
     }})
-    -- Factorio rejects a spacing property on the wrong flow direction; the
-    -- patch dies after adapter.create already attached the element.
     local real_patch = adapter.patch
     local patch_calls = 0
     adapter.patch = function(...)
@@ -446,8 +437,6 @@ describe("gui-engine components", function()
     end
     local mount_ok = pcall(function() engine:mount(host, "Broken", {key = "root"}) end)
     assert_false(mount_ok)
-    -- The half-built element must not linger in the host: the next pass
-    -- recreates the node instead of colliding with its name.
     assert_eq(#host.children, 0)
     engine:refresh()
     assert_eq(#host.children, 1)
@@ -482,8 +471,6 @@ describe("gui-engine components", function()
     assert_eq(#host.children, 1)
     sequence = {}
     engine:context(id):set("next", true)
-    -- The replacement keeps the same explicit element name: creating it
-    -- before disposing the predecessor would collide in Factorio.
     assert_eq(sequence[1], "destroy:shm_fixed_name")
     assert_eq(sequence[2], "create:shm_fixed_name")
     assert_eq(#host.children, 1)
@@ -503,7 +490,6 @@ describe("gui-engine components", function()
     local engine, _, adapter, host = fixture({Parent = Parent})
     local sequence = {}
     local real_create = adapter.create
-    -- Factorio refuses a second element with the same name in one parent.
     adapter.create = function(parent, options)
       for _, child in ipairs(parent.children) do
         assert_false(child.valid and child.name == options.name)
@@ -518,8 +504,6 @@ describe("gui-engine components", function()
     end
     local id = engine:mount(host, "Parent", {key = "root"})
     sequence = {}
-    -- The first picked planet is removed: "b" shifts to the first positional
-    -- key and must be recreated under the name the second key still holds.
     engine:context(id):set("names", {"b", "c"})
     assert_eq(table.concat(sequence, ","), "destroy:shm_pick_a,destroy:shm_pick_b,destroy:shm_pick_c,create:shm_pick_b,create:shm_pick_c")
     local children = engine:element(id).children
@@ -559,20 +543,14 @@ describe("gui-engine components", function()
     local steady = engine:mount(host, "Steady", {key = "steady"})
     local frame = engine:element(fragile)
     local plain = state.instances[fragile].children[1]
-    -- A native child no node knows about, like one left by an interrupted
-    -- reconciliation or added by the mod itself.
     adapter.create(frame, {type = "label", name = "shm_stray"})
     assert_eq(#frame.children, 3)
-    -- One transaction changes both roots; the render of one of them dies.
     assert_error(function() engine:dispatch("explode", {}) end, "render failed on purpose")
-    -- The other root had its turn in the same pass.
     assert_eq(engine:element(steady).caption, "new")
-    -- The broken root keeps its frame; everything inside is gone.
     assert_true(engine:element(fragile) == frame)
     assert_eq(#frame.children, 0)
     assert_nil(state.instances[plain])
     assert_eq(destroyed, 1)
-    -- The next pass rebuilds the tree from scratch.
     local ok = pcall(function() engine:context(fragile):set("armed", false) end)
     assert_true(ok)
     assert_eq(#frame.children, 2)

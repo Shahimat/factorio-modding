@@ -1,5 +1,3 @@
--- Имена стартовых настроек мода — общие для `settings.lua` и стадий данных.
-
 local names = {}
 
 local PREFIX = 'shm-advanced-belts-'

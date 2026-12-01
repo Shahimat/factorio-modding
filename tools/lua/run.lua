@@ -1,14 +1,3 @@
--- Запускает Lua-тесты одного мода и печатает результат в формате, который
--- разбирает `tools/lib/lua-test-runner.ts`.
---
--- Вызывается не руками, а из `tools/lua-test.ts`:
---
---     lua tools/lua/run.lua --root <каталог-мода> <файл-теста>...
---
--- Корень мода попадает в `package.path`, поэтому тест требует модули мода по
--- их обычным именам: `require('logic.demand')`. Заглушки игрового API — через
--- `require('stubs.factorio')`.
-
 local args = { ... }
 
 local root = nil
@@ -72,8 +61,6 @@ for _, result in ipairs(harness.results()) do
   end
 end
 
--- Файл, который не загрузился, — тоже упавший тест: иначе синтаксическая
--- ошибка выглядела бы как отсутствие тестов.
 for _, broken in ipairs(failed_to_load) do
   failed = failed + 1
   local message = broken.message:gsub('[\r\n]+', ' ')

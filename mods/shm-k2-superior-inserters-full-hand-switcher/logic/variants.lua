@@ -1,15 +1,3 @@
--- Семья превосходных манипуляторов K2 и их варианты без ожидания полной
--- руки.
---
--- Ожидание полной руки задаётся только в прототипе, поэтому режим
--- конкретного манипулятора — это выбор одного из двух прототипов: исходный
--- K2 (ждёт полную руку, режим по умолчанию) и скрытая копия `-instant`
--- (выкладывает сразу, как K2 без мода).
---
--- Чистый модуль: работает с любой таблицей той же формы, что `data.raw`, и
--- к глобальным `data` / `game` / `prototypes` не обращается — поэтому покрыт
--- Lua-тестами.
-
 local variants = {}
 
 variants.FAMILY = { 'kr-superior-inserter', 'kr-superior-long-inserter' }
@@ -23,13 +11,10 @@ for _, base in ipairs(variants.FAMILY) do
   base_by_name[INSTANT_PREFIX .. base .. INSTANT_SUFFIX] = base
 end
 
---- Имя варианта «Сразу» для исходного прототипа семьи.
 function variants.instant_name(base)
   return INSTANT_PREFIX .. base .. INSTANT_SUFFIX
 end
 
---- Имя исходного прототипа семьи для любого из двух вариантов; nil, если
---- имя не из семьи.
 function variants.base_name(name)
   return base_by_name[name]
 end
@@ -38,7 +23,6 @@ function variants.is_family(name)
   return base_by_name[name] ~= nil
 end
 
---- Ждёт ли вариант полную руку. Для имени не из семьи — nil.
 function variants.is_waiting(name)
   local base = base_by_name[name]
   if base == nil then
@@ -47,7 +31,6 @@ function variants.is_waiting(name)
   return name == base
 end
 
---- Имя прототипа противоположного режима; nil для имени не из семьи.
 function variants.toggled(name)
   local base = base_by_name[name]
   if base == nil then
@@ -59,7 +42,6 @@ function variants.toggled(name)
   return base
 end
 
---- Имя прототипа нужного режима в семье `name`; nil для имени не из семьи.
 function variants.with_mode(name, waiting)
   local base = base_by_name[name]
   if base == nil then
@@ -68,7 +50,6 @@ function variants.with_mode(name, waiting)
   return waiting and base or variants.instant_name(base)
 end
 
---- Все имена обоих вариантов, в порядке семьи.
 function variants.all_names()
   local names = {}
   for _, base in ipairs(variants.FAMILY) do
@@ -95,8 +76,6 @@ local function set_waiting(prototype, waiting)
   prototype.enter_drop_mode_if_held_stack_spoiled = waiting
 end
 
---- Предмет, которым ставится прототип: `placeable_by` или результат
---- разборки. nil, если ни того, ни другого нет.
 local function placing_item(prototype)
   if prototype.placeable_by ~= nil then
     return deepcopy(prototype.placeable_by)
@@ -115,7 +94,6 @@ local function placing_item(prototype)
   return nil
 end
 
---- Копия исходного прототипа без ожидания полной руки.
 function variants.make_instant(base)
   local copy = deepcopy(base)
   copy.name = variants.instant_name(base.name)
@@ -131,9 +109,6 @@ function variants.make_instant(base)
   return copy
 end
 
---- Включает исходным прототипам семьи ожидание полной руки и возвращает
---- список копий `-instant` для `data:extend`. Прототип, которого нет в
---- `raw.inserter`, пропускается.
 function variants.apply(raw)
   local inserters = raw.inserter or {}
   local created = {}

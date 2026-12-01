@@ -1,14 +1,5 @@
--- Проход диспетчера (prototypes/dispatcher.lua, игровая часть) на фейковом
--- мире: индекс орбит, посещение получателей, ленивые остатки поставщиков,
--- «сухие» предметы прохода и настоящие pods.send на заглушках хаба и
--- капсулы. Чистая политика (roles, wants, plan) — dispatcher.test.lua;
--- исполнение настоящими капсулами на карте — world-набор assignments
--- (tests/ui/assignment-world.lua). Заглушки повторяют только те вызовы
--- игры, которые делают prototypes/pods.lua и dispatcher.lua.
-
 local stubs = require('stubs.factorio')
 
--- Тесты исполняются при объявлении: заглушки стоят всё время файла.
 local handle = stubs.install()
 defines.inventory.hub_main = 2
 defines.inventory.cargo_unit = 3
@@ -19,7 +10,6 @@ prototypes = { item = { ['iron-plate'] = { stack_size = 100 } }, space_location 
 local IRON = 'iron-plate'
 local created = {}
 local unit = 0
--- Локальные имена объявлены до помощников: те захватывают их как upvalue.
 local filters = require('prototypes.filters')
 local dispatcher = require('prototypes.dispatcher')
 
@@ -28,8 +18,6 @@ local function stack(name, count)
     valid_for_read = count > 0 }
 end
 
---- Инвентарь хаба: стопки в массивной части (`#inv`, `inv[index]`), методы
---- вызываются через точку — как их вызывает pods.lua.
 local function hub_inventory(counts)
   local inv = {}
   for name, count in pairs(counts) do
@@ -66,7 +54,6 @@ local function hub_inventory(counts)
   return inv
 end
 
---- Груз капсулы: четыре слота по стопке в 100.
 local function cargo_inventory()
   local cargo = {}
   for index = 1, 4 do
@@ -99,9 +86,6 @@ local function cargo_inventory()
   return cargo
 end
 
---- Хаб: инвентарь, точка запросчика с грузом в пути (`in_transit`), без
---- секций; каждая созданная капсула попадает в `created`. `reads` считает
---- чтения остатка и груза в пути (pods.read).
 local function hub(counts)
   unit = unit + 1
   local value = { valid = true, type = 'space-platform-hub', unit_number = unit, in_transit = {}, reads = 0 }
@@ -123,8 +107,6 @@ local function hub(counts)
       return pod.cargo
     end
     pod.destroy = function() end
-    -- Назначение получателя: груз капсулы сразу виден ему в пути — как в
-    -- игре (targeted_items_deliver с тика назначения).
     setmetatable(pod, { __newindex = function(self, key, destination)
       if key == 'cargo_pod_destination' then
         rawset(self, key, destination)
@@ -144,8 +126,6 @@ local function platform(index, hub_value, location)
     space_location = location and { name = location } or nil }
 end
 
---- Назначение платформы в реестре — как его оставляет filters.set: запись,
---- место в кеше и индекс орбиты.
 local function assign(platform_value, filter)
   filter.id = 1
   filter.from, filter.to, filter.items = filter.from or {}, filter.to or {}, filter.items or {}
@@ -156,18 +136,15 @@ local function assign(platform_value, filter)
   dispatcher.index(platform_value)
 end
 
---- Транспорт, которому «Куда» разрешает отдать предмет на Наувисе.
 local function transport(name)
   return { name = name, kind = 'transport', source = 'platforms', from = { vulcanus = true }, to = { nauvis = true },
     items = { { name = IRON, min = 400 } } }
 end
 
---- Запас с источником «Платформы», принимающий на любой стоянке.
 local function reserve(name, min)
   return { name = name, kind = 'reserve', source = 'platforms', items = { { name = IRON, min = min } } }
 end
 
---- Склад «снабжаем планету» с прокси на Наувисе.
 local function depot(name)
   return { name = name, kind = 'depot', supply = 'planet', from = { nauvis = true }, proxy = true,
     items = { { name = IRON, min = 100 } } }
@@ -177,8 +154,6 @@ local function iron(hub_value)
   return hub_value.get_inventory(defines.inventory.hub_main).get_item_count{ name = IRON, quality = 'normal' }
 end
 
---- Железо в грузе капсулы: в фейковом мире капсула уносит стопки из хаба и
---- не садится — получателя наполняет только игра.
 local function cargo_of(pod)
   local total = 0
   for _, entry in ipairs(pod.get_inventory(defines.inventory.cargo_unit).get_contents()) do
@@ -217,7 +192,6 @@ describe('the pod dispatcher pass on a fake world', function()
     assert_eq(200, iron(giver_hub))
     assert_eq(0, iron(taker_hub))
     assert_eq(200, storage.dispatch.seen[2].items[IRON .. '|normal'])
-    -- Квота набрана: следующий проход ничего не отправляет.
     dispatcher.pass(list, 110)
     assert_eq(1, #created)
   end)
@@ -234,11 +208,9 @@ describe('the pod dispatcher pass on a fake world', function()
     assign(taker, reserve('in', 200))
     local list = indexed(first, second, taker)
     dispatcher.pass(list, 100)
-    -- 200 в пути закрывают недостачу 200: капсулы нет, поставщики не читались.
     assert_eq(0, #created)
     assert_eq(0, first_hub.reads)
     assert_eq(0, second_hub.reads)
-    -- Недостача сверх груза в пути берётся у первого поставщика.
     taker_hub.in_transit[1].count = 50
     dispatcher.pass(list, 110)
     assert_eq(1, #created)
@@ -265,7 +237,6 @@ describe('the pod dispatcher pass on a fake world', function()
     dispatcher.pass(list, 110)
     assert_eq(0, #created)
     assert_eq(0, taker_hub.reads)
-    -- Живой получатель снова: остаток и вместимость прочитаны, капсула ушла.
     taker_hub.valid = true
     dispatcher.pass(list, 120)
     assert_eq(1, #created)
@@ -279,8 +250,6 @@ describe('the pod dispatcher pass on a fake world', function()
     local taker = platform(2, taker_hub, 'nauvis')
     assign(giver, transport('out'))
     assign(taker, reserve('in', 200))
-    -- filters.remove очищает назначения и зовёт hook: диспетчер снимает хаб
-    -- с орбиты до следующего прохода.
     storage.v2[1].filters = {}
     dispatcher.index(giver)
     dispatcher.pass(indexed(giver, taker), 100)
@@ -299,10 +268,8 @@ describe('the pod dispatcher pass on a fake world', function()
     assign(depot_platform, depot('depot'))
     assign(store, depot('store'))
     assign(reserve_platform, reserve('reserve', 100))
-    -- Склад не находит транспорта-поставщика и метит предмет «сухим» для складов.
     dispatcher.pass(indexed(depot_platform, store, reserve_platform), 100)
     assert_eq(0, iron(depot_hub))
-    -- Запас получает предмет у склада-поставщика в том же проходе.
     assert_eq(1, #created)
     assert_eq(reserve_hub, created[1].cargo_pod_destination.station)
     assert_eq(100, cargo_of(created[1]))
@@ -310,6 +277,5 @@ describe('the pod dispatcher pass on a fake world', function()
   end)
 end)
 
--- Заглушки ставятся на время файла: интерпретатор у всех файлов прогона один.
 prototypes = nil
 stubs.remove()

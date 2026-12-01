@@ -1,11 +1,3 @@
--- Feature component and root: the "Change logistic group" window of one item
--- group of an assignment, like the hub's own — the name field, the list of
--- the force's logistic groups, the trash that deletes the typed existing
--- group for the whole force and the confirm button. Enter in the field or
--- the button applies; Ctrl held while submitting renames the whole group
--- instead of giving this group a new name (shared/apply decides). A fresh
--- root is mounted per opening; a click outside closes the window.
-
 local gui = require('gui-engine.init')
 local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
@@ -25,7 +17,6 @@ local Group = {
       ctx:set('text', event.element.text)
     end,
     picked = function(ctx, event)
-      -- The first entry is "no group"; the rest are the force's groups.
       local index = event.element.selected_index
       ctx:set('text', index and index > 1 and ctx.props.groups[index - 1] or '')
     end,

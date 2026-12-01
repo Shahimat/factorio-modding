@@ -1,0 +1,46 @@
+id: ui-artifacts-cleanup
+namespace: platform
+components: [ui-test-engine]
+title: Завершённые UI-прогоны не накапливают временные профили
+summary: "Retention сохраняет последние PASS/FAIL и документированные пруфы; временный runtime очищается, активные и неизвестные каталоги защищены."
+scenarios:
+  - given: завершённые запуски с валидными финальными отчётами разных профилей и GUI scale
+    when: применяется политика artifacts.ts
+    then: остаются последние результаты своего профиля и evidence пруфов из документации, остальные завершённые запуски удаляются
+  - given: финализированный запуск старше TTL (по умолчанию 14 дней, clean:ui принимает --ttl-days)
+    when: выполняется очистка
+    then: он удаляется независимо от квот профиля и legacy-статуса; защищённые документацией прогоны сохраняются в любом возрасте, истёкший запуск с неизвестными файлами не удаляется
+  - given: сохраняемый завершённый запуск
+    when: очищается известный временный runtime
+    then: report, process log и before/after PNG с crops остаются доступны; неизвестные файлы вне известного runtime блокируют удаление всего run
+  - given: активный marker, отсутствующий или некорректный report, symlink корня/родителя или неизвестное имя каталога
+    when: запускается cleanup
+    then: каталог не удаляется по предположению, symlink targets не обходятся
+  - given: тот же набор завершённых запусков
+    when: cleanup выполняется с dry-run
+    then: возвращается план и оценка размера, файлы не меняются
+  - given: основной CLI завершил или аварийно закончил прогон
+    when: процесс закрыт и финальный report записан
+    then: active marker снимается и вызывается общая политика очистки; preview доступен отдельной командой
+  - given: старый финализированный отчёт без стабильного имени профиля
+    when: его terminal process reason распознаётся общей политикой
+    then: до истечения TTL очищается только известный runtime, evidence не истекает из-за угаданной группы retention; после TTL запуск удаляется целиком на общих условиях
+check: node --test packages/ui-test-engine/tests/unit/artifacts.test.ts packages/ui-test-engine/tests/unit/artifact-policy.test.ts
+verified: true
+verified_at: "2026-11-19"
+verified_note: >-
+  19 targeted Node-тестов PASS: retention, scale, references, active, symlinks,
+  неизвестные файлы, legacy-отчёты, dry-run, идемпотентность и TTL-истечение
+  (истёкшие PASS и legacy-пробы удаляются, защищённые документацией сохраняются,
+  неизвестные файлы блокируют удаление; ttl-override в policy-обёртке).
+  Автоочистка подтверждена native positive/negative Counter и gui-engine:
+  report/log/PNG/crops сохранены, profiles удалены. Два следующих применения
+  подряд не нашли удалений и вернули freedBytes=0.
+evidence:
+  - date: "2026-12-01"
+    source: packages/ui-test-engine/tests/unit/artifact-policy.test.ts
+    result: |
+      При TTL=0 ссылка только из .oc/data/verification-cases/ сохранила завершённый
+      прогон, непривязанный удалился, активный остался нетронут. На реальном
+      каталоге до и после переноса документации dry-run при TTL 14 и 0 дней
+      показал те же 102 защищённых завершённых прогона; очистка не применялась.

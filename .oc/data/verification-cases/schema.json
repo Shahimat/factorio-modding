@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Проверяемое поведение компонента",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "namespace", "title", "components", "scenarios", "verified", "verified_at", "verified_note"],
+  "properties": {
+    "id": {
+      "description": "Стабильный идентификатор проверки; совпадает с именем файла без .yml.",
+      "$ref": "#/$defs/id"
+    },
+    "namespace": {
+      "description": "Область проекта из namespaces в .oc/project.yml.",
+      "$ref": "#/$defs/id"
+    },
+    "title": {
+      "description": "Какое наблюдаемое поведение ожидается.",
+      "$ref": "#/$defs/text"
+    },
+    "summary": {
+      "description": "Дополнительное описание границ проверки. Для поиска достаточно описания записи в index.yaml.",
+      "$ref": "#/$defs/text"
+    },
+    "components": {
+      "description": "Идентификаторы связанных компонентов: .oc/data/components/<id>.yml. У компонента есть обратная ссылка на эту проверку.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/id" }
+    },
+    "feature_refs": {
+      "description": "Идентификаторы возможностей связанных компонентов, которые покрывают эти сценарии.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/id" }
+    },
+    "spec": {
+      "description": "Путь от корня репозитория к авторской спецификации, из которой следует поведение.",
+      "$ref": "#/$defs/text"
+    },
+    "scenarios": {
+      "description": "Наблюдаемые случаи: исходные условия, проверяемое действие и ожидаемый результат.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["given", "when", "then"],
+        "properties": {
+          "given": { "description": "Исходное состояние или условия.", "$ref": "#/$defs/text" },
+          "when": { "description": "Действие игрока, инструмента или игры.", "$ref": "#/$defs/text" },
+          "then": { "description": "Результат, по которому можно судить о поведении.", "$ref": "#/$defs/text" }
+        }
+      }
+    },
+    "test_engine": {
+      "description": "Стенд или среда проверки и границы её применимости.",
+      "$ref": "#/$defs/text"
+    },
+    "check": {
+      "description": "Как воспроизвести проверку: команда, тестовый набор или ссылка на ручную процедуру.",
+      "$ref": "#/$defs/text"
+    },
+    "verified": {
+      "description": "Подтверждена ли запись; объём доказательства и непроверенные условия указаны в verified_note.",
+      "type": "boolean"
+    },
+    "verified_at": {
+      "description": "Дата подтверждения в формате YYYY-MM-DD. Для неподтверждённой записи — null, даже если проверены отдельные сценарии.",
+      "type": ["string", "null"]
+    },
+    "verified_note": {
+      "description": "Чем обоснован статус: способ, результат и границы проверки, либо что осталось непроверенным.",
+      "$ref": "#/$defs/text"
+    },
+    "evidence": {
+      "description": "Дополнительные датированные свидетельства. Результат отдельного исторического прогона или негативного контроля не меняет verified и verified_at.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["date", "source", "result"],
+        "properties": {
+          "date": { "description": "Дата исходной проверки, а не переноса записи.", "$ref": "#/$defs/date" },
+          "source": {
+            "description": "Точный run-ID стенда (.work/ui-test-engine/<run-ID>/report.json) или путь к исходнику идентифицируемой пробы.",
+            "$ref": "#/$defs/text"
+          },
+          "result": { "description": "Что проверяли и какой результат наблюдали; для негативного контроля указан фактический отказ.", "$ref": "#/$defs/text" }
+        }
+      }
+    },
+    "historical_visual_evidence": {
+      "description": "Архивное визуальное сравнение для прежнего оформления, со снимками и границами наблюдения.",
+      "$ref": "#/$defs/text"
+    }
+  },
+  "if": { "properties": { "verified": { "const": true } } },
+  "then": { "properties": { "verified_at": { "$ref": "#/$defs/date" } } },
+  "else": { "properties": { "verified_at": { "type": "null" } } },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+    "text": { "type": "string", "minLength": 1, "pattern": "\\S" },
+    "date": {
+      "type": "string",
+      "description": "Календарная дата ISO. Последние дни месяца и високосный февраль проверяются независимо от поддержки format валидатором.",
+      "anyOf": [
+        { "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|1[0-9]|2[0-8])$" },
+        { "pattern": "^[0-9]{4}-(0[13-9]|1[0-2])-(29|30)$" },
+        { "pattern": "^[0-9]{4}-(0[13578]|1[02])-31$" },
+        { "pattern": "^([0-9]{2}(0[48]|[2468][048]|[13579][26])|([02468][048]|[13579][26])00)-02-29$" }
+      ]
+    }
+  }
+}

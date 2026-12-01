@@ -1,6 +1,3 @@
--- Clean caption label: a display-only label with optional style, tooltip
--- and element name. It raises hover events: shared/drag ends a stale slot
--- drag as soon as the cursor reaches any label of the modal.
 local gui = require('gui-engine.init')
 
 local Label = {

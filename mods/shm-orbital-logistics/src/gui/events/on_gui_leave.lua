@@ -1,7 +1,3 @@
--- The mouse left an element that raises hover events (the board slots, the
--- overlays of switched-off slots, the pickers, the stops of the route): the
--- last hovered element of the player is forgotten — the pipette key reads
--- the element under the cursor from it (shared/hover).
 local hover = require('src.gui.modal.shared.hover')
 
 local function guarded(handle)

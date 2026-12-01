@@ -1,17 +1,8 @@
--- Перекраска копий прототипов турбо: каждый спрайт турбо получает поверх
--- себя слой маски цвета, который красит `tint`. Маски порождает
--- `tools/recolor-sprites.ts`, правило имени файла — то же, что там
--- (`maskPath` в `tools/lib/recolor-jobs.ts`).
---
--- Чистый модуль: работает с таблицами прототипов и к `data` не обращается.
-
 local graphics = {}
 
 local SOURCE_PREFIX = '__space-age__/graphics/'
 local MASK_PREFIX = '__shm-advanced-belts__/graphics/'
 
---- Путь маски для файла турбо; nil — у файла маски нет (не турбо, замёрзший
---- патч, остатки).
 function graphics.mask_path(filename)
   if type(filename) ~= 'string' or filename:sub(1, #SOURCE_PREFIX) ~= SOURCE_PREFIX then
     return nil
@@ -50,15 +41,10 @@ end
 
 local recolor
 
---- Перекрашивает узел на месте. Спрайт с файлом турбо превращается в пару
---- слоёв; лист `sheet` в `Sprite4Way` — в список `sheets`, потому что слоёв у
---- листа нет.
 recolor = function(node, tint)
   if type(node) ~= 'table' then
     return
   end
-  -- Снимок ключей: ветка `sheet` добавляет в узел новый ключ, а добавлять
-  -- ключи во время `pairs` Lua не разрешает.
   local keys = {}
   for key in pairs(node) do
     keys[#keys + 1] = key
@@ -69,8 +55,6 @@ recolor = function(node, tint)
       node.sheet = nil
       node.sheets = { child, mask_of(child, tint) }
     elseif key == 'sheets' and type(child) == 'table' then
-      -- Новый список, а не дописывание в старый: копия прототипа может
-      -- делить таблицы между полями, и дописанное попало бы туда дважды.
       local result = {}
       for _, sheet in ipairs(child) do
         result[#result + 1] = sheet
@@ -100,13 +84,10 @@ recolor = function(node, tint)
   end
 end
 
---- Перекрашивает графику прототипа на месте.
 function graphics.recolor(prototype, tint)
   recolor(prototype, tint)
 end
 
---- Иконки прототипа: исходная иконка и маска поверх неё. Поддерживает и
---- `icon`, и `icons`; иконка без маски остаётся как была.
 function graphics.recolor_icons(prototype, tint)
   local layers = prototype.icons
   if layers == nil and prototype.icon ~= nil then

@@ -1,6 +1,3 @@
--- Clean icon button: a fixed-size sprite button that emits `pressed` to its
--- owner. The button carries no domain knowledge and no element tags; the
--- optional name lets native tests and the engine address the root element.
 local gui = require('gui-engine.init')
 
 local IconButton = {

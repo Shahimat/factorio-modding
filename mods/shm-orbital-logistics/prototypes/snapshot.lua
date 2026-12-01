@@ -1,7 +1,3 @@
--- Снимок хаба для модалки: место платформы, содержимое хаба и груз «в пути»
--- по ключу пары «предмет + качество» (prototypes/item.lua). Только чтение.
--- Потребитель — gui-модель (src/gui/model.lua, shared/detail_model.lua).
-
 local item = require('prototypes.item')
 
 local snapshot = {}
@@ -24,7 +20,6 @@ local function count_into(map, entries)
   return map
 end
 
---- Снимок одного хаба.
 function snapshot.of_hub(hub)
   local platform = hub.surface.platform
   local snap = {

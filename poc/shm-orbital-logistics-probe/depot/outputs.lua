@@ -1,5 +1,3 @@
--- Outbound capability PoC only. Policy applies to a WHOLE filter block.
--- Bootstrap stock is a fixture; actual deliveries must use real cargo pods.
 local fixture = require("probe-fixture")
 local scenario = {
   name = "orbital-depot-outputs", actions = {},
@@ -27,7 +25,6 @@ local function dispatch(case, destination, is_planet)
   for item, policy in pairs(case.policies) do
     local allowed = not policy.conflict and (is_planet and policy.direction == "down" or not is_planet and policy.proxy)
     local need = allowed and wanted(destination, item) or 0
-    -- Platform requests already in flight are covered, not requested twice.
     if is_planet and policy.proxy and wanted(case.target, item) > 0 then need = 0 end
     local amount = math.min(need, fixture.count(case.source, item))
     if amount > 0 then payload[#payload + 1] = {name = item, count = amount, quality = "normal"} end

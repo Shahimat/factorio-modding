@@ -1,7 +1,3 @@
--- Панель у окна лоадера и его призрака, достройка призрака при открытом
--- окне, клавиша по призраку. Нужен живой игрок, поэтому только в прогоне с
--- графикой: тег `gui`, `npm run test:ingame:gui -w <мод>`.
-
 local f = require('tests.ingame.fixture')
 local switch = require('runtime.switch')
 
@@ -11,7 +7,6 @@ local function player()
   return p
 end
 
---- Клетка рядом с игроком, в пределах досягаемости.
 local function near(dx)
   local position = player().position
   return { math.floor(position.x) + dx + 0.5, math.floor(position.y) + 2.5 }

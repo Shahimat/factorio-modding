@@ -1,5 +1,3 @@
--- Адаптер native locator для sprite-button без caption. Не меняет исходник,
--- sprite, tooltip, enabled или размер кнопки; нулевой label не перехватывает ввод.
 local locator = {}
 local sequence = 0
 

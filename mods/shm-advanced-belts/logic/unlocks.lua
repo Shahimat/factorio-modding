@@ -1,15 +1,3 @@
--- Лоадеры AAI без отдельных технологий: рецепт лоадера открывается
--- технологией его ленты.
---
--- Лента лоадера находится по рецепту, без имён: ингредиент, который ставит
--- `transport-belt` той же скорости, что лоадер. Если такого ингредиента нет
--- (у AAI с AAI Industry рецепт идёт от предыдущего лоадера), берётся
--- единственная лента той же скорости; неоднозначно — лоадер не трогается.
--- Рецепт жёлтой ленты открыт с начала игры, никакая технология его не
--- открывает, — тогда технология ленты та, что открывает её подземку.
---
--- Чистый модуль: работает с таблицей той же формы, что `data.raw`.
-
 local price = require('logic.price')
 
 local unlocks = {}
@@ -20,7 +8,6 @@ local function same_speed(a, b)
   return a ~= nil and b ~= nil and math.abs(a - b) < SPEED_EPSILON
 end
 
---- Предмет ленты той же скорости, что лоадер, среди ингредиентов рецепта.
 local function belt_item_in_recipe(raw, recipe, speed)
   local belts = raw['transport-belt'] or {}
   for _, ingredient in ipairs(recipe.ingredients or {}) do
@@ -33,7 +20,6 @@ local function belt_item_in_recipe(raw, recipe, speed)
   return nil
 end
 
---- Предмет единственной ленты той же скорости; nil — нет или несколько.
 local function only_belt_item_with_speed(raw, speed)
   local found = nil
   for name, belt in pairs(raw['transport-belt'] or {}) do
@@ -60,7 +46,6 @@ local function unlocks_recipe(tech, recipe_name)
   return false
 end
 
---- Имена технологий, открывающих рецепт, по алфавиту.
 local function techs_unlocking(raw, recipe_name)
   local names = {}
   for name, tech in pairs(raw.technology or {}) do
@@ -72,8 +57,6 @@ local function techs_unlocking(raw, recipe_name)
   return names
 end
 
---- Технология, открывающая рецепт, который даёт предмет `item_name`; nil —
---- ни одной не нашлось. Из нескольких — не скрытая и первая по имени.
 local function tech_for_item(raw, item_name)
   local recipe_names = {}
   for name, recipe in pairs(raw.recipe or {}) do
@@ -103,8 +86,6 @@ local function remove_unlock(tech, recipe_name)
   tech.effects = kept
 end
 
---- Технология ленты: открывающая её рецепт, а если такой нет — рецепт её
---- подземки (`related_underground_belt`).
 local function tech_for_belt(raw, belt_item)
   local target = tech_for_item(raw, belt_item)
   if target then
@@ -118,8 +99,6 @@ local function tech_for_belt(raw, belt_item)
   return nil
 end
 
---- Переносит открытие рецептов лоадеров AAI в технологии их лент. Возвращает
---- таблицу «спрятанная технология лоадера → технология ленты».
 function unlocks.apply(raw)
   local moved = {}
   for _, recipe in ipairs(price.loader_recipes(raw)) do
@@ -149,8 +128,6 @@ function unlocks.apply(raw)
   return moved
 end
 
---- Пререквизиты на спрятанные технологии заменяются технологиями лент.
---- Цепочки (технология лоадера ← другой технологии лоадера) сворачиваются.
 function unlocks.redirect_prerequisites(raw, moved)
   local function resolve(name)
     local seen = {}

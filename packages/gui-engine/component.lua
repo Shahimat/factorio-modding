@@ -49,7 +49,6 @@ function component.new(state, data, adapter, definitions)
   end
 
   engine.store = STORE.new(data, writable)
-  -- Восстановление локальных индексов: без defaults/hooks/GUI и записей в state.
   for _, id in ipairs(VALUE.keys(state.instances)) do
     local record = state.instances[id]
     if definitions[record.type] then subscriptions:add(id, definitions[record.type]) end
@@ -155,7 +154,6 @@ function component.new(state, data, adapter, definitions)
   local function destroy_instance(id)
     local record = get(id)
     subscriptions:remove(id)
-    -- Hook видит собственный state, но новые события уже не доставляются.
     local definition = definitions[record.type]
     if definition and definition.on_destroy then
       definition.on_destroy(context(record, resolved_props(record, {})))
@@ -195,9 +193,6 @@ function component.new(state, data, adapter, definitions)
     return VALUE.copy(result)
   end
 
-  --- Поля создания описания native-узла — ровно те, по которым решается
-  --- пересоздание. Оцениваются отдельно, чтобы приговорить старого ребёнка
-  --- до того, как родитель начнёт создавать новых.
   local function creation_options(owner, specification, ctx, paths, path)
     local options = {}
     for key in pairs(CONSTANTS.CREATION_KEYS) do
@@ -212,8 +207,6 @@ function component.new(state, data, adapter, definitions)
     return options
   end
 
-  --- Можно ли оставить старого ребёнка под этим ключом: тот же компонент
-  --- с тем же ключом либо native-узел, который не нужно пересоздавать.
   local function reusable_child(owner, old, specification, ctx, paths, path)
     if specification.component then
       local child = old.kind == "component" and state.instances[old.id] or nil
@@ -261,9 +254,6 @@ function component.new(state, data, adapter, definitions)
     assert(options.tags[CONSTANTS.TAG_NAME] == nil, "[gui-engine] reserved GUI tag")
     options.tags[CONSTANTS.TAG_NAME] = {id = owner.id}
     local mods = evaluate(specification.style_mods or {}, ctx, paths)
-    -- Static properties carry heavy values, a long chooser filter for one:
-    -- they are written at creation and only when their version changes,
-    -- and never take part in the per-pass diff.
     local static, static_version = nil, nil
     if specification.static ~= nil then
       static = evaluate(specification.static, ctx, paths)
@@ -280,16 +270,12 @@ function component.new(state, data, adapter, definitions)
     end
     local patch_ok, patch_message = pcall(adapter.patch, node.element, node.options, options, node.style_mods, mods, node.default_style)
     if not patch_ok then
-      -- A failed property/style application must not leave a half-built
-      -- element attached to the host: the next pass recreates this node
-      -- from scratch instead of colliding with its name.
       adapter.destroy(node.element)
       node.element = nil
       error(patch_message, 0)
     end
     if static and (not reusable or node.static_version ~= static_version) then
       local static_ok, static_message = pcall(function()
-        -- A plain copy: read-only prop proxies are not handed to the game.
         local plain = VALUE.copy(static)
         for key, item in pairs(plain) do node.element[key] = item end
       end)
@@ -303,12 +289,6 @@ function component.new(state, data, adapter, definitions)
     node.options, node.style_mods, node.actions = options, mods, actions
     local previous = {}
     for _, child in ipairs(node.children) do previous[child.key] = child end
-    -- Every old child that cannot be reused — a key that is gone, another
-    -- component under the same key, a native node that must be recreated —
-    -- is disposed BEFORE the first new child is created. A shifted
-    -- positional key may take the explicit element name of a later sibling
-    -- that is still to be recreated; creating first collides in Factorio
-    -- with "already present in the parent element".
     local specifications = specification.children or {}
     local doomed, kept = {}, {}
     for index, child_specification in ipairs(specifications) do
@@ -350,8 +330,6 @@ function component.new(state, data, adapter, definitions)
     end
   end
 
-  -- Обычные native-потомки тоже могут быть удалены внешним кодом.
-  -- За native-дерево дочернего компонента отвечает уже его собственная проверка.
   local function native_valid(node)
     if not node then return false end
     if node.kind == "component" then return state.instances[node.id] ~= nil end
@@ -402,18 +380,12 @@ function component.new(state, data, adapter, definitions)
     child_instances(record.view, record.children)
     record.dependencies = {}
     for index, path in ipairs(paths) do record.dependencies[index] = VALUE.copy(path) end
-    -- Snapshot снимается до hooks дочерних компонентов; изменения обнаружит следующий проход.
     snapshot.sources = paths.snapshots or {}
     record.cache = snapshot
     record.renders = record.renders + 1
     return true
   end
 
-  --- Сброс root после ошибки отрисовки. Корневой элемент остаётся на месте
-  --- — положение окна и drag-цель не трогаются; всё внутри уходит: экземпляры-
-  --- потомки с их хуками и все нативные дети, включая неучтённые (созданные
-  --- прерванным согласованием или самим модом). Следующий проход строит
-  --- дерево заново; local state root сохраняется.
   local function reset_root(root)
     for _, id in ipairs(VALUE.keys(state.instances)) do
       local instance = state.instances[id]
@@ -421,7 +393,6 @@ function component.new(state, data, adapter, definitions)
     end
     local view = root.view
     if view and view.kind == "element" and adapter.valid(view.element) then
-      -- Backwards: the real API returns a copy, the table-double removes in place.
       local native = adapter.children(view.element)
       for index = #native, 1, -1 do adapter.destroy(native[index]) end
       view.children = {}
@@ -447,9 +418,6 @@ function component.new(state, data, adapter, definitions)
             if passed then
               changed = changed or result
             else
-              -- One broken window must not freeze the others: it is reset
-              -- here, rebuilt by the next pass, and its error still reaches
-              -- the caller after every root had its turn.
               reset_root(record)
               failure = failure or result
             end
@@ -526,8 +494,6 @@ function component.new(state, data, adapter, definitions)
     return nil
   end
 
-  --- Per key lookup over mounted roots: the bookkeeping behind mod-side
-  --- window managers. Window keys are unique per window.
   function engine:find_window(key)
     for _, id in ipairs(VALUE.keys(state.instances)) do
       local record = state.instances[id]
@@ -560,9 +526,6 @@ function component.new(state, data, adapter, definitions)
     return id
   end
 
-  --- Mount-or-reopen a window and optionally center it and link a named
-  --- drag widget to the root frame. The mod keeps the policy (which
-  --- component, sizes, when); the engine keeps the bookkeeping.
   function engine:open_window(args)
     assert(type(args) == "table", "[gui-engine] open_window expects an args table")
     local id = self:mount(args.host, args.name, { key = args.key, props = args.props })
@@ -587,7 +550,6 @@ function component.new(state, data, adapter, definitions)
 
   local saved_locations = {}
 
-  --- Remember the current location of a window (mod-side shift policies).
   function engine:window_location_save(key)
     local id = self:find_window(key)
     if not id then return end
@@ -602,7 +564,6 @@ function component.new(state, data, adapter, definitions)
     return saved_locations[key] ~= nil
   end
 
-  --- Restore the remembered location and clear the memory.
   function engine:window_location_restore(key)
     local saved = saved_locations[key]
     if not saved then return end

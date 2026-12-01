@@ -16,7 +16,7 @@
  * Почему обёртка, а не прямой вызов CLI — `tools/lib/ingame-config.ts`.
  * Путь к бинарю игры переопределяется переменной `FACTORIO_BIN`, как
  * `LUA_BIN` у Lua-тестов: абсолютных путей с именем пользователя в
- * версионируемых файлах быть не может, convention `secrets`.
+ * версионируемых файлах быть не может.
  * Креды портала для скачивания `factorio-test` без `FACTORIO_USERNAME` /
  * `FACTORIO_TOKEN` берутся из Steam Cloud, см. `cliEnvironment`.
  */

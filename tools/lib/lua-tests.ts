@@ -3,8 +3,7 @@
  * интерпретатором: разбор вывода и правила находок — в
  * `lua-test-runner.ts`, там же тесты.
  *
- * Скоупы запуска — convention `testing`, раздел «Скоупы запуска»: один вызов
- * покрывает один мод, общий прогон по всем модам вызывается осознанно.
+ * Один вызов покрывает один мод, общий прогон по всем модам вызывается отдельно.
  */
 
 import { execFile } from 'node:child_process';
@@ -26,7 +25,7 @@ function onPath(bin: string): boolean {
     .some((dir) => dir !== '' && existsSync(join(dir, bin)));
 }
 
-/** Интерпретатор: `LUA_BIN`, иначе `lua5.2`, иначе `lua`, см. convention `testing`. */
+/** Интерпретатор: `LUA_BIN`, иначе `lua5.2`, иначе `lua`. */
 export const LUA_BIN = pickLuaBin(process.env['LUA_BIN'], onPath);
 
 const RUNNER = join(REPO_ROOT, 'tools', 'lua', 'run.lua');
@@ -77,7 +76,7 @@ async function spawnLua(args: readonly string[]): Promise<Spawned> {
 
 /**
  * Прогон тестов мода. Отсутствие тестов — ошибка, а не «нечего делать»:
- * по convention `testing` логика мода покрывается тестами, и молчаливый
+ * по правилам factorio-testing логика мода покрывается тестами, и молчаливый
  * зелёный прогон пустого набора скрывал бы ровно тот случай, который надо
  * заметить.
  */

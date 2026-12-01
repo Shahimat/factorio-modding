@@ -1,6 +1,3 @@
--- Режим в чертеже: снятие и постройка по нему. Тот же механизм у
--- CTRL + C / CTRL + V — копирование идёт через чертёж в курсоре.
-
 local f = require('tests.ingame.fixture')
 
 describe('чертёж', function()

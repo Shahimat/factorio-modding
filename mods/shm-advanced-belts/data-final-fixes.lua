@@ -1,7 +1,3 @@
--- Последняя стадия данных: к этому моменту все моды создали свои лоадеры.
--- Делитель цены лоадеров AAI, их открытие технологиями лент, стак на ленте и
--- ожидание полной стопки с копиями для переключателя.
-
 local names = require('logic.setting-names')
 local price = require('logic.price')
 local recycling = require('prototypes.recycling')

@@ -1,6 +1,3 @@
--- Enter (the mod's confirm input): confirms the open amount window whatever
--- has the focus — the slider, the window or the modal. The game's own
--- confirm event only comes from a focused text field.
 local engine_api = require('src.gui.engine')
 
 local function guarded(handle)

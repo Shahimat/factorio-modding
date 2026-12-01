@@ -1,16 +1,5 @@
--- Значения тиров по умолчанию. Скорость, дальность подземки и включение
--- меняет игрок настройками, всё остальное — другие моды через API
--- `ShmAdvancedBelts` (`logic/api.lua`).
---
--- Рецепты — по образцу турбо: в `ingredients` только ресурсы тира, предмет
--- предыдущего тира добавляется сборщиком в количестве `previous`.
---
--- Цвета продублированы в `tools/lib/recolor-jobs.ts` для картинки мода:
--- при правке менять в обоих местах.
-
 local defaults = {}
 
---- Колбы технологии турбо-лент; колбы тиров добавляются к ним по порядку.
 defaults.TURBO_PACKS = {
   'automation-science-pack',
   'logistic-science-pack',
@@ -20,11 +9,8 @@ defaults.TURBO_PACKS = {
   'metallurgic-science-pack',
 }
 
---- Категории рецептов: сборочный автомат с жидкостью и всё, что умеет
---- `metallurgy` (литейка и, например, продвинутая печь K2).
 defaults.CATEGORIES = { 'crafting-with-fluid', 'metallurgy' }
 
---- Расход лубриканта лоадером AAI в минуту на 1 предм./с: у турбо — 0,25 на 60.
 defaults.LUBRICANT_PER_ITEM_RATE = 0.25 / 60
 
 local function item(name, amount)
@@ -43,9 +29,6 @@ local function times(ingredients, factor)
   return result
 end
 
---- Рецепты ленты, подземки и сплиттера по образцу турбо и лоадера AAI по
---- образцу турбо-лоадера AAI. `plate` — ресурс тира, `part` — деталь
---- сплиттера и лоадера.
 local function planet_recipes(plate, part)
   local loader = { item(plate, 30), item(part, 5), lubricant(50) }
   return {
@@ -88,9 +71,6 @@ local function absolute_recipes()
   }
 end
 
---- Тиры по порядку. `import_location` — планета тира для доставки на
---- платформы, `pack` — колба планеты тира, `prerequisites` — технологии,
---- кроме предыдущего тира, без которых ресурсы тира недоступны.
 defaults.TIERS = {
   {
     key = 'superior',
@@ -154,8 +134,6 @@ defaults.TIERS = {
   },
 }
 
---- Скорости в списке настройки: кратные 15 — только они целые при шаге
---- движка 1,875 предм./с.
 defaults.SPEED_CHOICES = {}
 for speed = 60, 240, 15 do
   defaults.SPEED_CHOICES[#defaults.SPEED_CHOICES + 1] = speed

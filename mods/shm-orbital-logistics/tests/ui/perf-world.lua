@@ -1,13 +1,3 @@
--- Замер бюджета тика настоящего мода (behavior
--- orbital-dispatcher-fits-tick-budget): N платформ с назначениями на одной
--- орбите, насыщенный диспетчер — каждый проход уходит бюджет капсул — и
--- холостой — получатели полны. Здесь только fixture и наблюдение: мод
--- работает своими обработчиками, стенд лишь оборачивает их профилировщиком
--- (dev-only perf_start адаптера) и читает строки OL_PERF из журнала.
--- Назначения создаются production-путём мода, получатели разгружаются
--- скриптом, чтобы спрос не иссякал, а поставщики пополняются — диспетчер
--- ограничен бюджетом капсул, а не товаром; доставленный товар скрипт
--- не вставляет.
 local options = require("run-options")
 local OWNER, TESTS = "shm-orbital-logistics", "shm-orbital-ui-tests"
 local IRON = "iron-plate"
@@ -63,7 +53,6 @@ local function hub(role, index)
   return value
 end
 
---- Назначение production-путём мода (dev-only адаптер), предметы — {{имя, минимум}}.
 local function assign(entity, spec)
   local id = remote.call(TESTS, "debug_assignment_add", player.index, entity.surface.platform.index)
   local items = {}
@@ -81,7 +70,6 @@ local function build()
   player.force = force
   for index = 1, PLATFORMS do
     if index % 2 == 1 then
-      -- A transport that may give iron here and holds a large stock.
       local giver = hub("giver", index)
       assign(giver, {name = "giver", kind = "transport", source = "platforms", from = {fulgora = true}, to = {nauvis = true},
         items = {{IRON, QUOTA}}})
@@ -89,7 +77,6 @@ local function build()
       introduced = introduced + STOCK
       givers[#givers + 1] = giver
     else
-      -- A reserve that keeps taking iron by pods.
       local taker = hub("taker", index)
       assign(taker, {name = "taker", kind = "reserve", source = "platforms", from = {}, items = {{IRON, QUOTA}}})
       takers[#takers + 1] = taker
@@ -98,9 +85,6 @@ local function build()
   remote.call(OWNER, "pass")
 end
 
---- Раз в 30 тиков: поставщики дополняются до STOCK в обоих окнах —
---- диспетчер ограничен бюджетом капсул, а не товаром; в насыщенном окне
---- получатели разгружаются, чтобы спрос не иссякал, в холостом они полны.
 local function maintain()
   for _, giver in ipairs(givers) do
     local inv = inventory(giver)
@@ -139,15 +123,12 @@ local function capture(role)
   emit{type = "capture", role = role}
 end
 
---- Число разных получателей насыщенного окна.
 local function served_count()
   local total = 0
   for _ in pairs(served) do total = total + 1 end
   return total
 end
 
---- Стоимость отдельных обращений к API на 1000 повторов (микро-замеры):
---- чтобы по шагам прохода было видно, какое чтение платит за себя.
 local function micro()
   local platform = takers[1].surface.platform
   local hub = takers[1]
@@ -171,7 +152,6 @@ end
 script.on_event(defines.events.on_cargo_pod_started_ascending, function(event)
   if age >= SATURATED_AT and age < SETTLE_AT then
     launched = launched + 1
-    -- Чередование: получатели насыщенного окна — по месту назначения капсулы.
     local destination = event.cargo_pod.cargo_pod_destination.station
     if destination and destination.valid then served[destination.unit_number] = true end
   end

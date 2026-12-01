@@ -52,7 +52,7 @@ await cp(join(root, 'packages', 'ui-test-engine', 'runtime'), driver, { recursiv
 await cp(join(sources, `${scenario}.lua`), join(driver, 'scenario.lua'));
 await cp(join(sources, 'fixture.lua'), join(driver, 'probe-fixture.lua'));
 await cp(join(sources, 'world.lua'), join(driver, 'control.lua'));
-await writeFile(join(driver, 'scenarios', 'host', 'control.lua'), '-- Ordinary-world capability probe; driver owns lifecycle.\n');
+await writeFile(join(driver, 'scenarios', 'host', 'control.lua'), '');
 await writeFile(join(driver, 'run-options.lua'), scenario === 'pods'
   ? `return {run_id=${JSON.stringify(runId)}, platforms=${platforms}}\n`
   : `return {run_id=${JSON.stringify(runId)}}\n`);

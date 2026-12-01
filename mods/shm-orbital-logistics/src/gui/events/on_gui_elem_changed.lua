@@ -1,5 +1,3 @@
--- Element chooser changes are forwarded to the engine, which finds the
--- owning component's action.
 local engine_api = require('src.gui.engine')
 
 local function guarded(handle)

@@ -1,18 +1,3 @@
--- Feature component: the detail area of one expanded platform row — the v2
--- layout in two cards, sections separated by one equal gap. Left: the mod's
--- own assignment list under an "Assignments" header with the add icon
--- button in its right corner. An assignment row is a name button (the
--- selected one is toggled), its type glyph, a pencil and a red trash; the
--- pencil turns the row into an inline name field, the type glyph opens a
--- strip of type glyphs, and a click on a type applies it at once and closes
--- the strip. Right: the selected assignment's configuration by kind
--- and its state. The player's groups stay on the hub as ordinary sections;
--- the list never shows them.
---
--- Every edit goes to the registry through shared/apply and rebuilds the gui
--- model in the same tick, so nothing here reads a stale snapshot to build
--- the next write.
-
 local gui = require('gui-engine.init')
 local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
@@ -25,15 +10,11 @@ local SOURCE_KEYS = { 'planet', 'platforms', 'any' }
 local SINK_KEYS = { 'planet', 'platforms', 'any' }
 local SUPPLY_KEYS = { 'platform', 'planet' }
 
---- Фильтр и блок из ключа дочернего компонента доски ("v2board<фильтр>_<блок>").
 local function board_source(event)
   local id, block = string.match(event.source or '', '^v2board(%d+)_(%d+)$')
   return tonumber(id), tonumber(block)
 end
 
---- Строка назначения перестаёт правиться: закрываются и поле имени, и
---- строка типов. Запись picking появилась позже остальных, в сохранениях
---- прежней версии её нет.
 local function close_row(ctx, plat)
   local editing = ctx:get('editing')
   editing[plat] = nil
@@ -46,10 +27,10 @@ end
 local PlatformDetail = {
   name = 'PlatformDetail',
   state = {
-    selected = {},   -- platform index -> selected assignment id
-    editing = {},    -- platform index -> assignment id being renamed
-    picking = {},    -- platform index -> assignment id with the type strip open
-    edit_name = {},  -- platform index -> the name when the editing began
+    selected = {},
+    editing = {},
+    picking = {},
+    edit_name = {},
   },
   props = {
     platform = {},
@@ -64,8 +45,6 @@ local PlatformDetail = {
       close_row(ctx, plat)
     end,
     edit = function(ctx, event)
-      -- The pencil starts or finishes editing the row name; the type strip
-      -- is a separate mode and closes.
       local plat = ctx.props.platform.index
       local id = event.element.tags.assignment
       local selected = ctx:get('selected')
@@ -91,8 +70,6 @@ local PlatformDetail = {
       ctx:set('editing', editing)
     end,
     pick = function(ctx, event)
-      -- The type glyph opens and closes the type strip of its own row; the
-      -- name field is not touched, but editing another row ends.
       local plat = ctx.props.platform.index
       local id = event.element.tags.assignment
       local selected = ctx:get('selected')
@@ -110,7 +87,6 @@ local PlatformDetail = {
       ctx:set('picking', picking)
     end,
     kind = function(ctx, event)
-      -- A type of the strip applies at once and closes the strip.
       apply.event_patch(game.get_player(ctx.player_index), ctx.props.platform.index, event, '', { kind = event.element.tags.kind })
       local plat = ctx.props.platform.index
       local picking = ctx:get('picking') or {}
@@ -151,20 +127,14 @@ local PlatformDetail = {
       apply.event_patch(game.get_player(ctx.player_index), ctx.props.platform.index, event, '', { proxy = event.element.state })
     end,
     quota_changed = function(ctx, event)
-      -- A child event carries the key of its source component, not the
-      -- clicked element: the assignment and the block come from the key.
       local id, block = board_source(event)
       apply.board_set(game.get_player(ctx.player_index), ctx.props.platform.index, id, block, apply.board_items(event))
     end,
     board_edit = function(ctx, event)
-      -- The click position anchors the amount window next to the slot.
       local id, block = board_source(event)
       apply.open_amount(game.get_player(ctx.player_index), ctx.props.platform.index, id, block, event.payload.pos, event.payload.cursor)
     end,
     board_picked = function(ctx, event)
-      -- A pick in an empty slot adds the item with its quality and opens its
-      -- amount window at once, anchored at the point of the press that
-      -- opened the chooser.
       local id, block = board_source(event)
       apply.board_pick(game.get_player(ctx.player_index), ctx.props.platform.index, id, block,
         event.payload.name, event.payload.quality, event.payload.pos, event.payload.cursor)
@@ -180,7 +150,6 @@ local PlatformDetail = {
       apply.block_active(game.get_player(ctx.player_index), ctx.props.platform.index, event.element.tags.assignment, event.element.tags.block, event.element.state)
     end,
     block_edit = function(ctx, event)
-      -- The pencil opens the "Change logistic group" window next to itself.
       local tags = event.element.tags
       apply.open_group(game.get_player(ctx.player_index), ctx.props.platform.index, tags.assignment, tags.block, event.cursor_display_location)
     end,
@@ -192,7 +161,6 @@ local PlatformDetail = {
     local columns = layout.detail_columns(ctx.props.width)
     local selected_state = ctx:get('selected')
     local editing_state = ctx:get('editing')
-    -- The record appeared after the other two: older saves have no entry.
     local picking_state = ctx:get('picking') or {}
     local edit_name_state = ctx:get('edit_name')
     local children = {}
@@ -217,10 +185,8 @@ local PlatformDetail = {
     end
     selected = selected or assignments[1]
 
-    -- Left card: the assignment list. A click only switches the right pane.
     local inner_list = columns.list - 2 * layout.CARD_PADDING
     local inner_pane = columns.pane - 2 * layout.CARD_PADDING
-    -- The name takes what is left of the three square buttons of a row.
     local name_width = inner_list - 3 * layout.KIND_BUTTON - 2 * layout.GAP
     local rows = {}
     for _, row in ipairs(assignments) do
@@ -254,21 +220,15 @@ local PlatformDetail = {
             type = 'flow', name = 'shm_ol_assignment_row_' .. plat .. '_' .. row.index, direction = 'horizontal',
             style_mods = { horizontal_spacing = layout.GAP, vertical_align = 'center' },
             children = {
-              -- Both name controls always exist; visibility picks one, so a
-              -- click never recreates its own element.
               {
                 type = 'button', name = 'shm_ol_assignment_name_' .. plat .. '_' .. row.index,
                 caption = row.caption, tooltip = row.group, toggled = is_selected, visible = not is_editing,
                 tags = { card = plat, section = row.index }, on_click = 'select',
                 style = 'button',
-                -- Left aligned like the edit field: the text keeps its place
-                -- when the pencil swaps the button for the field.
                 style_mods = { width = name_width, height = layout.ITEM + 6, padding = 2, horizontal_align = 'left' },
               },
               {
                 type = 'textfield', name = 'shm_ol_assignment_edit_' .. plat .. '_' .. row.index,
-                -- The typed text stays as typed: the field keeps the name of
-                -- the editing start, so a per-letter apply never moves the caret.
                 text = edit_name_state[plat] or row.name or '',
                 tooltip = { constants.PREFIX .. '.name-tooltip' },
                 visible = is_editing, tags = { card = plat, assignment = row.index },
@@ -299,12 +259,8 @@ local PlatformDetail = {
       }
     end
 
-    -- Right card: the selected assignment's pane, or the empty hint.
     local pane = {}
     if selected then
-      -- The source radio of a transport lives in its places row, so the
-      -- intake view of a transport is absent. The nodes are added one by
-      -- one: a nil inside a list would cut the pane short.
       local places = views.places(selected, inner_pane)
       local intake = views.intake(selected, inner_pane)
       local items = views.items(selected, inner_pane)
@@ -323,8 +279,6 @@ local PlatformDetail = {
       }
     end
 
-    -- The assignment list and the pane: side by side on a normal window, one
-    -- under the other on the narrowed window (next to a hub window).
     children[#children + 1] = {
       type = 'flow', name = 'shm_ol_row_columns_' .. plat,
       direction = columns.below and 'vertical' or 'horizontal',
@@ -336,8 +290,6 @@ local PlatformDetail = {
           type = 'frame', name = 'shm_ol_assignment_list_' .. plat, style = 'inside_deep_frame', direction = 'vertical',
           style_mods = { width = columns.list, padding = layout.CARD_PADDING },
           children = {
-            -- The header: the title, a spring, the add icon button in the
-            -- right corner.
             {
               type = 'flow', name = 'shm_ol_assignment_header_' .. plat, direction = 'horizontal',
               style_mods = { width = inner_list, horizontal_spacing = layout.GAP, vertical_align = 'center' },

@@ -15,7 +15,6 @@ function gui.define(name, definition)
   COMPONENT.define(definitions, name, definition)
 end
 
--- В on_load передаются уже существующие таблицы: new не пишет в них и не вызывает GUI/hooks.
 function gui.new(state, model, adapter)
   return COMPONENT.new(state, model, adapter or RENDER, definitions)
 end

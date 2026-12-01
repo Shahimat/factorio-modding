@@ -1,8 +1,3 @@
--- Hatch cadence of one hub: how fast a hub launches and receives cargo pods.
--- Companion of pods.lua on the same process/protocol driver: eight starter
--- platforms on Nauvis, every pod carries ten stacks. Timings come from engine
--- events, not from profilers: ticks from the destination write to the start and
--- end of the ascent, the end of the descent and the delivery of every pod.
 local fixture = require("probe-fixture")
 
 local PLATFORMS = 8
@@ -20,7 +15,6 @@ local EVENT_KINDS = {
   on_cargo_pod_finished_descending = "fin_desc", on_cargo_pod_delivered_cargo = "delivered"
 }
 
--- facts are logged at RESULT_TICK; the result is read one age later, after that update.
 local scenario = {
   name = "orbital-depot-hatches", actions = {},
   capture = {before = 20, after = RESULT_TICK + 51}, result_at = RESULT_TICK + 1
@@ -86,7 +80,6 @@ end
 
 function scenario.update(age)
   local tick = age - 1
-  -- One create attempt per tick: the S/n pattern is the launch cadence of a hub.
   if tick >= CADENCE_FROM and tick <= CADENCE_TO then
     cadence[#cadence + 1] = launch(hub(HUBS.launcher), hub(HUBS.cadence_sink), "cadence") and "S" or "n"
     facts.launcher_busy = (facts.launcher_busy or "") .. busy_outputs(hub(HUBS.launcher))
@@ -99,7 +92,6 @@ function scenario.update(age)
   if tick >= SECOND_FROM and tick <= SECOND_TO then
     steady[#steady + 1] = launch(hub(HUBS.steady), hub(HUBS.steady_sink), "steady") and "S" or "n"
   end
-  -- Six pods every DENSE_STEP ticks to one recipient: the pressure of a burst round.
   if tick >= DENSE_FIRST and tick < DENSE_FIRST + DENSE_ROUNDS * DENSE_STEP and (tick - DENSE_FIRST) % DENSE_STEP == 0 then
     for _, index in ipairs({HUBS.burst_a, HUBS.burst_b}) do
       for _ = 1, 3 do launch(hub(index), hub(HUBS.dense_sink), "dense") end
@@ -110,7 +102,6 @@ function scenario.update(age)
     facts.steady = table.concat(steady)
     facts.launched = #launches
     for _, flight in pairs(facts.flights) do
-      -- Ticks from the destination write to each engine event.
       for _, kind in pairs(EVENT_KINDS) do
         if flight[kind] then flight[kind] = flight[kind] - flight.created end
       end
@@ -120,7 +111,6 @@ function scenario.update(age)
 end
 
 function scenario.checks()
-  -- Launch cadence: three pods, then 117 busy ticks, repeated for the whole window.
   local waves = {}
   for _, flight in pairs(facts.flights) do
     if flight.group == "cadence" and flight.fin_desc then waves[#waves + 1] = flight.created + flight.fin_desc end

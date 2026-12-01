@@ -3,7 +3,6 @@ local TAG_NAME = "shm_gui_engine"
 local REF_KIND = "gui-engine-ref"
 local BIND_KIND = "gui-engine-bind"
 local MAX_REFRESH_PASSES = 32
--- add() и runtime LuaGuiElement имеют разные поля (API 2.1).
 local CREATION_KEYS = {
   type = true, name = true, index = true, direction = true, column_count = true,
   elem_type = true, icon_selector = true,
@@ -32,7 +31,6 @@ local PROPERTY_DEFAULTS = {
   caption = "", text = "", tooltip = "", visible = true, enabled = true,
   state = false, toggled = false, selected_index = 0,
 }
--- Свойства, чей сброс — nil (API: «nil, чтобы не показывать»).
 local PROPERTY_NIL = { quality = true }
 
 return {

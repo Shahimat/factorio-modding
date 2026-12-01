@@ -1,6 +1,3 @@
--- Переключатель режима полной руки: связывает события игры с
--- `runtime/switch.lua`, где живёт вся логика.
-
 local switch = require('runtime.switch')
 
 script.on_event(defines.events.on_gui_opened, function(e)
@@ -21,8 +18,6 @@ script.on_event(defines.events.on_gui_switch_state_changed, function(e)
   end
 end)
 
--- Постройка из руки поверх призрака другого варианта: режим берётся у
--- призрака, а не у предмета.
 script.on_event(defines.events.on_pre_build, function(e)
   local player = game.get_player(e.player_index)
   if player then
@@ -30,7 +25,6 @@ script.on_event(defines.events.on_pre_build, function(e)
   end
 end)
 
--- Достройка призрака при открытом окне: `on_gui_opened` игра не шлёт.
 local BUILT_FILTER = { { filter = 'type', type = 'inserter' } }
 local function on_built(e)
   if e.entity.valid then
@@ -64,10 +58,6 @@ script.on_event(defines.events.on_entity_settings_pasted, function(e)
   switch.paste(e.source, e.destination)
 end)
 
--- Стенд для тестов внутри игры: сценарии запускает мод `factorio-test`, когда
--- он активен, то есть только под `npm run test:ingame -w <мод>`. Зависимостью
--- мода он не объявляется, в обычной игре ничего не делает, а `tests/` в
--- релиз не попадает — convention `testing`.
 if script.active_mods['factorio-test'] then
   require('__factorio-test__/init')({
     'tests.ingame.prototypes',

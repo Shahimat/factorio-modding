@@ -20,8 +20,7 @@ export const LUA_52_BIN = 'lua5.2';
 
 /**
  * Интерпретатор тестов: `LUA_BIN`, если задан, иначе `lua5.2`, если он есть
- * в `PATH`, иначе системный `lua`. Правило — convention `testing`, раздел
- * «Диалект Lua». Поиск в `PATH` приходит параметром.
+ * в `PATH`, иначе системный `lua`. Поиск в `PATH` приходит параметром.
  */
 export function pickLuaBin(
   fromEnv: string | undefined,

@@ -1,27 +1,16 @@
--- Конфигурация тиров: слияние значений по умолчанию, настроек игрока и
--- переопределений из API, имена прототипов, сшивка выключенных тиров.
---
--- Чистый модуль: к `data`, `settings` и `game` не обращается, поэтому
--- покрыт Lua-тестами.
-
 local tiers = {}
 
---- Шаг скорости движка: 1/256 тайла за тик.
 local SPEED_STEPS = 256
---- Предметов в секунду на 1 тайл за тик: 8 предметов на тайл × 60 тиков.
 local ITEMS_PER_SPEED = 480
 
---- Поле прототипа `speed` для скорости в предм./с, округлённое до шага движка.
 function tiers.speed_field(items_per_second)
   return math.floor(items_per_second * SPEED_STEPS / ITEMS_PER_SPEED + 0.5) / SPEED_STEPS
 end
 
---- Скорость в предм./с для поля прототипа `speed`.
 function tiers.items_per_second(speed_field)
   return speed_field * ITEMS_PER_SPEED
 end
 
---- Ванильный тир, от которого начинается цепочка.
 tiers.TURBO = {
   belt = 'turbo-transport-belt',
   underground = 'turbo-underground-belt',
@@ -31,8 +20,6 @@ tiers.TURBO = {
   loader_technology = 'aai-turbo-loader',
 }
 
---- Имена прототипов тира. Лоадер AAI создаётся с именем `shm-<тир>` и по
---- правилу AAI получает имя `aai-shm-<тир>-loader`.
 function tiers.names(key)
   local loader = 'aai-shm-' .. key .. '-loader'
   return {
@@ -58,7 +45,6 @@ local function deepcopy(value)
 end
 tiers.deepcopy = deepcopy
 
---- Списки (массивы) заменяются целиком, словари сливаются по ключам.
 local function is_list(value)
   return type(value) == 'table' and (#value > 0 or next(value) == nil)
 end
@@ -75,10 +61,6 @@ local function merge_into(target, patch)
 end
 tiers.merge_into = merge_into
 
---- Итоговая конфигурация тиров по порядку.
---- `defaults` — список тиров (`logic/defaults.lua`), `player[key]` —
---- `{ enabled, speed, underground }` из настроек, `overrides[key]` — таблица
---- из API. Значение из API главнее настройки игрока.
 function tiers.merge(defaults, player, overrides)
   local result = {}
   for i, tier in ipairs(defaults) do
@@ -111,10 +93,6 @@ local function append(list, values)
   return list
 end
 
---- Включённые тиры с соседями по цепочке. У каждого: `names`, `previous`
---- (имена ближайшего включённого тира ниже или `tiers.TURBO`), `next`
---- (имена следующего включённого или nil) и `packs` — колбы турбо плюс колбы
---- всех тиров до текущего включительно, выключенных тоже.
 function tiers.resolve(configs, turbo_packs)
   local enabled = {}
   local packs = deepcopy(turbo_packs)
@@ -136,8 +114,6 @@ function tiers.resolve(configs, turbo_packs)
   return enabled
 end
 
---- Ингредиенты рецепта: предмет предыдущего тира (если `previous` > 0), затем
---- ресурсы тира.
 function tiers.ingredients(recipe, previous_item)
   local result = {}
   if (recipe.previous or 0) > 0 then
@@ -149,12 +125,10 @@ function tiers.ingredients(recipe, previous_item)
   return result
 end
 
---- Пререквизиты технологии тира: технология предыдущего тира и свои.
 function tiers.prerequisites(entry)
   return append({ entry.previous.technology }, entry.technology.prerequisites or {})
 end
 
---- Цвет 0–255 в формат 0–1, который принимают `tint` и `color`.
 function tiers.color01(color)
   return { r = (color[1] or color.r) / 255, g = (color[2] or color.g) / 255, b = (color[3] or color.b) / 255 }
 end

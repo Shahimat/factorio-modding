@@ -1,5 +1,3 @@
--- Лоадеры: лоадеры AAI тиров, делитель цены, стак, ожидание полной стопки.
-
 local f = require('tests.ingame.fixture')
 
 describe('лоадеры AAI тиров', function()

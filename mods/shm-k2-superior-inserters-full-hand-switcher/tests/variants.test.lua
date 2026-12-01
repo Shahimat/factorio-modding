@@ -50,8 +50,6 @@ describe('имена', function()
   end)
 end)
 
--- Фрагмент `data.raw` в форме K2 2.1 + K2 Spaced Out: оба превосходных
--- манипулятора со стакингом на ленте и посторонний массовый манипулятор.
 local function k2_raw()
   return {
     inserter = {

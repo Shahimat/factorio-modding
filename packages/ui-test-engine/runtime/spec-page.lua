@@ -66,7 +66,6 @@ function page.new(player, emit, observed, clock, capture_role)
       assert(#matches <= 1, "[e2e] strict click locator matched multiple elements")
       if #matches == 0 or not enabled(matches[1], "visible") or not enabled(matches[1], "enabled") then return false end
       local element = matches[1]
-      -- Всегда адресуем конкретный элемент: глобальный caption может совпасть вне scope.
       clicking = {element = element, target = LOCATOR.prepare(element), prepared = clock(), sequence = #observed,
         owner = element.get_mod(), name = element.name, step = step}
       return false
@@ -105,7 +104,6 @@ function page.new(player, emit, observed, clock, capture_role)
       requested_capture = role
       emit{type = "capture-request", role = role}
     end
-    -- Это terminal request, не ACK: GUI больше не меняется до конца процесса.
     return true
   end
   return backend

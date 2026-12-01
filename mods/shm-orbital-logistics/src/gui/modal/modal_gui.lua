@@ -1,8 +1,3 @@
--- The modal window root: title bar, locked viewport, platform list. Data
--- flows in as a resolved model snapshot prop; the component itself holds no
--- domain logic. The title bar and viewport are Modal-specific (the close
--- action is Modal's), so they are built inline instead of shared components.
-
 local gui = require('gui-engine.init')
 local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')

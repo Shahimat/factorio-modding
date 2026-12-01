@@ -1,7 +1,3 @@
--- Clean display-only container: wraps body fragments into a directed flow.
--- Interactive elements cannot live inside — their actions would resolve
--- against Box; interactive children are components of their own and live in
--- the owning component's own tree.
 local gui = require('gui-engine.init')
 
 local Box = {

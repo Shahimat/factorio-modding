@@ -1,6 +1,3 @@
--- Поведение манипулятора в мире: ожидание полной руки, выкладка сразу,
--- выкладка испортившейся руки, стопки на ленте.
-
 local f = require('tests.ingame.fixture')
 
 describe('полная рука', function()
@@ -52,10 +49,9 @@ describe('полная рука', function()
 
   it('испортившаяся рука выкладывается, а не держится вечно', function()
     if not script.active_mods['space-age'] then
-      return -- порча предметов есть только со Space Age
+      return
     end
     local input, inserter, output = f.chest_line(f.SUP, 0)
-    -- Плод юмако портится за час; 0,1 % оставшегося срока — около 200 тиков.
     input.insert({ name = 'yumako', count = 1, spoil_percent = 0.999 })
     after_ticks(900, function()
       assert(f.count(output, 'spoilage') == 1, 'испорченная рука не выложена')
@@ -63,8 +59,6 @@ describe('полная рука', function()
     end)
   end)
 
-  -- Высота стопки на ленте — `1 + belt_stack_size_bonus` силы (исследование
-  -- вместимости конвейера), но не больше `max_belt_stack_size` манипулятора.
   local function biggest_belt_stack(bonus, ticks, check)
     game.forces.player.belt_stack_size_bonus = bonus
     local input = f.create('steel-chest', { 0.5, -0.5 })

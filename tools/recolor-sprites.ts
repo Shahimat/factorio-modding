@@ -7,8 +7,7 @@
  * Запуск: `npm run recolor-sprites`. Путь к бинарю игры переопределяется
  * переменной `FACTORIO_BIN`, как у `npm run test:ingame`.
  *
- * Результат — производные от ассетов Wube, оговорка в `LICENSE` мода,
- * convention `licensing`.
+ * Результат — производные от ассетов Wube, оговорка в `LICENSE` мода.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';

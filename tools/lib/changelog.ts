@@ -70,7 +70,7 @@ export async function validateChangelog(
  * игра пишет в лог-файл, а не на экран, поэтому ловим их здесь.
  *
  * Отделено от чтения файла, чтобы покрываться юнит-тестами без файловой
- * системы — convention `testing`.
+ * системы.
  */
 export function parseChangelog(raw: string, file: string): ChangelogResult {
   const problems: Problem[] = [];

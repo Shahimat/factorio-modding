@@ -1,39 +1,3 @@
--- Сущность «назначение» (в коде и реестре — filter) — крупный блок.
--- Логическое назначение платформы (имя, тип, места, источник, предметы с
--- минимумами) компилируется в статические секции, которые пишутся один раз —
--- при создании или изменении назначения либо общей группы; рантайм меняет
--- только их active:
---   req_<планета> — планетный запрос (источник planet, import_from этой
---                   планеты): по секции на планету приёма, потому что секция
---                   держит один фильтр на предмет (engine-space-platforms,
---                   V-14b); включена только над своей планетой, а на
---                   планете из обоих списков транспорта — лишь при недостаче;
---   hold          — замок от площадки (min 0, источник all): включён там, где
---                   площадке выдавать нельзя и запрос сам её не закрывает.
--- Получатель груза транспорта (sink, решение владельца 2026-11-28): планете —
--- площадке по её запросу; платформам — только капсулами мода, замок закрыт
--- площадке и на «Куда»; любому — и тому и другому (записи без поля).
--- Замок никогда не включён вместе с активным запросом того же предмета.
--- Флаг хаба providing_to_other_platforms у хаба с назначениями всегда
--- выключен: между платформами груз возит диспетчер капсулами
--- (prototypes/dispatcher.lua), а не ваниль.
--- Правила — specs/orbital-assignment-logic.md, устройство и решения —
--- entity orbital-logistics (assignment_scheme).
--- Имя и тип назначения живут в имени группы с зарезервированным префиксом —
--- это данные карты, они переживают чертёж; реестр написанного — в storage
--- с ре-дискавери по префиксу. Смена имени или типа переводит секции ролей
--- на новые имена групп на месте — сирот с прежними именами не остаётся;
--- роли прежних схем (pull, lock и общий req) снимаются при любой записи.
--- Предметы назначения набираются блоками (решение владельца 2026-11-24):
--- блок — либо встроенный список предметов, либо ссылка на ванильную
--- logistic-группу силы, которая не обязана быть подключена к хабу; у блока
--- есть включение. Предметы назначения — объединение активных блоков.
--- Инициализация ничего не удаляет: группы без префикса — кастом игрока.
--- Платформы без записей реестра мод не читает и не трогает.
--- Чистая часть (compile, предикаты места, blocks_of, resolve, deficit)
--- покрыта юнит-тестами; игровая часть принимает решения чистых функций и
--- пишет секции ванильными средствами.
-
 local vanilla_groups = require('prototypes.vanilla_groups')
 local pods = require('prototypes.pods')
 local item = require('prototypes.item')
@@ -43,15 +7,9 @@ local filters = {}
 filters.PREFIX = '⚙ Orbital Logistics — v2 '
 filters.KINDS = { reserve = true, transport = true, depot = true }
 filters.SOURCES = { planet = true, platforms = true, any = true }
---- Получатель груза транспорта на «Куда» (решение владельца 2026-11-28):
---- планете — только площадке по её запросу; платформам — только капсулами
---- мода складу и платформам, от площадки груз закрыт замком; любому — и
---- тому и другому. Записи без поля (прежние сохранения) — «любому».
 filters.SINKS = { planet = true, platforms = true, any = true }
 filters.HOLD = 'hold'
 filters.LEGACY_ROLES = { pull = true, lock = true, req = true }
---- Ставит диспетчер капсул при загрузке: платформа с изменёнными
---- назначениями переиндексируется сразу, проход диспетчера этого не делает.
 filters.changed_hook = nil
 
 local function name_of(value)
@@ -69,12 +27,10 @@ end
 
 filters.sorted_names = sorted_names
 
---- Ключ роли секции планетного запроса — по планете приёма.
 function filters.req_role(place)
   return 'req_' .. place
 end
 
---- Роль секции: базовая ('req', 'hold' или прежняя) и планета запроса.
 function filters.role_parts(role)
   local place = string.match(role, '^req_([%w_-]+)$')
   if place then
@@ -83,8 +39,6 @@ function filters.role_parts(role)
   return role, nil
 end
 
---- Группа-имя секции роли: одна секция назначения — одна группа (разные
---- роли несут разные фильтры, общая группа делит фильтры между хабами).
 function filters.group_name(platform_index, filter, role)
   return filters.PREFIX .. 'p' .. platform_index .. ' f' .. filter.id .. ' '
     .. filter.kind .. ' ' .. role .. ' · ' .. (filter.name or '')
@@ -92,9 +46,6 @@ end
 
 local PATTERN = '^⚙ Orbital Logistics — v2 p(%-?%d+) f(%-?%d+) (%a+) ([%w_-]+) · (.*)$'
 
---- Разбор имени группы v2: платформа, идентификатор, тип, роль секции
---- (base — 'req'/'hold'/прежняя, place — планета запроса) и имя назначения.
---- nil — группа не мода.
 function filters.parse(group)
   if type(group) ~= 'string' then
     return nil
@@ -115,8 +66,6 @@ function filters.parse(group)
   }
 end
 
---- Служебная ли группа мода: группы назначений не входят в список групп
---- игрока (`apply.player_groups`).
 function filters.is_service(group)
   return type(group) == 'string' and string.sub(group, 1, #filters.PREFIX) == filters.PREFIX
 end
@@ -126,7 +75,6 @@ local function managed()
   return storage.v2
 end
 
---- Назначения этой платформы (таблица реестра, возможно пустая).
 local function registry_entry(platform)
   local registry = managed()
   registry[platform.index] = registry[platform.index] or {
@@ -135,15 +83,11 @@ local function registry_entry(platform)
   return registry[platform.index]
 end
 
---- Есть ли на платформе назначения.
 function filters.managed(platform)
   local entry = storage.v2 and storage.v2[platform.index]
   return entry ~= nil and next(entry.filters) ~= nil
 end
 
---- Блоки предметов назначения: ванильные группы фильтров со включением.
---- Запись без блоков (старые сохранения, ре-дискавери) — один встроенный
---- блок с её предметами.
 function filters.blocks_of(filter)
   if filter.blocks then
     return filter.blocks
@@ -151,10 +95,6 @@ function filters.blocks_of(filter)
   return { { group = nil, active = true, items = filter.items or {} } }
 end
 
---- Копия блоков: реестру принадлежат свои таблицы, вход (например,
---- замороженные props gui-панели) копируется, normalize не мутирует чужое.
---- У блока без группы копируются и предметы (имя, качество, минимум,
---- позиция).
 function filters.copy_blocks(filter)
   local blocks = {}
   for index, block in ipairs(filters.blocks_of(filter)) do
@@ -171,11 +111,6 @@ function filters.copy_blocks(filter)
   return blocks
 end
 
---- Предметы назначения — объединение активных блоков: встроенные предметы и
---- фильтры ванильных групп силы. Предмет одного качества в двух группах даёт
---- больший минимум — сеть удовлетворяет большему запросу; разные качества
---- одного предмета — разные предметы (решение владельца 2026-11-29).
---- Группы нет — блок пуст.
 function filters.resolve(platform, filter)
   local merged, by_key = {}, {}
   for _, block in ipairs(filters.blocks_of(filter)) do
@@ -223,18 +158,6 @@ local function copy_input(filter)
   }
 end
 
--- === Один предмет — одно назначение ===
--- Инвентарь хаба общий, у стопок нет метки назначения
--- (specs/orbital-assignment-logic.md): предмет, который есть в нескольких
--- назначениях платформы, остаётся за назначением с меньшим номером, в
--- остальных он не действует. Предмет, занятый другим назначением, в окне в
--- новое не добавляется. Предмет здесь — пара «имя + качество» (решение
--- владельца 2026-11-29): редкая и обычная плита живут в разных
--- назначениях. Ниже — чистые функции над снимками предметов (`resolved`:
--- номер назначения → его предметы после объединения блоков).
-
---- Предметы назначения `id` без чужих и карта «ключ предмета → номер
---- владельца» для чужих.
 function filters.own_items(resolved, id)
   local own, duplicates = {}, {}
   for _, entry_item in ipairs(resolved[id] or {}) do
@@ -248,8 +171,6 @@ function filters.own_items(resolved, id)
   return own, duplicates
 end
 
---- Владелец предмета (ключ «имя|качество») среди других назначений —
---- наименьший номер или nil.
 function filters.item_owner_of(resolved, key, except)
   local owner
   for other_id, items in pairs(resolved) do
@@ -264,9 +185,6 @@ function filters.item_owner_of(resolved, key, except)
   return owner
 end
 
---- Предметы списка, занятые назначением с меньшим номером: их в
---- назначение `id` не добавляют — окно предупреждает. Возвращает карту
---- «ключ предмета → номер владельца».
 function filters.foreign_of(resolved, id, items)
   local foreign = {}
   for _, entry_item in ipairs(items or {}) do
@@ -309,8 +227,6 @@ local function same_map(a, b)
   return true
 end
 
---- Снимки предметов всех назначений платформы: номер → предметы после
---- объединения активных блоков (без разбиения по владельцам).
 function filters.resolve_all(platform)
   local resolved = {}
   local entry = storage.v2 and storage.v2[platform.index]
@@ -320,20 +236,14 @@ function filters.resolve_all(platform)
   return resolved
 end
 
---- Предметы списка, которые назначению `id` этой платформы брать нельзя.
 function filters.foreign_items(platform, id, items)
   return filters.foreign_of(filters.resolve_all(platform), id, items)
 end
 
---- Владелец предмета (ключ «имя|качество») на платформе среди всех
---- назначений — номер или nil.
 function filters.item_owner(platform, key)
   return filters.item_owner_of(filters.resolve_all(platform), key, nil)
 end
 
--- === Чистая часть: предикаты места и компиляция ===
-
---- Рабочая орбита склада: «Где», пустой список — любая орбита стоянки.
 function filters.working(filter, location)
   if location == nil then
     return false
@@ -341,9 +251,6 @@ function filters.working(filter, location)
   return next(filter.from) == nil or filter.from[location] == true
 end
 
---- Приём с планеты разрешён на этом месте: у запаса и транспорта —
---- «Откуда» (пустой список — любая стоянка), у склада «с планеты» — рабочие
---- орбиты; склад «с платформ» с планеты не принимает.
 function filters.takes_from_planet(filter, location)
   if location == nil then
     return false
@@ -354,8 +261,6 @@ function filters.takes_from_planet(filter, location)
   return next(filter.from) == nil or filter.from[location] == true
 end
 
---- «Куда» транспорта разрешает это место: пустой «Куда» — любая планета
---- вне «Откуда».
 local function at_destination(filter, location)
   if next(filter.to) == nil then
     return next(filter.from) == nil or filter.from[location] ~= true
@@ -363,16 +268,10 @@ local function at_destination(filter, location)
   return filter.to[location] == true
 end
 
---- Получатель груза транспорта на «Куда»: запись без поля — «любому»,
---- поведение прежних сохранений не меняется.
 function filters.sink_of(filter)
   return filters.SINKS[filter.sink] and filter.sink or 'any'
 end
 
---- Выдача площадке разрешена на этом месте. Запас не отдаёт никогда; у
---- транспорта — «Куда» и получатель не «Платформам» (решение владельца
---- 2026-11-28: «Отдаём: Планете / Платформам / Любому»); у склада —
---- рабочие орбиты направления «с платформ».
 function filters.gives_to_pad(filter, location)
   if location == nil or filter.kind == 'reserve' then
     return false
@@ -383,7 +282,6 @@ function filters.gives_to_pad(filter, location)
   return filters.sink_of(filter) ~= 'platforms' and at_destination(filter, location)
 end
 
---- Назначение принимает груз с планеты ракетами.
 function filters.planet_intake(filter)
   if filter.kind == 'depot' then
     return filter.supply == 'platform'
@@ -391,8 +289,6 @@ function filters.planet_intake(filter)
   return filter.source == 'planet' or filter.source == 'any'
 end
 
---- Назначение принимает груз с платформ капсулами: запас и транспорт с
---- источником «Платформы» или «Любой», склад — в обоих направлениях.
 function filters.pod_intake(filter)
   if filter.kind == 'depot' then
     return true
@@ -400,7 +296,6 @@ function filters.pod_intake(filter)
   return filter.source == 'platforms' or filter.source == 'any'
 end
 
---- Приём капсулами разрешён на этом месте.
 function filters.takes_pods(filter, location)
   if location == nil or not filters.pod_intake(filter) then
     return false
@@ -411,16 +306,11 @@ function filters.takes_pods(filter, location)
   return next(filter.from) == nil or filter.from[location] == true
 end
 
---- Транспорт отдаёт груз здесь капсулами мода — складу, заборщику, другой
---- платформе (диспетчер): «Куда» и получатель не «Планете»; пустой «Куда» —
---- любая планета вне «Откуда».
 function filters.transport_gives(filter, location)
   return filter.kind == 'transport' and location ~= nil
     and filters.sink_of(filter) ~= 'planet' and at_destination(filter, location)
 end
 
---- Планеты приёма: «Откуда» (у склада — «Где») или все планеты карты, если
---- список пуст.
 function filters.intake_planets(filter, planets)
   local names = sorted_names(filter.from)
   if #names > 0 then
@@ -429,18 +319,12 @@ function filters.intake_planets(filter, planets)
   return sorted_names(planets)
 end
 
---- На планете из обоих списков транспорта планетный запрос включён только
---- при недостаче: площадка получает излишек над квотой (решение владельца
---- 2026-11-28).
 function filters.needs_deficit(filter, location)
   return filters.planet_intake(filter)
     and filters.takes_from_planet(filter, location)
     and filters.gives_to_pad(filter, location)
 end
 
---- Секция запроса планеты `place` включена, только когда платформа стоит
---- над этой планетой; на планете, где разрешена и выдача, — лишь при
---- недостаче.
 function filters.req_active(filter, place, location, deficit)
   if location == nil or location ~= place then
     return false
@@ -451,9 +335,6 @@ function filters.req_active(filter, place, location, deficit)
   return true
 end
 
---- Замок включён там, где площадке выдавать нельзя и запрос сам её не
---- закрывает; в перелёте — всегда. `collectors` — у заборщиков орбиты есть
---- недостача (склад «с платформ» с прокси держит груз до их насыщения).
 function filters.hold_active(filter, location, collectors)
   if location == nil then
     return true
@@ -467,20 +348,10 @@ function filters.hold_active(filter, location, collectors)
   return not (filters.planet_intake(filter) and filters.takes_from_planet(filter, location))
 end
 
---- Замок нужен: у запаса и склада — всегда, у транспорта — только при
---- непустом «Куда» (при пустом «Куда» он не держит груз ни над одной
---- планетой).
 function filters.hold_used(filter)
   return filter.kind ~= 'transport' or next(filter.to) ~= nil
 end
 
---- Компиляция назначения в план статических секций — карта «ключ роли →
---- секция»: req_<планета> = { role, place, slots } на каждую планету приёма,
---- hold = { role, slots }. Слот запроса — предмет (имя, качество) с
---- минимумом и import_from планеты; слот замка — предмет с нулём. Секция
---- держит один фильтр на предмет, поэтому планеты приёма не делят одну
---- секцию.
---- `planets` — все планеты карты (множество имён) для пустого «Откуда».
 function filters.compile(filter, planets)
   local items = filter.items or {}
   local plan = {}
@@ -507,9 +378,6 @@ function filters.compile(filter, planets)
   return plan
 end
 
---- Все планеты карты множеством имён прототипов: planet — это space_location
---- с map_gen_settings (поверхность не обязательна: ракете нужна, запросу
---- нет). game.planets на старте карты перечисляет не все планеты.
 function filters.all_planets()
   local planets = {}
   if prototypes and prototypes.space_location then
@@ -522,8 +390,6 @@ function filters.all_planets()
   return planets
 end
 
---- Скомпилированный план записи реестра: считается один раз при правке и
---- хранится в записи (`compiled`), рантайм его только читает.
 function filters.compiled(filter)
   if not filter.compiled then
     filter.compiled = filters.compile(filter, filters.all_planets())
@@ -531,8 +397,6 @@ function filters.compiled(filter)
   return filter.compiled
 end
 
---- Ключи ролей плана, которые реально пишутся на хаб. Секция без слотов
---- ничего не значит: пустое назначение живёт только в реестре.
 function filters.written_roles(plan)
   local roles = {}
   for role, part in pairs(plan) do
@@ -543,11 +407,6 @@ function filters.written_roles(plan)
   return roles
 end
 
---- Что происходит с секцией каждой роли при правке назначения: 'write' —
---- роль пишется под прежним именем группы; 'move' — имя группы изменилось
---- (имя или тип), секция переезжает на месте; 'drop' — роль больше не
---- пишется либо относится к прежней схеме, секция снимается.
---- Чистая функция: решение принимают юнит-тесты, исполняет filters.set.
 function filters.transition(previous, filter, platform_index)
   local moves = {}
   local before = previous and filters.written_roles(filters.compile(previous, filters.all_planets())) or {}
@@ -570,9 +429,6 @@ function filters.transition(previous, filter, platform_index)
   return moves
 end
 
---- Недостача назначения: сумма по предметам (минимум минус остаток и груз
---- в пути); остаток и груз в пути — карты «ключ предмета (имя|качество) →
---- число». Чистая функция.
 function filters.deficit(filter, contents, incoming)
   local total = 0
   for _, entry in ipairs(filter.items or {}) do
@@ -583,8 +439,6 @@ function filters.deficit(filter, contents, incoming)
   end
   return total
 end
-
--- === Игровая часть: запись секций, включение по месту, реестр ===
 
 local function normalize(filter)
   filter.kind = filters.KINDS[filter.kind] and filter.kind or nil
@@ -620,8 +474,6 @@ local function normalize(filter)
   return filter
 end
 
---- Находит секцию роли на хабе по имени группы; секции, которые игрок
---- переставил в чужую группу, не считаются своими.
 local function find_section(hub, group)
   local sections = hub.get_logistic_sections()
   for index = 1, sections.sections_count do
@@ -633,8 +485,6 @@ local function find_section(hub, group)
   return nil, sections
 end
 
---- Секция роли по кешу ссылок записи реестра: ссылка живёт, пока секция на
---- месте; ушедшую (удалил игрок, переименовал группу) заменяет поиск.
 local function role_section(hub, platform_index, filter, role, entry)
   local name = filters.group_name(platform_index, filter, role)
   entry.sections = entry.sections or {}
@@ -711,8 +561,6 @@ local function remove_role_sections(hub, platform_index, filter, role)
   end
 end
 
---- Снимает с хаба все секции назначения — любой роли и любой прежней
---- схемы: они узнаются по префиксу, платформе и идентификатору в имени.
 local function remove_filter_sections(hub, platform_index, filter)
   local sections = hub.get_logistic_sections()
   for index = sections.sections_count, 1, -1 do
@@ -729,11 +577,6 @@ local function remove_filter_sections(hub, platform_index, filter)
   end
 end
 
---- Переводит секцию роли на новое имя группы с сохранением слотов, порядка
---- и выключений: API не переименовывает группу, но секции можно перевести
---- присваиванием LuaLogisticSection.group. Занятое новое имя (секция-сирота
---- или чужая секция) не затирается: своя секция снимается, роль запишется
---- в существующую.
 local function move_role_section(hub, platform_index, previous, filter, role)
   local old_group = filters.group_name(platform_index, previous, role)
   local section, sections = find_section(hub, old_group)
@@ -752,11 +595,6 @@ local function move_role_section(hub, platform_index, previous, filter, role)
   end
 end
 
---- Кеш хаба платформы: ссылка на сущность в записи реестра, действительна,
---- пока хаб жив; устаревшую заменяет чтение платформы. Чтения platform.hub
---- и space_location — обращения к API, а порция контроллера и диспетчер
---- касаются каждой платформы каждые 10 тиков. Удалённая платформа (она
---- остаётся в списке круга до зачистки) даёт nil.
 function filters.hub_of(platform)
   if not platform.valid then
     return nil
@@ -773,15 +611,11 @@ function filters.hub_of(platform)
   return hub
 end
 
---- Последнее известное место платформы (nil — в перелёте): обновляется
---- событием смены состояния, правкой назначений и раз в круг.
 function filters.location_of(platform)
   local entry = storage.v2 and storage.v2[platform.index]
   return entry and entry.location or nil
 end
 
---- Перечитать место платформы: смена места требует полного включения
---- секций заново.
 function filters.locate(platform)
   local entry = storage.v2 and storage.v2[platform.index]
   if not entry then
@@ -795,14 +629,6 @@ function filters.locate(platform)
   filters.hub_of(platform)
 end
 
---- Применяет назначения платформы по текущему месту: флаг хаба выключен,
---- секции включены по предикатам места. Секция пишется только по
---- изменению: повторная запись того же значения перерисовывает окно хаба и
---- закрывает открытый ванильный выбор предмета у секции игрока (behavior
---- orbital-hub-chooser-stays-open). На планете из обоих списков транспорта
---- запрос переключается по недостаче — остаток читается только у такого
---- назначения (pods.read: остаток и груз в пути по ключу «имя|качество»). Хаб и
---- место — из кеша записи (hub_of, location_of), обновляемого событиями.
 function filters.apply(platform)
   local entry = storage.v2 and storage.v2[platform.index]
   if not entry then
@@ -848,10 +674,6 @@ function filters.apply(platform)
   entry.applied_location = location
 end
 
---- «Сначала заборщики» (диспетчер): у склада «с платформ» с прокси замок
---- стоит, пока у заборщиков орбиты есть недостача. Флаг хранится в записи
---- назначения и учитывается каждым включением по месту; меняется — секция
---- замка переключается сразу.
 function filters.set_collectors(platform, filter, collectors)
   collectors = collectors == true
   if (filter.collectors == true) == collectors then
@@ -861,7 +683,6 @@ function filters.set_collectors(platform, filter, collectors)
   filters.apply_hold(platform, filter)
 end
 
---- Пересчитать включение замка одного назначения по текущему месту.
 function filters.apply_hold(platform, filter)
   local entry = storage.v2 and storage.v2[platform.index]
   local hub = filters.hub_of(platform)
@@ -875,12 +696,6 @@ function filters.apply_hold(platform, filter)
   end
 end
 
---- Создаёт или обновляет назначение: реестр, пересборка секций, включение
---- по месту. Роли, исчезнувшие из плана (смена типа, направления, потеря
---- предметов или планеты приёма), снимаются по прежнему имени вместе с
---- опустевшими группами; при смене имени или типа секции переезжают на
---- новые имена групп на месте — решение filters.transition. Возвращает id.
---- Неверный тип — nil.
 function filters.set(platform, input)
   if not filters.KINDS[input.kind] then
     return nil
@@ -898,10 +713,6 @@ function filters.set(platform, input)
   return filter.id
 end
 
---- Пересобирает предметы всех назначений платформы: снимок активных блоков
---- и принадлежность предметов (один предмет — одно назначение). Пишет
---- изменившееся назначение; `id` — назначение, которое только что правили
---- (пишется всегда, с его прежней записью `previous` для перевода секций).
 function filters.resync(platform, id, previous)
   local entry = storage.v2 and storage.v2[platform.index]
   if not entry then
@@ -913,17 +724,12 @@ function filters.resync(platform, id, previous)
     local same = same_items(items, filter.items) and same_map(duplicates, filter.duplicates)
     filter.items, filter.duplicates = items, duplicates
     if not same or other_id == id then
-      -- Предметы изменились: план секций пересчитывается.
       filter.compiled = nil
       filters.write(platform, filter, other_id == id and previous or nil)
     end
   end
 end
 
---- Пишет назначение на хаб по его записи реестра (предметы — уже снимок
---- активных блоков): снимает роли, исчезнувшие из плана, переводит секции
---- на новые имена групп, пишет секции и применяет включение по месту.
---- `previous` — прежняя запись того же назначения или nil.
 function filters.write(platform, filter, previous)
   local hub = filters.hub_of(platform)
   if not (hub and hub.valid) then
@@ -946,29 +752,19 @@ function filters.write(platform, filter, previous)
       broken[role] = true
     end
   end
-  -- Роль, для которой не хватило секций: назначение записано частично,
-  -- панель показывает красную строку.
   filter.broken = broken
   forget_sections(platform.index, filter.id)
-  -- Версия записи: диспетчер переиндексирует платформу по изменению.
-  -- Секции переписаны: включение по месту пересчитывается целиком, даже
-  -- если платформа не двигалась (секция пишется включённой).
   local entry = storage.v2[platform.index]
   if entry then
     entry.version = (entry.version or 0) + 1
     entry.applied_location = false
   end
   filters.apply(platform)
-  -- Роли платформы на орбите могли измениться: диспетчер переиндексирует
-  -- её сразу (prototypes/dispatcher.lua ставит свой обработчик при загрузке).
   if filters.changed_hook then
     filters.changed_hook(platform)
   end
 end
 
---- Переписывает все назначения реестра на хабы по текущей схеме: миграция
---- после обновления мода или включения настройки — роли прежних схем
---- снимаются, новые пишутся и включаются по текущему месту.
 function filters.rewrite_all()
   for index, entry in pairs(managed()) do
     local platform = nil
@@ -978,8 +774,6 @@ function filters.rewrite_all()
     if platform and platform.valid and platform.hub and platform.hub.valid then
       filters.locate(platform)
       filters.resync(platform)
-      -- Секции пишутся всегда: после снятия (обновление мода, выключение
-      -- настройки) их может не быть при неизменных предметах.
       for _, filter in pairs(entry.filters) do
         filters.write(platform, filter, nil)
       end
@@ -987,8 +781,6 @@ function filters.rewrite_all()
   end
 end
 
---- Ванильная группа изменилась у любого участника (правка слота): назначения
---- всех платформ силы со ссылкой на неё пересобираются и переписываются.
 function filters.refresh_group(force, group)
   local changed = false
   for _, platform in pairs(force.platforms) do
@@ -1009,10 +801,6 @@ function filters.refresh_group(force, group)
   return changed
 end
 
---- Правка слота у любого логистического участка: группа, на которую
---- ссылается назначение, изменилась. Собственные и служебные группы мода и
---- запись через временного участника (vanilla_groups.busy) не пересобирают.
---- Возвращает true, если какое-то назначение пересобрано.
 function filters.on_group_changed(event)
   if vanilla_groups.busy then
     return false
@@ -1032,9 +820,6 @@ function filters.on_group_changed(event)
   return false
 end
 
---- Удаляет назначение: секции, пустые группы и запись реестра. Диспетчер
---- узнаёт об этом сразу: со старыми ролями хаб не должен оставаться
---- поставщиком орбиты.
 function filters.remove(platform, id)
   local entry = storage.v2 and storage.v2[platform.index]
   local filter = entry and entry.filters[id]
@@ -1053,7 +838,6 @@ function filters.remove(platform, id)
   end
 end
 
---- Убирает всё, что v2 поставил на платформы, — путь перед удалением мода.
 function filters.release_all()
   for index, entry in pairs(managed()) do
     local platform = nil
@@ -1074,9 +858,6 @@ function filters.release_all()
       end
     end
   end
-  -- Реестр назначений остаётся: после включения настройки секции пишутся
-  -- заново по нему (controller.on_setting_changed → migrate → pass).
-  -- Снимаются только ссылки на секции и состояние включения.
   for _, entry in pairs(managed()) do
     entry.sections = {}
     entry.applied_location = false
@@ -1087,9 +868,6 @@ function filters.release_all()
   end
 end
 
---- Восстанавливает предметы и места назначения из секции группы: места —
---- по import_from слотов. Запись реестра точнее секций: при обновлении
---- мода её поля не теряются.
 local function rediscover_items(platform_index, group)
   for _, force in pairs(game.forces) do
     local platform = force.platforms[platform_index]
@@ -1115,14 +893,6 @@ local function rediscover_items(platform_index, group)
   return {}, {}
 end
 
---- Миграции: ре-дискавери по префиксу (имя группы — данные карты) и
---- зачистка записей удалённых платформ. Ничего не удаляет: группы без
---- префикса не трогаются; группы с префиксом без записи реестра
---- восстанавливают запись по имени. Предметы берутся из секций запроса
---- (места — объединение их планет); у назначения без запроса — из замка с
---- нулевыми квотами: данные карты квот платформенного приёма не несут.
---- Источник «Любой» и флаги секциями не переносятся: восстановленное без
---- запроса назначение получает источник «Платформы», с запросом — «Планеты».
 function filters.migrate()
   local registry = managed()
   local alive = {}

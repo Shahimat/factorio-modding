@@ -1,6 +1,3 @@
--- A research finished or was reversed, a force was reset or merged: the
--- set of available items of the force changes. The choice filter cache is
--- dropped and the gui model is rebuilt, so open pickers take the new list.
 local apply = require('src.gui.modal.shared.apply')
 local items_available = require('prototypes.items_available')
 

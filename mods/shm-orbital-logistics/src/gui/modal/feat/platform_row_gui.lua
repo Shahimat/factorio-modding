@@ -1,11 +1,3 @@
--- Feature component: one platform row of the modal. The header keeps the
--- expand toggle, the hub-opening controls and the always visible route
--- loop; expanding reveals the detail component. Row expansion is component
--- state and survives save/load with the engine storage. The row carries no
--- position text (decision of the owner, 2026-11-29): where the platform is
--- and which leg it flies read from the highlighted stop or arrow and their
--- tooltips.
-
 local gui = require('gui-engine.init')
 local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
@@ -25,11 +17,6 @@ local PlatformRow = {
       ctx:set('expanded', not ctx:get('expanded'))
     end,
     open_hub = function(ctx)
-      -- The name and the row icon open the hub and bring the view to its
-      -- platform from any controller: a character on a planet and a remote
-      -- view of another platform alike (remark of the owner, 2026-11-28).
-      -- A hub window opens only from the platform's surface or from a
-      -- remote view of it; other controllers just get the window.
       local player = game.get_player(ctx.player_index)
       local platform = player and player.force.platforms[ctx.props.platform.index]
       local hub = platform and platform.valid and platform.hub
@@ -42,9 +29,6 @@ local PlatformRow = {
       end
     end,
     open_planet = function(ctx, event)
-      -- A stop of the route opens its planet in remote view, like a click on
-      -- a planet in the game's list of surfaces. The modal stays open; a
-      -- stop without a planet surface does nothing.
       local player = game.get_player(ctx.player_index)
       local planet = player and game.planets[event.payload.name] or nil
       local surface = planet and planet.surface or nil
@@ -96,8 +80,6 @@ local PlatformRow = {
         props = { platform = platform, width = ctx.props.width },
       }
     end
-    -- A frame style takes no spacing: the gap between the header and the
-    -- detail lives on a flow inside the frame.
     return {
       type = 'frame', name = 'shm_ol_row_' .. platform.index,
       style = 'inside_shallow_frame_with_padding', direction = 'vertical',

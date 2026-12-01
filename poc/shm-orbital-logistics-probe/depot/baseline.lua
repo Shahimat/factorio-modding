@@ -1,5 +1,3 @@
--- Vanilla-only baseline using the repository's process/protocol driver.
--- No FactorioTest, production controller, hand-made cargo pods or transfers.
 local scenario = {
   name = "orbital-depot-feasibility",
   actions = {},
@@ -95,8 +93,6 @@ function scenario.setup(player)
     end
     source.providing_to_other_platforms = true
     request(target, "iron-plate", 50, "platforms", "nauvis")
-    -- A receiver must retain deliveries; otherwise it can re-export them to
-    -- the planet and final inventories cannot establish the sender's route.
     request(target, "iron-plate", 0, "all")
     request(landing, "iron-plate", 50)
     if spec.guard then

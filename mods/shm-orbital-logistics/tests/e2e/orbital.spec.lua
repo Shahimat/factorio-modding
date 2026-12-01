@@ -1,16 +1,3 @@
--- The real mod is loaded separately. Its modules and handlers are not
--- required here. The modal is one window of platform rows: the header keeps
--- the toggle, name, status and the always visible route loop; expanding a
--- row reveals its detail area. The same scene carries the traces of the
--- retired schemes as a save of 1.0.0 keeps them: the migration run by the
--- expand step must return the section the retired controller turned off,
--- remove its service sections and groups and forget the storages, leaving
--- the player's own switched-off section alone.
---
--- The host captures by its own tick while the actions run by simulation
--- ticks. A slow simulation (low FPS, power saving) lags behind by up to 4x,
--- so the capture timers carry that margin and the collapse waits for the
--- before capture at full speed too.
 local scenario = {
   name = "orbital",
   capture = {before = 580, after = 3200},
@@ -27,8 +14,6 @@ local retired_mirror_group
 local RETIRED_OWN = "⚙ Orbital Logistics — auto #"
 local RETIRED_DEPOT = "⚙ Orbital Logistics — depot #"
 local PLANET_ICON = "shm-ol-planet-"
--- The real hand of the test player (the character controller keeps a
--- script-made item in the simulation): what it holds after each Q.
 local hand = {}
 
 local function find(root, name)
@@ -40,7 +25,6 @@ local function find(root, name)
   end
 end
 
---- The section of the hub with this group name, nil when it is gone.
 local function section_of(group)
   local sections = retired_hub.get_logistic_sections()
   for index = 1, sections.sections_count do
@@ -62,12 +46,10 @@ local function toggle(player)
   return assert(find(row(player), "shm_ol_row_toggle"), "Row toggle is missing")
 end
 
---- Содержимое курсора тестового игрока: имя предмета с числом или ''.
 local function read_hand(player, key)
   hand[key] = remote.call("shm-orbital-ui-tests", "debug_cursor_read", player.index)
 end
 
---- Остановки маршрута строки по порядку расписания.
 local function stops(player)
   local found = {}
   local function walk(root)
@@ -81,7 +63,6 @@ local function stops(player)
   return found
 end
 
---- Кнопка «+» назначений: поднимает наведение, но Q по ней ничего не берёт.
 local function add_button(player)
   return assert(find(row(player), "shm_ol_assignment_add_" .. platform_index), "Add button is missing")
 end
@@ -96,7 +77,6 @@ local function list_scroll(player)
   return assert(parent, "Platform list scroll-pane is missing")
 end
 
---- Planets (tagged route_stop) and legs (tagged route_leg) of the route bar.
 local function route_parts(player)
   local parts = {planets = {}, arrows = {}}
   local function walk(root)
@@ -167,10 +147,6 @@ function scenario.setup(player, options)
     min = 100, request_from = "planet", import_from = "nauvis"
   })
   hub.insert{name = "iron-plate", count = 50}
-  -- Traces of the retired schemes (versions 0.1–1.0.0) on the same hub: a
-  -- player's group the retired resolver turned off, a player's group
-  -- switched off by hand, the service section of the resolver and a mirror
-  -- of a directed depot, and their storages.
   retired_hub = hub
   local sections = hub.get_logistic_sections()
   local function player_section(name)
@@ -202,13 +178,8 @@ scenario.actions = {
     route_elements = route_parts(player)
     return toggle(player)
   end, after = function(player)
-    -- The migration of a save as on_configuration_changed runs it.
     remote.call("shm-orbital-ui-tests", "debug_migrate")
   end},
-  -- The pipette on the real hand, by the steps of the owner's report: Q over
-  -- a stop puts the planet icon into the hand; the hub button switches the
-  -- player to the remote view; Q must keep working there (and after a stop
-  -- click, which is the remote view too). Q off the stops releases the icon.
   {id = "q-first", locate_at = 125, click_at = 135, control = "pipette", element = function(player)
     return assert(stops(player)[1], "First route stop is missing")
   end, after = function(player) read_hand(player, "first") end},
@@ -216,9 +187,6 @@ scenario.actions = {
     return assert(find(row(player), "shm_ol_row_name"), "Platform name button is missing")
   end, before = function(player) read_hand(player, "first_kept") end,
     after = function(player) read_hand(player, "after_hub") end,
-    -- The hub window stays open for a while, then closes: at the stand's
-    -- width it covers the right part of the narrowed modal. The player stays
-    -- in the remote view — the condition under test.
     hooks = { [205] = function(player) player.opened = nil end }},
   {id = "q-remote", locate_at = 230, click_at = 240, control = "pipette", element = function(player)
     return assert(stops(player)[1], "First route stop is missing")
@@ -231,8 +199,6 @@ scenario.actions = {
     return assert(stops(player)[1], "First route stop is missing")
   end, after = function(player)
     read_hand(player, "after_stop_q")
-    -- The hub cycle is over: the stops must survive the collapse and the
-    -- refreshes from here on.
     header_position = header_center()
     route_elements = route_parts(player)
   end},

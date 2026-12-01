@@ -4,7 +4,6 @@ function value.is_object(item)
   return type(item) == "userdata"
 end
 
--- Снимок данных, а не ссылка на изменяемую таблицу. LuaObjects сохраняются как ссылки.
 function value.copy(item, seen)
   local kind = type(item)
   assert(kind ~= "function" and kind ~= "thread", "[gui-engine] state/props must be serializable")

@@ -1,15 +1,3 @@
--- Clean route-loop widget: the schedule loop of one platform row. Data comes
--- entirely in props (the model builder resolves sprites and labels), the
--- widget holds no state and knows nothing about the domain. Every stop is
--- the same slot button; the occupied one is toggled (the game's own
--- selected slot look), arrows join the stops and a closing loop arrow ends
--- the bar. A loop that does not fit the header width in one line is shown
--- as a window (decision of the owner, 2026-11-29): the current orbit — in
--- flight the last visited stop — in the centre, three stops with arrows on
--- each side, the schedule closing into a circle; a leading arrow marks the
--- continuation before the window. A click on a stop is passed to the owner
--- with its index and name: the owner decides what to do with the place.
-
 local gui = require('gui-engine.init')
 local layout = require('src.gui.overview_layout')
 local route_logic = require('src.gui.overview_route')
@@ -50,8 +38,6 @@ local RouteBar = {
         style = 'slot_button', toggled = route.active_stop == index,
         tags = { route_stop = index, route_place = stop.name },
         on_click = 'open',
-        -- The stops raise hover so that the pipette key finds the stop under
-        -- the cursor (shared/hover).
         raise_hover_events = true,
         tooltip = route.active_stop == index
           and { '', stop.label, '\n', { constants.PREFIX .. '.route-here' }, '\n', { constants.PREFIX .. '.route-open' } }
@@ -65,8 +51,6 @@ local RouteBar = {
       return {
         type = 'sprite', name = 'shm_ol_route_arrow', sprite = sprite,
         tags = { route_leg = from, route_loop = closing }, resize_to_sprite = false,
-        -- The leg in words: the names of its two planets as text, with the
-        -- active leg named as the flight (no planet icons in tooltips).
         tooltip = active and { constants.PREFIX .. '.route-flying', stop.label, route.stops[from % count + 1].label }
           or { '', stop.label, ' → ', route.stops[from % count + 1].label },
         style_mods = {
@@ -76,8 +60,6 @@ local RouteBar = {
         },
       }
     end
-    -- Одна ячейка: планета и, если за ней идёт стрелка, — стрелка до
-    -- следующей остановки.
     local function stop_cell(index, with_arrow)
       local parts = { stop_node(index) }
       if with_arrow then
@@ -94,16 +76,12 @@ local RouteBar = {
         children = parts,
       }
     end
-    -- Окно длинного цикла: в строку заголовка весь цикл не влезает. Центр —
-    -- текущая орбита, в полёте — начало выделенного плеча (последняя
-    -- посещённая); за последней остановкой окна цикл замыкается на первую.
     local center = route.active_stop or route.active_leg or 1
     local visible = count > widths.columns
       and route_logic.window(count, center, layout.route_reach(widths.columns)) or nil
     if visible then
       local leading = (visible[1] - 2) % count + 1
       local cells = {{
-        -- Ведущая стрелка: продолжение цикла перед окном.
         type = 'flow', direction = 'horizontal',
         style_mods = { width = layout.ROUTE_ARROW, height = layout.ROUTE_PLANET, vertical_align = 'center' },
         children = { arrow_node(leading, false, route.active_leg == leading) },

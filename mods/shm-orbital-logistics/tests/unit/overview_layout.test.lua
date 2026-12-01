@@ -67,8 +67,6 @@ describe('overview window geometry', function()
   end)
 
   it('detail cards stack on a narrowed window and share the row above the threshold', function()
-    -- The modal narrowed next to a hub window is 560 wide, a normal one at
-    -- least 760: cards 532 and 732 inside the frame.
     local narrow = layout.detail_columns(532)
     assert(narrow.below == true and narrow.list == 532 and narrow.pane == 532)
     local normal = layout.detail_columns(732)
@@ -77,9 +75,6 @@ describe('overview window geometry', function()
   end)
 
   it('a supply button fits its longest caption at every detail width', function()
-    -- The segment always shares its line with the proxy checkbox; the
-    -- threshold above keeps the row layout out of the widths where the two
-    -- buttons would get too narrow.
     for width = 532, 1200 do
       local columns = layout.detail_columns(width)
       local inner = columns.pane - 2 * layout.CARD_PADDING
@@ -89,8 +84,6 @@ describe('overview window geometry', function()
   end)
 
   it('a filter row keeps room for its name beside the three square buttons', function()
-    -- The list card is 240 wide at least: the name takes what is left of
-    -- the glyph, the pencil and the trash with their two gaps.
     local inner = 240 - 2 * layout.CARD_PADDING
     local name = inner - 3 * layout.KIND_BUTTON - 2 * layout.GAP
     assert(name >= layout.KIND_BUTTON * 2, 'filter name is too narrow: ' .. name)

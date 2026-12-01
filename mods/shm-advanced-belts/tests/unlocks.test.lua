@@ -29,7 +29,6 @@ local function raw()
         ingredients = { { type = 'item', name = 'transport-belt', amount = 1 }, { type = 'item', name = 'iron-plate', amount = 5 } },
         results = { { type = 'item', name = 'aai-loader', amount = 1 } },
       },
-      -- Рецепт без ленты: лента находится по скорости.
       ['aai-fast-loader'] = {
         name = 'aai-fast-loader',
         ingredients = { { type = 'item', name = 'aai-loader', amount = 1 } },

@@ -9,7 +9,6 @@ describe('vanilla logistic groups of a force', function()
       [3] = { value = { type = 'virtual', name = 'signal-A' }, min = 1 },
       [5] = { value = { type = 'item', name = 'stone' }, min = -4 },
     })
-    -- Signals stay out; an item of any quality is an item of the group.
     assert_eq(#items, 4)
     assert_eq({ items[1].name, items[1].quality, items[1].min, items[1].pos }, { 'iron-plate', 'normal', 100, 1 })
     assert_eq({ items[2].name, items[2].quality, items[2].min, items[2].pos }, { 'copper-plate', 'epic', 50, 2 })

@@ -1,10 +1,3 @@
--- Pod intake feasibility for the assignment design (specs/orbital-assignment-logic.md;
--- entity orbital-logistics, assignment_scheme): a hub with assignments —
--- providing flag off — receives mod pods in the states its sections put it
--- in, the race between a pod and a rocket for one deficit is timed, and the
--- hub-to-pad drop is timed with and without a lock raised mid-drop. Ordinary
--- map, vanilla only: the mod is not loaded. Observations are
--- DEPOT_OBSERVATION lines; design-critical expectations are checks.
 local fixture = require("probe-fixture")
 
 local scenario = {
@@ -55,8 +48,6 @@ local function new_case(name, with_cell)
   case.hub = fresh_hub(force, name)
   case.donor = fresh_hub(force, name .. " donor")
   assert(case.donor.insert{name = ITEM, count = 1000} == 1000)
-  -- The donor keeps its stock from the pad of the case: only the probe
-  -- moves items out of it.
   section(case.donor, "pad guard", {{min = 0, from = "planet", import_from = "nauvis"}}, true)
   if with_cell then
     case.cell = fixture.planet_cell(force, #cases + 1)
@@ -72,8 +63,6 @@ local function stock(case, amount)
   assert(case.hub.insert{name = ITEM, count = amount} == amount, case.name .. ": fixture stock did not fit")
 end
 
---- One real pod from the donor with exactly `count` items, as the dispatcher
---- will send it: create, transfer physical stacks, assign the destination.
 local function send(case, count)
   local pod = assert(case.donor.create_cargo_pod(), case.name .. ": no free donor hatch")
   local cargo = pod.get_inventory(defines.inventory.cargo_unit)
@@ -97,7 +86,6 @@ local function send(case, count)
   }
   case.sent = case.sent + count
   case.pod_at_tick = age
-  -- The in-transit reservation is read in the same tick as the assignment.
   case.incoming_after_send = fixture.incoming(case.hub)
   case.pod = pod
 end

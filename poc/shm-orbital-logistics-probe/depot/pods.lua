@@ -1,8 +1,3 @@
--- Cost of script-created cargo pods on one Nauvis orbit, without the mod.
--- Engine primitives are timed the tests/ingame/perf.lua way (helpers.create_profiler)
--- on an ordinary map: one force, PLATFORMS starter platforms, odd indexes hold
--- stock (donors), even ones receive. Lua cannot read profiler numbers, so every
--- sample is one PODS_T log line; run.ts aggregates them into pods.json.
 local options = require("run-options")
 local fixture = require("probe-fixture")
 
@@ -27,7 +22,6 @@ local COLD_CAPACITY_TICKS = 3
 local CAPACITY_CHUNK = 10
 local COLD_POD_AT = 130
 local COLD_POD_ROUNDS = 4
--- Two landing windows of a hub (550 ticks each): rounds never queue at a recipient.
 local COLD_POD_ROUND_TICKS = 1100
 local COLD_POD_DONORS = 25
 local WINDOWS_AT = 4800
@@ -57,7 +51,6 @@ local window
 local broken = false
 local scan_portion = 1
 
--- === Helpers mirroring prototypes/depot.lua ===
 
 local function inventory(entity)
   return entity.get_inventory(defines.inventory.hub_main)
@@ -79,7 +72,6 @@ local function item_split(value)
   return string.match(value, "^(.*)|([^|]*)$")
 end
 
--- Logic of capacity() (depot.lua) unchanged: free slots minus every pending delivery.
 local function capacity(entity, name, quality)
   local inv = inventory(entity)
   if not inv then return 0 end
@@ -108,7 +100,6 @@ local function capacity(entity, name, quality)
   return math.min(space, inv.get_insertable_count{name = name, quality = quality})
 end
 
--- === Timing and logging ===
 
 local function meter()
   local profiler = helpers.create_profiler(true)
@@ -120,7 +111,6 @@ local function stopped()
   return helpers.create_profiler(true)
 end
 
--- A LocalisedString takes at most 20 parameters, so each field is one nested string.
 local function sample(kind, variant, budget, parts)
   local line = {"", "PODS_T " .. kind .. " " .. variant .. " " .. budget}
   for _, part in ipairs(parts) do
@@ -133,7 +123,6 @@ local function new_flights()
   return {count = 0, sum = 0, min = 0, max = 0, buckets = {}}
 end
 
--- Buckets of FLIGHT_BUCKET ticks keep the log a dense JSON array.
 local function note_flight(record, duration)
   record.count, record.sum = record.count + 1, record.sum + duration
   if record.count == 1 or duration < record.min then record.min = duration end
@@ -162,9 +151,7 @@ local function on_delivered(event)
   if window then note_flight(window.flights, duration) end
 end
 
--- === Pod primitives ===
 
--- Transfer loop of send() (depot.lua): moves at most `amount` into the pod.
 local function transfer(pod, source, name, quality, amount)
   local cargo, origin = pod.get_inventory(defines.inventory.cargo_unit), inventory(source)
   local moved, slot, reads = 0, 1, 0
@@ -235,7 +222,6 @@ local function scan(list)
   return profiler
 end
 
--- One pod by parts on a cold orbit: create, transfer POD_STACKS stacks, destination.
 local function cold_pod(source, destination)
   local total, create, transfer_meter, dest = meter(), stopped(), stopped(), stopped()
   create.restart()
@@ -291,17 +277,13 @@ local function cold_tick(tick)
     maintain()
     local round = (tick - COLD_POD_AT) / COLD_POD_ROUND_TICKS
     for index = 1, math.min(#donors, COLD_POD_DONORS) do
-      -- Three pods fill the recipient's input hatches for one landing window.
       local destination = recipients[(index - 1 + round * COLD_POD_DONORS) % #recipients + 1]
       for _ = 1, 3 do cold_pod(donors[index], destination) end
     end
   end
 end
 
--- === Dispatcher pass ===
 
--- Mirrors send() (depot.lua): count, create, transfer, destination. The caller
--- has already checked capacity(). Returns the outcome and the moved amount.
 local function send(meters, source, destination, space)
   meters.count.restart()
   local stock = inventory(source).get_item_count{name = ITEM, quality = QUALITY}
@@ -342,8 +324,6 @@ local function dispatch_pass(entry, number, read, contents, targeted, one, entri
   local cursor = state.cursor[list] or 0
   local offset, pods, busy, items = 0, 0, 0, 0
   if entry.variant == "flight" and in_flight <= FLIGHT_LOW then state.sending = true end
-  -- The flight variant keeps scanning while its in-flight band is closed, so an
-  -- idle pass under 20-40 pods in flight is measured too.
   while offset < size and (entry.variant == "flight" or pods < entry.budget) do
     local destination = list[(cursor + offset) % size + 1]
     offset = offset + 1

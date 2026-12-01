@@ -1,6 +1,3 @@
--- Clean route building for the modal: the full schedule loop model from a
--- live platform. Game-coupled on purpose; stays out of components.
-
 local route_logic = require('src.gui.overview_route')
 
 local model_route = {}
@@ -10,9 +7,6 @@ local function place_label(name)
   return prototype and prototype.localised_name or name
 end
 
---- PlatformSchedule is a {current, records} snapshot, not a record array.
---- Departure history per platform lives in `history[index]` (the observed
---- origin of the current leg), mirroring the old route tags.
 function model_route.build(platform, history, index)
   local stops = {}
   local schedule = platform.schedule
@@ -24,7 +18,6 @@ function model_route.build(platform, history, index)
   local last = platform.last_visited_space_location
   local from, to
   if connection and last then
-    -- Connection prototype ends are fixed and do not swap on the return leg.
     if last.name == connection.from.name then
       from, to = last.name, connection.to.name
     elseif last.name == connection.to.name then
@@ -53,7 +46,6 @@ function model_route.build(platform, history, index)
     loop = built.loop,
     active_stop = built.active_stop,
     active_leg = built.active_leg,
-    -- The observed flight leg in words, for the row status.
     leg = from and to and { from = place_label(from), to = place_label(to) } or nil,
   }
 end

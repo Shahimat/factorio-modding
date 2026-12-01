@@ -1,6 +1,3 @@
--- Managed-path feasibility only, not production transport.
--- Source/receiver intent remains in whole inactive iron+copper groups.
--- Actual goods move only in real cargo pods, by native stack transfer.
 local fixture = require("probe-fixture")
 local scenario = {
   name = "orbital-depot-managed", actions = {},
@@ -108,12 +105,8 @@ function scenario.setup(player)
     local target = fixture.platform(force, spec.name .. " requester")
     local donor = fixture.platform(force, spec.name .. " donor")
     local cell = fixture.planet_cell(force, index)
-    -- 5000 iron fills this infinity chest before its second filter can
-    -- produce copper. Both supplies must fit, or the second rocket starves.
     cell.provider.set_infinity_container_filter(1, {name = "iron-plate", count = 2000, mode = "at-least"})
     cell.provider.set_infinity_container_filter(2, {name = "copper-plate", count = 2000, mode = "at-least"})
-    -- A second ordinary automatic silo permits both item types to travel in
-    -- real rockets, without scripting a launch or replenishing finished goods.
     local second_silo = assert(cell.silo.surface.create_entity{
       name = "rocket-silo", force = force,
       position = {x = cell.silo.position.x, y = cell.silo.position.y + 14}
@@ -125,8 +118,6 @@ function scenario.setup(player)
     donor.providing_to_other_platforms = true
     local original = block(hub, 50, spec.direction == "up" and "planet" or "platforms", spec.name .. " original", spec.direction == "up")
     lock(hub, spec.name .. " private output guard")
-    -- Inactive quantitative intent is deliberate: a managed receiver must
-    -- accept pods AND expose native incoming without a positive native request.
     block(target, 50, "platforms", spec.name .. " requester intent", false)
     lock(target, spec.name .. " retain receipt")
     block(donor, 0, "planet", spec.name .. " donor planet guard")

@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 /**
- * Проверяет Lua-исходники на диалект: игра исполняет патченный Lua 5.2, а
- * локальный интерпретатор новее и лишнего не запрещает. Правило — convention
- * `testing`, раздел «Диалект Lua».
+ * Проверяет диалект Lua 5.2 и подписки в заданном скоупе:
  *
  *     npm run check-lua -- <mod-key|poc/<имя>|путь>...
  *     npm run check-lua -- --all
  *
- * Скоуп обязателен: пакеты в `mods/` и так проверяются внутри
- * `npm run validate`, а эта команда нужна для того, что сейчас в работе —
- * в первую очередь для щупов в `poc/`, куда `validate` не ходит.
+ * Отдельный режим проверяет комментарии во всех проектных Lua-файлах:
+ *
+ *     node tools/check-lua.ts --comments
  */
-import { readFile } from 'node:fs/promises';
-import { relative } from 'node:path';
+import { execFile } from 'node:child_process';
+import { lstat, readFile } from 'node:fs/promises';
+import { join, relative } from 'node:path';
+import { promisify } from 'node:util';
 
-import { scanLuaDialect } from './lib/lua-dialect.ts';
+import { scanLuaComments, scanLuaDialect } from './lib/lua-dialect.ts';
 import {
   dirExists,
   listFilesBySuffix,
@@ -24,6 +24,46 @@ import {
   REPO_ROOT,
 } from './lib/packages.ts';
 import { countErrors, formatProblem, type Problem } from './lib/problems.ts';
+
+async function readWorkingLuaFile(file: string): Promise<string | null> {
+  try {
+    // В индексе могут остаться дочерние файлы каталога, заменённого симлинком.
+    let dir = REPO_ROOT;
+    for (const part of file.split('/').slice(0, -1)) {
+      dir = join(dir, part);
+      if (!(await lstat(dir)).isDirectory()) return null;
+    }
+    const path = join(REPO_ROOT, file);
+    if (!(await lstat(path)).isFile()) return null;
+    return await readFile(path, 'utf8');
+  } catch (cause: unknown) {
+    const { code } = cause as NodeJS.ErrnoException;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+    throw cause;
+  }
+}
+
+async function checkProjectComments(): Promise<void> {
+  const { stdout } = await promisify(execFile)('git', [
+    'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--deduplicate',
+    '--', '*.lua', ':(exclude,glob)**/node_modules/**', ':(exclude,glob)**/.work/**',
+  ], { cwd: REPO_ROOT });
+
+  let files = 0;
+  let errors = 0;
+  for (const file of stdout.split('\0').filter(Boolean)) {
+    const text = await readWorkingLuaFile(file);
+    if (text === null) continue;
+    files += 1;
+    const problems = scanLuaComments(file, text);
+    errors += countErrors(problems);
+    for (const problem of problems) console.log(formatProblem(problem));
+  }
+
+  if (files === 0) throw new Error('не найдено проектных Lua-файлов для проверки комментариев');
+  console.log(`Комментарии Lua: проверено файлов ${files}, ошибок ${errors}`);
+  if (errors > 0) process.exitCode = 1;
+}
 
 async function resolveTargets(
   args: readonly string[],
@@ -71,6 +111,11 @@ async function resolveTargets(
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
+  if (args.includes('--comments')) {
+    if (args.length !== 1) throw new Error('режим --comments запускается без скоупа');
+    await checkProjectComments();
+    return;
+  }
   if (args.length === 0) {
     throw new Error(
       'не задан скоуп: `npm run check-lua -- <mod-key|poc/<имя>|путь>` либо `-- --all`',

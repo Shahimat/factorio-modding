@@ -19,8 +19,6 @@ describe('replace', function()
   end)
 end)
 
--- Фрагмент `data.raw` в форме K2 2.1: топливо, транспорт, локомотив с обеими
--- категориями, генератор-эквипмент с полем `burner` и посторонние прототипы.
 local function k2_raw()
   return {
     item = {

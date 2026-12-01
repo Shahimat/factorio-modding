@@ -4,8 +4,10 @@ import { test } from 'node:test';
 import {
   blankStringsAndComments,
   LUA_DIALECT_RULES,
+  scanLuaComments,
   scanLuaDialect,
 } from './lua-dialect.ts';
+import { countErrors } from './problems.ts';
 
 /** Идентификаторы правил, сработавших на тексте. */
 function ids(text: string): string[] {
@@ -79,6 +81,68 @@ test('находки в строках и комментариях не счит
     'return s, q, long, lvl',
   ].join('\n');
   assert.deepEqual(ids(source), []);
+});
+
+test('проверка комментариев указывает файл и строку начала каждого комментария', () => {
+  const file = 'fixtures/имя с пробелами.lua';
+  const source = [
+    '-- обычный комментарий',
+    String.raw`local path = "dir\\" -- после кода`,
+    '--[[ длинный комментарий с //',
+    '---@внутри ]]',
+    '--[=[ длинный другого уровня; ]] его не закрывает',
+    '--[==[ это тоже содержимое ]==]',
+    ']=] --[[]] -- ещё один на той же строке',
+    '---@class Example',
+    '--',
+    '--[==[ незакрытый комментарий',
+  ].join('\n');
+
+  const found = scanLuaComments(file, source);
+  assert.deepEqual(found.map((p) => p.line), [1, 2, 3, 5, 7, 7, 8, 9, 10]);
+  assert.ok(found.every((p) => p.file === file && p.message.startsWith('[lua-comment]')));
+  assert.equal(countErrors(found), found.length);
+  assert.deepEqual(ids(source), []);
+});
+
+test('двойной дефис в коротких и длинных строках не считается комментарием', () => {
+  const source = [
+    String.raw`local a = 'кавычка \' -- текст'`,
+    String.raw`local b = "кавычка \" ---@текст"`,
+    'local c = [[--[=[текст]=] ]]',
+    'local d = [==[ -- "',
+    '---@текст ]] и ]=] не закрывают эту строку',
+    '--[[ тоже текст ]] ]==]',
+    'return a, b, c, d',
+  ].join('\n');
+  assert.deepEqual(scanLuaComments('f.lua', source), []);
+});
+
+test('экранированный перевод строки и \\z сохраняют -- внутри литерала', () => {
+  // Прежний пропуск одного символа после слеша обрывал строку внутри CRLF и после \z.
+  for (const eol of ['\n', '\r\n', '\r', '\n\r']) {
+    const source = [
+      'local a = "первая\\',
+      '-- вторая |"',
+      String.raw`local b = 'начало\z `,
+      '\t',
+      "-- продолжение //'",
+      '-- настоящий комментарий',
+      'return 7 // 2',
+    ].join(eol);
+    assert.deepEqual(scanLuaComments('f.lua', source).map((p) => p.line), [6]);
+    assert.deepEqual(scanLuaDialect('f.lua', source).map((p) => p.line), [7]);
+  }
+});
+
+test('режим комментариев не отклоняет диалект и повторные подписки', () => {
+  const source = [
+    'script.on_event("test", first)',
+    'script.on_event("test", second)',
+    'return 7 // 2',
+  ].join('\n');
+  assert.deepEqual(scanLuaComments('f.lua', source), []);
+  assert.deepEqual(ids(source), ['duplicate-event-handler', 'integer-division']);
 });
 
 test('blankStringsAndComments сохраняет длину и номера строк', () => {

@@ -1,14 +1,3 @@
--- Static-section feasibility for the assignment design
--- (specs/orbital-assignment-logic.md; entity orbital-logistics,
--- assignment_scheme). A planet request with import_from and a pad lock,
--- switched only by section activity, against the rules of the reserve, the
--- transport and the depot. Ordinary map, vanilla only: the mod is not
--- loaded. Every case is one force with its own hub, neighbour and planet
--- cell on Nauvis. "Another orbit" is emulated by switching the sections a
--- platform switches there and by an import_from of another planet: a hub
--- with a Vulcanus request standing over Nauvis behaves like a platform
--- away from its source planet. Observations are DEPOT_OBSERVATION lines;
--- design-critical expectations are checks, exploratory cases only log.
 local fixture = require("probe-fixture")
 
 local scenario = {
@@ -95,13 +84,9 @@ local function neighbour(case)
   case.neighbour = fresh_hub(case.force, case.name .. " neighbour")
   case.neighbour.providing_to_other_platforms = true
   assert(case.neighbour.insert{name = ITEM, count = 1000} == 1000)
-  -- The neighbour keeps its stock from the pad: only a native platform
-  -- top-up of the case hub may take from it.
   section(case.neighbour, "pad guard", {{min = 0, from = "planet", import_from = "nauvis"}}, true)
 end
 
---- The local pad asks for `amount`; `drain` keeps the demand open so the
---- hub can be emptied drop by drop.
 local function demand(case, amount, drain)
   section(case.cell.pad, "planet request", {{min = amount}}, true)
   case.drain = drain
@@ -115,9 +100,6 @@ end
 local function build()
   local limits = new_case("limits", false)
   local sections = limits.hub.get_logistic_sections()
-  -- A section keeps one filter per item: a second slot with the same item is
-  -- silently dropped (engine-space-platforms, V-14b), so every slot takes
-  -- its own item.
   local items = {}
   for name in pairs(prototypes.item) do items[#items + 1] = name end
   table.sort(items)

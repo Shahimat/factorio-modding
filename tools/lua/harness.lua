@@ -1,12 +1,3 @@
--- Минимальный харнесс для Lua-тестов модов. Внешних зависимостей нет —
--- тот же принцип, что у `node:test` для инструментов, convention `testing`.
---
--- Тесты исполняются сразу при объявлении: отложенный реестр потребовал бы
--- вдвое больше кода и ничего бы не дал, пока тестов на мод десятки.
---
--- Код держится в границах Lua 5.2: игра исполняет именно его, и харнесс не
--- должен быть тем местом, где правило нарушено.
-
 local harness = {}
 
 local results = {}
@@ -70,7 +61,6 @@ local function deep_equal(a, b)
   return true
 end
 
---- Группирует тесты и добавляет имя группы к именам случаев.
 function harness.describe(name, body)
   local outer = prefix
   prefix = outer == nil and name or (outer .. ': ' .. name)
@@ -85,8 +75,6 @@ function harness.describe(name, body)
   end
 end
 
---- Один проверяемый случай. Падение внутри превращается в запись, а не в
---- остановку прогона: остальные тесты файла всё равно нужно увидеть.
 function harness.it(name, body)
   local ok, err = pcall(body)
   if ok then
@@ -128,8 +116,6 @@ function harness.assert_nil(value, note)
   end
 end
 
---- Ждёт падения. `fragment` — устойчивая часть сообщения, не текст целиком:
---- тесты не должны ломаться от правки формулировки, convention `testing`.
 function harness.assert_error(body, fragment)
   local ok, err = pcall(body)
   if ok then
@@ -143,8 +129,6 @@ function harness.assert_error(body, fragment)
   end
 end
 
---- Ставит функции харнесса глобальными, чтобы файл теста начинался сразу с
---- `describe`, без строки импорта.
 function harness.install(env)
   local target = env or _G
   for _, name in ipairs({

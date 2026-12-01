@@ -1,13 +1,3 @@
--- Реестр проверок прототипа и их прогон.
---
--- Модуль темы (`checks/<тема>.lua`) регистрирует свои проверки сам, а
--- `control.lua` подключает его одной строкой. Порядок прогона — порядок
--- регистрации: он предсказуем и не зависит от имён.
---
--- Прогон пишет не в чат, а в переданную функцию вывода. Поэтому один и тот
--- же реестр обслуживает и консольную команду, и сценарий стенда в игре
--- (цель 1.2 итерации): к `game` и `script` модуль не обращается.
-
 local report = require('report')
 
 local registry = {}
@@ -15,9 +5,6 @@ local registry = {}
 local order = {}
 local by_name = {}
 
---- Регистрирует проверку. Тело возвращает `status, note`, где `status` — один
---- из статусов результата `report`. Ошибки каркаса роняют загрузку мода
---- сразу: молча потерянная проверка хуже, чем мод, который не завёлся.
 function registry.add(name, description, body)
   if type(name) ~= 'string' or name == '' then
     error('имя проверки должно быть непустой строкой', 2)
@@ -45,7 +32,6 @@ function registry.count()
   return #order
 end
 
---- Список проверок для вывода: имя и описание, без тел.
 function registry.list()
   local out = {}
   for _, entry in ipairs(order) do
@@ -54,8 +40,6 @@ function registry.list()
   return out
 end
 
---- Разбирает запрошенные имена. `nil`, пустой список и `all` означают все
---- проверки. Возвращает найденные записи и имена, которых в реестре нет.
 function registry.resolve(names)
   if names == nil or #names == 0 or (#names == 1 and names[1] == 'all') then
     local all = {}
@@ -78,9 +62,6 @@ function registry.resolve(names)
   return found, unknown
 end
 
---- Прогон. Падение проверки становится строкой `сбой`, а не остановкой
---- прогона: остальные проверки всё равно нужно увидеть — тот же принцип, что
---- у харнесса Lua-тестов.
 function registry.run(names, writer)
   local targets, unknown = registry.resolve(names)
   local counts = report.empty_counts()
@@ -105,8 +86,6 @@ function registry.run(names, writer)
   return counts
 end
 
---- Сбрасывает реестр. Нужен тестам: внутри игры реестр собирается заново при
---- каждой загрузке мода.
 function registry.reset()
   order = {}
   by_name = {}

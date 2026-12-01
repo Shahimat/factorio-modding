@@ -1,0 +1,394 @@
+id: ui-test-engine
+kind: toolchain
+namespace: platform
+version: "1"
+title: Движок нативных UI-тестов Factorio
+summary: "Собственный игровой контур TypeScript/Lua: native GUI-ввод и PNG, исполнения назначений Orbital на обычной карте, замер бюджета тика мода профилировщиком, изолированный профиль и JSON-отчёт."
+
+scope: |
+  Приоритетный графический контур по skill `factorio-testing`;
+  полный перенос с FactorioTest — `.oc/goals/goal--ui-test-engine.yaml`. Проверяет ввод,
+  зарегистрированный обработчик, состояние и видимый результат. Реализованы
+  counter-PoC и сценарий рабочего shm-orbital-logistics: открыть обзор,
+  развернуть и свернуть карточку платформы, проверить пипетку по состоянию
+  настоящей руки. Снятая проверка контура планеты на увеличенном GUI описана
+  в `orbital_ring_images`. Профиль orbital-v2 проверяет детальную
+  часть v2 на двух платформах; world-launcher того же контура принимает
+  на обычной карте исполнения назначений
+  рабочего мода и замеряет бюджет тика его обработчиков. Не произвольное сохранение и
+  не проверка обычного lifecycle создания игрока. Проверен Factorio 2.1.24
+  на mac-arm64 и Linux x64; остальные ОС не проверены, общая
+  кроссплатформенность сейчас не требуется.
+
+paths:
+  packages/ui-test-engine/src/cli.ts: точка входа команды
+  packages/ui-test-engine/src/runner.ts: изолированный профиль, моды, артефакты и итог
+  packages/ui-test-engine/src/options.ts: канон аргументов CLI и поддерживаемой дорожки игры
+  packages/ui-test-engine/src/profiles.ts: канон профилей, модов, viewport, маркеров, reference pane и ожидаемого протокола
+  packages/ui-test-engine/src/process.ts: потоки строк, watchdog и ограниченное ожидание завершения
+  packages/ui-test-engine/src/protocol.ts: канон native events, порядка событий и утверждений
+  packages/ui-test-engine/src/paired-runner.ts: отдельные baseline/main процессы, PNG и aggregate report schema 2
+  packages/ui-test-engine/src/capture-state.ts: порядок capture-request, writer/result и завершения фазы
+  packages/ui-test-engine/src/udp-bridge.ts: Node→OUTER команды capture/complete через localhost UDP с повторами и закрытием сокета
+  packages/ui-test-engine/src/profile-files.ts: общий staging сценариев и specs, отдельный baselineSource
+  packages/ui-test-engine/src/artifacts.ts: безопасный retention завершённых запусков и удаление временного runtime
+  packages/ui-test-engine/src/artifact-policy.ts: обнаружение сохранённых доказательств через каноническую документацию
+  packages/ui-test-engine/src/clean-artifacts.ts: явный запуск очистки с dry-run
+  packages/ui-test-engine/src/visual.ts: counter, заголовок/содержимое production GUI и геометрия кольца на PNG
+  packages/ui-test-engine/runtime/: runtime-драйвер и внешний сценарий screenshot host
+  packages/ui-test-engine/tests/e2e/counter.spec.lua: самотест движка на describe/it/test/expect с настоящей кнопкой fixture
+  packages/ui-test-engine/tests/e2e/counter-baseline.spec.lua: начальное состояние счётчика отдельным baseline-процессом
+  mods/shm-orbital-logistics/tests/e2e/orbital.spec.lua: платформа, три настоящих клика, чтение GUI-state и геометрии
+  packages/ui-test-engine/tests/unit/ring-visual.test.ts: "[deprecated] регрессии PNG-oracle кольца — снятие назначено low-тикетом ui-engine-deprecated"
+  mods/shm-orbital-logistics/tests/e2e/orbital-v2.spec.lua: детальная часть v2 — заголовок и урна строки, список реестра, радиокнопки источника и снабжения, прокси, карандаш и выбор типа, «+», окно количества, перенос слотов, связь блока с ванильной группой без хаба, включение блока, удаление назначения, первое назначение на хабе с сохранением групп игрока
+  packages/ui-test-engine/src/depot-visual.ts: "[deprecated] калибровка native-целей и отдельная PNG-проверка обеих кнопок — снятие назначено low-тикетом ui-engine-deprecated"
+  packages/ui-test-engine/tests/unit/depot-visual.test.ts: "[deprecated] регрессии видимости, изменения caption и смещения locator-метки"
+  mods/shm-orbital-logistics/tests/ui/depot-run.ts: "обычная карта с production-модом через общие process/protocol: наборы assignments назначений и perf — замер бюджета тика"
+  mods/shm-orbital-logistics/tests/ui/assignment-world.lua: "приёмка исполнения назначений specs/orbital-assignment-logic.md на обычной карте: 21 изолированная проба, назначения production-путём мода, физический баланс железа, негативный контроль опустошает поставщиков"
+  mods/shm-orbital-logistics/tests/ui/perf-world.lua: "замер бюджета тика мода на обычной карте: 300 платформ с назначениями на одной орбите, насыщенное и холостое окна диспетчера, строки OL_PERF профилировщика и микрозамеры чтений API"
+  packages/ui-test-engine/runtime/locator.lua: временный невидимый probe для адресации sprite-button
+  mods/shm-orbital-logistics/tests/ui/adapter.lua: dev-only подготовка стартовой кнопки мода и пробники debug_v2 / debug_assignment
+  packages/ui-test-engine/fixtures/counter/: отдельный мод с настоящей кнопкой и on_gui_click
+  packages/ui-test-engine/runtime/scenario-driver.lua: scenario-backend legacy-таймеров Orbital; Counter и spec-профили им не пользуются
+  packages/ui-test-engine/runtime/spec.lua: публичные describe/it/test/expect и пошаговое выполнение без coroutine/replay
+  packages/ui-test-engine/runtime/spec-page.lua: ленивые locators, native click, чтение GUI и terminal capture-request
+  packages/ui-test-engine/runtime/spec-driver.lua: запуск suite, per-test events и внешний screenshot host
+  packages/ui-test-engine/runtime/capture-host.lua: OUTER-only UDP receiver, один PNG, ожидание writer и complete
+  packages/ui-test-engine/runtime/shared/constants.lua: канон дедлайнов, лимитов шагов и размера capture-пакета
+  packages/ui-test-engine/tests/unit/spec.test.lua: unit-регрессии Lua E2E API и backend
+  packages/ui-test-engine/tests/unit/capture.test.lua: unit-регрессии OUTER host и защиты terminal capture
+  packages/gui-engine/tests/e2e/gui-engine.spec.lua: читаемые независимые E2E компонентов
+  packages/gui-engine/tests/e2e/baseline.spec.lua: начальное состояние GUI в отдельном процессе
+  packages/gui-engine/fixtures/shm-gui-engine-examples/: тестовый мод и компоненты, не часть runtime-библиотеки
+  tools/lib/game-install.ts: переиспользуемое обнаружение установленной игры
+  package.json: npm-команды и включение unit-тестов в общий прогон
+  tsconfig.json: включение движка в strict typecheck
+
+execution: |
+  Node создаёт новый каталог в .work/ui-test-engine/, копирует туда driver,
+  выбранный сценарий и его моды из реестра профилей. Для Orbital-профилей — настоящую
+  рабочую копию мода и базовые моды установленного Space Age, без FactorioTest.
+  Параметры генерируются отдельным Lua-модулем внутри
+  каталога прогона; исходники не переписываются. Игра запускается через
+  --load-scenario с отдельными config.ini, write-data и mod-directory.
+
+  --scenario выбирает профиль из profiles.ts. Его mods[].source задаёт каталог
+  тестового мода для копирования, mods[].name — имя в генерируемом mod-list.
+  simulationMods включает нужные моды во вложенной simulation; specSource и
+  baselineSource выбирают основные и baseline-тесты. Строка FIXTURE в Lua-спеке
+  только адресует уже зарегистрированный remote-интерфейс и не загружает мод.
+
+  Обычный сценарий открывает entity-backed Factoriopedia entry.
+  SimulationDefinition.mods загружает runtime-драйвер и выбранные моды.
+  Counter setup строит fixture GUI. Orbital setup создаёт платформу и вызывает
+  dev-only подготовку игрока в sandbox мода: его renderer создаёт настоящую
+  стартовую кнопку. Обработчики ввода не импортируются и не вызываются напрямую.
+  get_widget_position находит цель, move_cursor/mouse_click доставляют ввод.
+  Шаг с `drag_to` подаёт жест «нажал—увёл—отпустил»: mouse_down на цели,
+  move_cursor ко второй цели через 3 тика, mouse_up через 9 тиков, одно
+  событие input с action `mouse_drag`. Шаг с `control` подаёт клавишу игры
+  (`control_press{control, notify = true}`) на цели: курсор за 3 тика до
+  нажатия уходит и за тик возвращается (после уничтожения наведённого
+  элемента или закрытого скриптом окна GUI без этого не даёт наведения),
+  одно событие input с action `control`. Поздние крючки шага — `hooks`,
+  тик → функция: шаг действует спустя время после своего клика (закрыть
+  окно, дать раскладке встать). Тестовый игрок держит предмет, поставленный
+  скриптом, в контроллере персонажа — рука проверяется настоящая
+  (`debug_cursor_read` адаптера мода); в удалённом виде игра снимает
+  обычную стопку (engine-ui-simulations). Протокол допускает `mouse_click`,
+  `mouse_drag` и `control`.
+  Драйвер наблюдает on_gui_click, проверяет имена реальных целей и get_mod(),
+  а состояние читает из tags/GUI-дерева, не чужого storage.
+
+  OUTER game делает PNG через take_screenshot(show_gui=true) и ждёт screenshot
+  writer. В Counter/spec-профилях baseline и main — отдельные чистые процессы,
+  каждый с единственным терминальным capture. INNER пишет capture-request в лог;
+  Node отправляет capture OUTER через localhost UDP. Host проверяет source port,
+  protocol/run_id/role и подавляет повторы. После writer на следующем OUTER-тике
+  приходит capture; Node разрешает complete только получив также native result.
+  INNER не получает ACK и не возобновляет GUI-команды после запроса.
+  Screenshot разрешён только последней операцией последнего теста; сцена живёт
+  до закрытия процесса, проверяемое состояние удерживает fixture.
+  При interrupted baseline main не запускается; отчёт остаётся неудачным.
+  У остальных Orbital-профилей пока прежние capture-таймеры, без нового handshake.
+  Node проверяет
+  протокол, состояние, декодируемость PNG и видимые маркеры, затем формирует
+  report.json. Отсутствие complete, ошибка, таймаут или аварийный выход — FAIL.
+  У Orbital-профилей таймеры снимков идут по тикам хоста, а действия — по
+  тикам симуляции; симуляция не быстрее кадров игры, поэтому таймеры несут
+  четырёхкратный запас и порядок событий один на обеих скоростях
+  (`.oc/data/engine-facts/engine-ui-simulations.yml`). orbital и orbital-v2 запускаются с
+  --timeout 180 и 300: на полной скорости окно после result просто ждёт
+  снимка. orbital-v2 снимает after не раньше тика хоста 10 260: планетные
+  запросы с import_from замедляют симуляцию примерно втрое, и при прежних
+  8 160 тиках result не успевал (факт — engine-ui-simulations, 2026-11-28).
+
+sprite_locator: |
+  В исходную sprite-button временно добавляется короткий label с нулевыми
+  размерами, прозрачным цветом шрифта и ignored_by_interaction. Он даёт native
+  позицию; событие получает исходная production-кнопка, что проверяется
+  наблюдателем. Probe удаляется до снимков. Sprite, tooltip и размеры кнопки
+  не меняются. Отрицательный сценарий counter/orbital отключает финальную кнопку.
+
+orbital_images: |
+  Стилями тестового профиля увеличиваются entity_button_frame, wide_entity_button
+  и factoriopedia_contents_scroll_pane; production GUI не уменьшается.
+  Два неподвижных '+' у краёв simulation калибруют координаты, но не кодируют
+  состояние карточки. Геометрия окна приходит из настоящего GUI.
+
+  Отдельный reference pane вне окна отрисовывает caption/style его заголовка.
+  Маска шрифта должна найтись внутри production-заголовка на ОБОИХ PNG, не в
+  reference pane. Проверяются стабильность полосы заголовка, изменение области
+  содержимого ниже кнопки и её очистка до тёмного нейтрального GUI-фона.
+  Прямоугольник, изменившийся без production-заголовка, не проходит.
+  Это локальный семантический oracle, не OCR и не полный golden-image baseline.
+  Проверка «контент очищен до фона GUI» выдаётся по умолчанию — для профилей
+  свёртывания; профиль с keepsContent (orbital-v2) её не получает: та же
+  геометрия окна не отличает свёртывание от панели редактирования. Условие
+  «окно уменьшилось» для этого не годится: при разных кадрах геометрия
+  считается нестабильной и очистка не вычисляется вовсе.
+  Сценарий также читает native-центр исходной текстовой кнопки имени платформы
+  до раскрытия, в checkpoint и после сворачивания: GUI-state не заменяет
+  проверку фактического положения. Настройки scroll-pane проверяются отдельно
+  от изображения. До вывода GUI-набора FactorioTest плотный список и узкие
+  колонки проверялись им; одна карточка нативного профиля этого не доказывает.
+  Статический цикл расписания, замыкающая стрелка и сохранность элементов
+  при трёх кликах — проверки целостности fixture. Динамика реального полёта
+  после вывода FactorioTest не перепроверена; границы —
+  `.oc/data/verification-cases/orbital-route-shows-schedule-loop.yml`,
+  оставшееся покрытие — `.oc/goals/goal--orbital-route-dynamics.yaml`.
+
+orbital_ring_images: |
+  [RETIRED 2026-11-24] Профиль orbital-ring снят вместе с кольцом планеты
+  (историческая проверка orbital-planet-ring-scales-with-gui): все остановки маршрута
+  рисуются одним слот-кнопкой, занятая подсвечена toggled.
+  [DEPRECATED 2026-11-24, решение владельца] PNG-oracle кольца остаётся в
+  движке до снятия и помечен `@deprecated` в коде; удаление — low-тикет
+  ui-engine-deprecated в `.oc/goals/goal--ui-test-engine.yaml`: checkRingImages и RingProof в
+  visual.ts (калибровка проекции по двум локальным маркерам, маска текстуры
+  планеты и оранжевого контура, матрица display-scale), ветвь imageCheck
+  'ring' в runner.ts и unit-тесты ring-visual.test.ts. Наблюдения о scale
+  test player и drawable на увеличенном GUI — `.oc/data/engine-facts/engine-ui-simulations.yml`.
+
+orbital_v2: |
+  Профиль orbital-v2 на исходном GUI scale использует настоящий мод и две
+  платформы: с назначениями, засеянными как данные карты, и вторую без
+  назначений, с группами игрока. Основа сценария — двадцать девять нативных
+  кликов на 2026-11-28 (шестой
+  раунд, 2026-11-27: добавлены клик по глифу типа строки и клик по
+  остановке маршрута; раунд правок по живому прогону 2026-11-28: радиокнопка
+  «Отдаём» транспорта, имя платформы и подтверждение окна количества после
+  выбора предмета): открыть
+  обзор, раскрыть строку, выбрать назначение, переключить радиокнопку
+  снабжения, включить прокси, нажать карандаш, выбрать тип в строке, «+» в
+  заголовке, выбрать первое назначение, убрать первую из двух планет,
+  переключить источник туда и обратно, переключить получателя транспорта,
+  открыть окно количества кликом по
+  слоту и подтвердить его, нажать карандаш группы, «Добавить группу»,
+  выключить и включить группу, снять пустую группу урной, снять назначение
+  красной урной, свернуть строку, раскрыть вторую, «+» на ней, кликнуть
+  остановку маршрута, имя платформы и подтвердить окно количества после
+  выбора предмета. Реестр,
+  секции, ванильная группа силы и группы игрока читаются через игровой API и
+  dev-only пробник адаптера (JSON), а не из импортированных обработчиков.
+  Драйвер записывает вместе с кликом экранную точку курсора — сценарий
+  сверяет с ней положение всплывающего окна; своей подписки на `on_gui_click`
+  сценарий не ставит — вторая подписка заменяет наблюдателя драйвера, и
+  список кликов пустеет (факт — engine-ui-simulations). Simulation не тикает
+  модовый `on_tick`: пер-тиковые хуки мода драйвер получает через remote.
+  Проводку тика мода профиль проверяет наполовину: шаг before зовёт
+  диспетчер мода через remote `on_game_tick` (ноль упавших шагов), а
+  единственность подписки ловит только lint (`check-lua`, `validate`) —
+  четыре подписки на `on_tick` в control.lua, из-за которых в живой игре
+  работала только последняя, в прогонах не были видны. События клика по урне группы,
+  галочке и первой планете в список драйвера не попадают: каждый из них
+  снимает свой же элемент, результат сверяется GUI-деревом и реестром.
+  Перенос слота с зажатой кнопкой профиль подаёт настоящим жестом — шагом
+  с `drag_to`: mouse_down на цели шага, move_cursor ко второй цели через
+  3 тика, mouse_up через 9 тиков, одно событие input с action `mouse_drag`.
+  Ввод имени группы и выбор в drop-down профиль не подаёт (нет ввода текста
+  и выбора в списке): имя группы — через debug_group; отдельный обмен двух слотов —
+  тем же production-путём через dev-only debug_board_move.
+  Переименование сценарий подаёт тем же production-путём через dev-only
+  debug_assignment (патч на запись реестра, как поле имени); нативный ввод текста,
+  выбор предмета в пустом слоте и правый клик прогон не подаёт. Сверяются
+  владельцы событий, содержимое слотов групп, пустые секции, набор групп хаба
+  после правок, ответ списка на выбор и правку (toggled-строка, поле имени и
+  строка типов) и обмен предметов на доске. На шаге `drag_to` проверяются
+  перенос с приглушённого слота и отсутствие окна количества после отпускания.
+  Клавишу Q драйвер подаёт нативно. Для вставки и замены планеты часть шагов
+  orbital-v2 пока использует `debug_pipette`; проверку настоящей руки уже
+  выполняет профиль orbital через `debug_cursor_read` в контроллере персонажа
+  и после перехода в удалённый вид. Оставшийся перенос — T28 в
+  `.oc/goals/goal--orbital-assignment-logic.yaml`. Negative отключает
+  настоящий переключатель снабжения, оставляя те же ожидания. Результаты —
+  `.oc/data/verification-cases/orbital-v2-detail-edits.yml`.
+  Промежуточные состояния GUI (режим правки строки, «предмет взят») на
+  штатные снимки не попадают. Их смотрят одноразовым прогоном: capture-таймеры
+  сценария сдвигают на нужный тик, PNG просматривают, таймеры возвращают;
+  порядок событий и image oracle такого прогона ожидаются FAIL, в документах
+  он остаётся отмеченным как одноразовая проба.
+
+orbital_depot: |
+  [RETIRED 2026-11-24] Профиль orbital-depot и его сценарий сняты решением
+  владельца вместе с легаси-ручками модалки (направление, proxy, детали по
+  меткам). PNG-oracle склада остаётся в движке до снятия и помечен
+  `@deprecated` [DEPRECATED 2026-11-24, решение владельца]; удаление — тот же
+  low-тикет ui-engine-deprecated в `.oc/goals/goal--ui-test-engine.yaml`: depot-visual.ts
+  (калибровка native-целей и PNG-проверка отдельной кнопки), её unit-тесты
+  и ветвь imageCheck 'depot' в runner.ts. Описание прежнего профиля: шесть
+  native-кликов, калибровка MapPosition→GUI двумя невидимыми flows,
+  PNG-oracle каждой кнопки.
+
+orbital_depot_world: |
+  Локальный tests/ui/depot-run.ts копирует реальный мод и driver в новый
+  каталог прогона и использует общие process.ts/protocol.ts. Это обычная
+  карта, не simulation, без FactorioTest и без второго диспетчера в fixture.
+  Setup создаёт силы, исходные запасы и настоящую планетарную робосеть/силосы;
+  доставленный товар скрипт не вставляет получателю. Наборы направленных
+  складов (matrix, input, safety, native-minimum, all; фикстура
+  depot-world.lua) сняты 2026-11-30 вместе со схемой направленных складов
+  (`.oc/data/components/orbital-logistics.yml`, `retired_schemes`); остались наборы assignments
+  и perf. У снятого набора negative выключал предоставление у доноров; положительные
+  ожидания не меняются. World PNG здесь только decode/artifact gate, не
+  приёмка GUI.
+
+  Набор assignments (2026-11-28, assignment-world.lua) принимает исполнение
+  назначений Orbital по specs/orbital-assignment-logic.md: запас, транспорт
+  и склад против планеты штатной логистикой и между платформами капсулами
+  мода — 21 проба, каждая в своей силе со своими платформами и планетарной
+  ячейкой: ракеты только над планетой «Откуда», площадка получает груз
+  только там, где назначение разрешает, капсула с точной недостачей,
+  «сначала заборщики» замком склада с прокси, обмен на одной орбите
+  сходится, анти-цикл, склад складу не шлёт, ванильная платформа не
+  обслуживается, источник «Любой» успевает раньше ракеты, транспорт с
+  получателем «Платформам» держит площадку замком, с получателем «Планете»
+  не отдаёт диспетчеру, удалённое назначение сразу снимает роли хаба на
+  орбите, выключение и
+  включение настройки мода. Назначения создаются production-путём мода
+  (dev-only debug_assignment_add/debug_assignment адаптера; удаление —
+  debug_assignment_remove; выбор предмета в пустом слоте — debug_board_pick),
+  проходы — remote.pass;
+  «другая орбита» эмулируется сменой мест назначения. Физический баланс
+  железа — хабы, площадка, выданное с площадки и капсулы против вложенного
+  и поднятого ракетами; капсулы до события старта обнаруживаются сканом
+  поверхностей платформ. Выключение настройки — глобальное, поэтому идёт
+  последней пробой, после приёмки остальных. Негативный контроль опустошает
+  поставщиков до первого прохода при тех же ожиданиях. Запуск — те же
+  process/protocol и запускатор depot-run.ts (драйвер берётся из
+  packages/ui-test-engine/runtime; прежний путь native не существовал —
+  исправлено 2026-11-28).
+
+  Набор perf (2026-11-28, perf-world.lua) замеряет бюджет тика
+  production-обработчиков мода (`.oc/data/verification-cases/orbital-dispatcher-fits-tick-budget.yml`):
+  300 платформ одной орбиты — 150
+  транспортов-поставщиков с большим запасом и 150 запасов с квотой;
+  назначений создаются production-путём мода. Насыщенное окно — получатели
+  разгружаются скриптом раз в 30 тиков, поставщики дополняются, спрос не
+  иссякает и каждый проход уходит бюджет капсул; окно покоя — капсулы
+  садятся; холостое окно — получатели полны. Стенд не считает время сам:
+  dev-only perf_start адаптера подменяет на время измерения подписки мода
+  на on_tick и on_nth_tick обёртками с helpers.create_profiler и через
+  controller.meter / dispatcher.meter измеряет шаги порции (граница круга,
+  управляемые, диспетчер) и прохода (одно посещение орбиты); строки OL_PERF
+  `<вид> <окно> total=Duration: N ms` читаются из журнала процесса и
+  сводятся по окнам (n, медиана, среднее, максимум, доли выше 1 и 4 мс).
+  Микрозамеры (1000 повторов одного чтения API) печатаются теми же строками
+  с окном micro. Пороги: время мода за тик в среднем ≤ 1 мс (тик + порция
+  / 10), порция в среднем ≤ 2 мс и не более 5 % порций дороже 4 мс — в обоих
+  окнах; отдельно проверяются запуск капсул в насыщенном окне, потолок
+  бюджета, чередование по всем получателям и отсутствие капсул в холостом.
+  Негативного контроля нет: у замера нет оракула количества.
+
+commands:
+  cleanup: npm run clean:ui
+  cleanup_preview: npm run clean:ui -- --dry-run
+  cleanup_ttl_override: npm run clean:ui -- --ttl-days 7
+  gui_engine: npm run test:gui:e2e
+  gui_engine_negative: npm run test:gui:e2e -- --negative
+  positive: npm run test:ui:poc
+  negative: npm run test:ui:poc -- --negative
+  orbital: npm run test:ui:orbital
+  orbital_negative: npm run test:ui:orbital -- --negative
+  orbital_v2: npm run test:ui:orbital-v2
+  orbital_v2_negative: npm run test:ui:orbital-v2 -- --negative
+  orbital_assignments_world: node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite assignments
+  orbital_assignments_world_negative: node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite assignments --negative
+  orbital_assignments_perf: node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite perf
+  orbital_world_self_test: node mods/shm-orbital-logistics/tests/ui/depot-run.ts --self-test
+  orbital_workspace: npm run test:ui -w shm-orbital-logistics
+  help: npm run test:ui:poc -- --help
+  unit: node --test "packages/ui-test-engine/tests/unit/*.test.ts"
+  lua_dialect: npm run check-lua -- ./packages/ui-test-engine
+  note: |
+    Положительный прогон возвращает 0. --negative сохраняет положительные ожидания:
+    обязан получиться FAIL и код 1, не инвертированный PASS. Для counter/orbital
+    отключается целевая кнопка, для orbital-v2 отключается сегмент снабжения.
+    Полнооконный collapse-oracle orbital принимается на исходном масштабе;
+    orbital-v2 сейчас принимает только display-scale=1.
+    Игровой прогон требует графической сессии; в npm run check не входит.
+    Unit-тесты и strict typecheck движка входят в общий check.
+    clean:ui принимает --ttl-days <N> поверх умолчальных 14 дней; автоочистка
+    после каждого прогона применяет тот же TTL по умолчанию.
+
+artifacts: |
+  В каталоге прогона: report.json с проверками и native events, process.log,
+  полные script-output/ui-test/before.png и after.png; при найденном GUI —
+  before-ui.png и after-ui.png с диагностическим crop. Пропавший или
+  недекодируемый PNG валит прогон. Профиль и артефакты игнорируются в .work/.
+  Временный runtime завершённых прогонов очищается автоматически, evidence
+  сокращается по retention из artifacts.ts. Ссылки на `run-*` в `.oc/`,
+  включая записи `verification-cases`, учитывает `src/artifact-policy.ts`;
+  документированные прогоны защищены от удаления целиком. Временный runtime
+  и у них может быть очищен;
+  активные, неизвестные и незавершённые каталоги не удаляются по предположению.
+  Финализированные прогоны старше TTL — по умолчанию 14 дней, переопределяется
+  clean:ui через --ttl-days — удаляются независимо от квот профиля и
+  legacy-статуса; документированные прогоны сохраняются в любом возрасте.
+  .active.json защищает новый запуск до полного закрытия процесса и записи report.
+  Парный report имеет schema 2: tests — только основные тесты, phases — отдельные
+  events/checks/process baseline и main. Report и объединённый process.log,
+  полные PNG и crops переносятся в корень запуска перед удалением profiles/.
+  Legacy-сценарии сохраняют schema 1. PNG не являются golden snapshots.
+  Неизвестные файлы блокируют удаление всего run; старые финализированные пробы
+  без стабильного профиля до TTL получают лишь runtime-trimming. Политика
+  идемпотентна, вызовы cleanup сериализуются; осиротевший active marker сам
+  не снимается.
+
+isolation: |
+  Launcher не читает и не копирует личные моды, конфиг, сохранения и player-data.json.
+  Креды портала и скачивание модов не нужны: game-install используется для
+  бинаря и read-data, не для steamCloudCredentials. Steam app ID берётся из
+  tools/lib/ingame-config.ts. На POSIX создаётся собственная process group:
+  сигналы и эскалация относятся только к ней, не к существующей игре или Steam.
+  Ожидание stdout/stderr ограничено даже при выходе родителя раньше потомка.
+  Fixture не находится в mods/ и не упаковывается для портала.
+  Orbital adapter находится в tests/ реального мода и вырезается pack;
+  его подключение требует одновременно debug_build и активного UI engine.
+
+limitations:
+  - "Профиль gui-engine принят только на GUI scale 1: Counter, ValuePair, EventCounter и API-регрессии виджетов/readonly/восстановления дерева; save/load и late join не проверяет. Пруфы — gui-engine-native-examples."
+  - "Фиксированные профили заданы кодом в profiles.ts, публичного API произвольных сценариев нет."
+  - "Размеры host проверены на текущем профиле и ОС; это общие GUI-стили профиля, не универсальный API размера simulation."
+  - "Terminal capture Counter/spec не поддерживает промежуточный screenshot с продолжением INNER: обратный канал не подтверждён. Для Orbital пока сохраняются таймеры; атомарная синхронизация миров не заявляется."
+  - >-
+    На 2.1.24 mac-arm64 2026-11-14 один orbital-прогон потерял в after.png всю
+    вложенную simulation, включая мир, маркеры, reference pane и production GUI,
+    при корректных native событиях и состоянии. Image oracle правильно вернул
+    FAIL; повтор без правок прошёл. Срок simulation не истёк, преждевременное
+    завершение процесса не подтверждено; точный триггер и связь с таймерами
+    не установлены. Успешный повтор не переименовывает исходный прогон в PASS.
+  - "Orbital oracle предполагает стандартный тёмный GUI и калибруемый шрифт; не проверяет каждый текст, tooltip или весь layout."
+  - "Открытое в симуляции окно хаба закрывает экранное окно мода на PNG: сдвиг модалки рядом с окном хаба проверяется состоянием через API, вид суженного окна — руками."
+  - "[deprecated] Ring oracle привязан к неподвижному Наувису, локальной области и поддерживаемой матрице масштаба. Профиль снят; оставшийся код учтён в ui-engine-deprecated."
+  - "PNG использует реальный drawable; --window-size не обещает тот же размер на Retina. Координаты берутся native locator, не вычисляются по display_resolution test player."
+  - "Проверяются hover при жесте drag_to и клавиша игры через control. Произвольный ввод текста и клавиатурных сочетаний, пользовательский ввод slider/choose-elem и восстановление произвольного сохранения не проверены."
+  - "GUI-профили покрывают одну карточку, детальную часть v2 и примеры gui-engine; удалённый GUI, сохранение/загрузка, остальные окна и полный GUI-набор не объявляются проверенными."
+  - "World-launcher не принимает произвольное сохранение, копирование управляемых секций, уничтожение pods или изменение настроек в полёте; бюджет production-dispatcher измеряет отдельный набор perf."
+  - "Набор assignments не проверяет настоящие перелёты (другая орбита эмулируется сменой мест назначения), отказ игры в назначении капсулы, ручной ввод и бюджет диспетчера на сотнях платформ."
+
+engine_evidence: .oc/data/engine-facts/engine-ui-simulations.yml
+features_enabled: [native-simulation-input, outer-game-screenshots, isolated-profile, json-report, semantic-png-checks, real-mod-gui, native-sprite-targets, title-image-oracle, ordinary-world-acceptance]
+features_disabled: [desktop-automation, mcp, direct-handler-invocation, golden-image-regression, ring-image-oracle, depot-image-oracle]
+verification_cases: [ui-test-engine-native-poc, native-e2e-spec-api, ui-artifacts-cleanup, orbital-row-expands-by-native-input, orbital-v2-detail-edits, orbital-route-stop-opens-remote-view, orbital-platform-name-opens-hub, orbital-mod-off-releases-hubs, gui-engine-native-examples]
+skills: [factorio-testing, gui-lua, lua-editing]

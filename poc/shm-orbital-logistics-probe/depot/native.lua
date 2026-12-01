@@ -1,5 +1,3 @@
--- Native-only candidate probes. No items are moved by this controller.
--- Each original group has iron AND copper; the policy belongs to the group.
 local fixture = require("probe-fixture")
 local scenario = {
   name = "orbital-depot-native", actions = {},
@@ -65,7 +63,6 @@ function scenario.setup(player)
     cell.provider.set_infinity_container_filter(2, {name = "copper-plate", count = 5000, mode = "at-least"})
     hub.providing_to_other_platforms = true
     donor.providing_to_other_platforms = true
-    -- Keep donors from bypassing the depot and dumping straight to the pad.
     block(donor, 0, "planet", spec.name .. " donor retain from planet")
     local original = block(hub, 50, "platforms", spec.name .. " original")
     local guard = block(hub, 0, "planet", spec.name .. " service")
@@ -83,12 +80,9 @@ function scenario.setup(player)
     for slot, item in ipairs(items) do
       retain.set_slot(slot, {value = {type = "item", name = item, quality = "normal", comparator = "="}, min = 0, request_from = "all"})
     end
-    -- A protected native requester (positive platforms + all0) would itself
-    -- invite rockets. Keep it off during the inbound negative control.
     demand.active = false
     local pad_demand = block(cell.pad, 50, nil, spec.name .. " planet demand")
     pad_demand.active = spec.kind ~= "guard"
-    -- No donor supply before tick 2500: a working silo tests forbidden input.
     local case = {
       spec = spec, hub = hub, donor = donor, target = target, cell = cell,
       original = original, guard = guard, demand = demand, pad_demand = pad_demand,
@@ -133,12 +127,7 @@ function scenario.update(age)
   elseif age == 2500 then
     for _, case in ipairs(cases) do
       if case.spec.kind ~= "guard" then
-        -- From here this is an OUTBOUND/whole-block scheduling probe. Disable
-        -- this fixture silo before opening the protected requester, otherwise
-        -- its own all0 source widening would pollute the warehouse result.
         case.cell.silo.use_transitional_requests = false
-        -- Target is disabled until the depot has received a reservation:
-        -- otherwise the donor could satisfy it directly and invalidate priority.
         case.demand.active = false
         for _, item in ipairs(items) do
           if not (case.spec.late and item == "copper-plate") then
@@ -155,16 +144,11 @@ function scenario.update(age)
   if age % 10 ~= 0 then return end
   for _, case in ipairs(cases) do
     if case.spec.kind == "cycle" then switch_cycle(case, age) end
-    -- Alternate only the fixture donor/requester availability, to prevent a
-    -- donor -> final requester bypass from pretending to be depot forwarding.
     if age >= 2500 and case.spec.kind ~= "guard" then
       local receiving = case.spec.kind == "cycle" and case.filling
         or case.spec.kind == "down" and fixture.count(case.hub, "iron-plate") + fixture.incoming(case.hub, "iron-plate") == 0
       case.donor.providing_to_other_platforms = receiving
       case.demand.active = not receiving
-      -- In the final late-copper observation window keep the donor AVAILABLE.
-      -- Otherwise a missing refill could be blamed on this fixture's provider
-      -- window rather than the original whole block remaining inactive.
       if case.spec.late and age >= 7000 then case.donor.providing_to_other_platforms = true end
     end
   end
@@ -186,7 +170,6 @@ function scenario.checks()
       for _, item in ipairs(items) do
         local observed = {hub = fixture.count(case.hub, item), donor = fixture.count(case.donor, item), platform = fixture.count(case.target, item), pad = fixture.count(case.cell.pad, item), incoming = fixture.incoming(case.hub, item)}
         log("DEPOT_OBSERVATION " .. prefix .. " " .. item .. " " .. helpers.table_to_json(observed))
-        -- These are user-facing requirements, not inverted candidate failures.
         checks[#checks + 1] = {name = prefix .. " " .. item .. ": platform received", expected = case.spec.kind == "down" and 0 or 50, actual = observed.platform}
         checks[#checks + 1] = {name = prefix .. " " .. item .. ": planet received", expected = 50, actual = observed.pad}
       end

@@ -148,15 +148,16 @@ FAIL; дополнительно сохраняются отчёты, логи �
 
 `npm run clean:ui -- --dry-run` показывает план без удаления,
 `npm run clean:ui` применяет ту же политику к старым запускам.
-Канон отбора и проверки безопасности — `src/artifacts.ts`; ссылки на пруфы
-обнаруживаются в docs/context и связанных README, без личного allowlist.
+Правила отбора и очистки — в [`src/artifacts.ts`](src/artifacts.ts).
+Ссылки на пруфы ищутся в `.oc/` и других документах репозитория;
+полный список источников задаёт [`src/artifact-policy.ts`](src/artifact-policy.ts).
 Очистки выполняются последовательно; завершённые каталоги не переиспользуются.
 Осиротевший active marker автоматически не снимается.
 
 Unit общего Lua API входит в `npm test` через `tests/unit/lua-spec.test.ts`;
 код проверяется настоящим Lua 5.2, не имитацией на TypeScript.
 
-- [Устройство, артефакты и ограничения](../../docs/entities/ui-test-engine.yml)
-- [Проверяемое поведение](../../docs/behavior/ui-test-engine-native-poc.yml)
-- [Подтверждённые особенности API](../../docs/entities/engine-ui-simulations.yml)
-- [Следующая работа](../../context/views/goal--ui-test-engine.yaml)
+- [Устройство, артефакты и ограничения](../../.oc/data/components/ui-test-engine.yml)
+- [Проверяемое поведение](../../.oc/data/verification-cases/ui-test-engine-native-poc.yml)
+- [Подтверждённые особенности API](../../.oc/data/engine-facts/engine-ui-simulations.yml)
+- [Следующая работа](../../.oc/goals/goal--ui-test-engine.yaml)

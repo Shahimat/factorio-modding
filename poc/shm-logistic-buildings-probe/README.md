@@ -2,13 +2,13 @@
 
 Мод-прототип программы `logistic-buildings`. Проверяет в живой игре допущения
 ТЗ об игровом API — те, которые по документации не проверяются. Не
-публикуется, в `mods/` не переезжает и удаляется вместе с программой
-(convention `spec-program`, раздел «PoC»).
+публикуется и в `mods/` не переезжает. После закрытия программы прототип
+можно удалить с согласия владельца (см. [сроки хранения](../../.agents/skills/plan-spec/references/spec-program.md#рабочие-материалы-и-сроки)).
 
 ## Запуск
 
 Прототип подключается к игре симлинком, как обычный мод, —
-`docs/manuals/test-mod-locally.md`, шаг 2, только путь ведёт в `poc/`
+[локальная проверка мода](../../.oc/manuals/test-mod-locally.md), шаг 2, только путь ведёт в `poc/`
 (`FD` — каталог данных игры, там же):
 
 ```bash
@@ -123,6 +123,6 @@ require('checks.<тема>')
 - диалект проверяется отдельно: `npm run check-lua -- poc/shm-logistic-buildings-probe`
   (`npm run validate` в `poc/` не ходит);
 - Lua 5.2, как в игре: ни `//`, ни побитовых операторов, ни `table.move`,
-  ни `<const>` — convention `testing`, раздел «Диалект Lua»;
+  ни `<const>` — см. [границы проверки диалекта](../../.agents/skills/factorio-testing/references/packages-and-unit.md#граница-проверки-диалекта);
 - `LICENSE`, `changelog.txt` и `thumbnail.png` прототипу не нужны и не
   заводятся.

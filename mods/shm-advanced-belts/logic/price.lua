@@ -1,19 +1,12 @@
--- Делитель цены лоадеров AAI в режиме `expensive`.
---
--- Чистый модуль: работает с таблицей той же формы, что `data.raw`.
-
 local price = {}
 
 local AAI_PREFIX = 'aai-'
 
---- Лоадер AAI — `loader-1x1` с именем на `aai-`: по этому правилу его узнаёт
---- скрипт самого AAI.
 function price.is_aai_loader(raw, name)
   local loaders = raw['loader-1x1'] or {}
   return name:sub(1, #AAI_PREFIX) == AAI_PREFIX and loaders[name] ~= nil
 end
 
---- Имя лоадера AAI, который ставит предмет `item_name`; nil — не лоадер AAI.
 function price.aai_loader_of_item(raw, item_name)
   local item = (raw.item or {})[item_name]
   if item == nil or item.place_result == nil then
@@ -25,8 +18,6 @@ function price.aai_loader_of_item(raw, item_name)
   return nil
 end
 
---- Ингредиенты, поделённые на `divisor` с округлением вверх, минимум 1.
---- Лоадеры AAI среди ингредиентов не делятся.
 function price.divide(raw, ingredients, divisor)
   local result = {}
   for i, ingredient in ipairs(ingredients) do
@@ -43,7 +34,6 @@ function price.divide(raw, ingredients, divisor)
   return result
 end
 
---- Рецепты, единственный результат которых — лоадер AAI.
 function price.loader_recipes(raw)
   local found = {}
   local names = {}
@@ -62,8 +52,6 @@ function price.loader_recipes(raw)
   return found
 end
 
---- Делит рецепты лоадеров AAI на месте и возвращает их список — по нему
---- пересобирается переработка. Делитель 1 и меньше — ничего не меняется.
 function price.apply(raw, divisor)
   if divisor <= 1 then
     return {}

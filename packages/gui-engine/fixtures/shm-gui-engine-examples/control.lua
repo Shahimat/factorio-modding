@@ -11,13 +11,11 @@ PAIR.register(GUI)
 OBSERVER.register(GUI)
 NATIVE.register(GUI)
 
--- ASCII captions здесь — технические locator-маркеры теста, не локаль production-мода.
 GUI.define("ExamplesRoot", {
   props = {p1 = 0, p2 = 0, p3 = 0, enabled = true},
   state = {show_observer = true, broken = false},
   events = {on_gui_closed = "closed", on_gui_opened = "opened", engine_explode = "arm"},
   render = function(ctx)
-    -- The recovery test arms this flag: the next render fails on purpose.
     if ctx:get("broken") then error("ENGINE-BOOM") end
     local children = {
       {type = "label", key = "marker", caption = "UI-PROBE", style_mods = {font_color = {1, 0, 1}}},
@@ -148,8 +146,6 @@ remote.add_interface("shm-gui-engine-examples", {
   close_native = function(player_index) engine:close(assert(storage.api_roots[player_index])) end,
   open_native = function(player_index) engine:open(assert(storage.api_roots[player_index])) end,
   refresh = function() engine:refresh() end,
-  -- Recovery test: arm the root's broken render and deliver it through the
-  -- ordinary dispatch; the caller sees the error the mod's handler would log.
   break_root = function(player_index)
     local ok, err = pcall(function() engine:dispatch("engine_explode", {}) end)
     return {ok = ok, err = tostring(err)}

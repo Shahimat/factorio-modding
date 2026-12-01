@@ -1,6 +1,3 @@
--- Text confirmation with Enter (the v2 filter name) is forwarded to the
--- engine, which finds the owning component's action. Renaming per keystroke
--- would rewrite map data on every letter, so the pane applies on confirm.
 local engine_api = require('src.gui.engine')
 
 local function guarded(handle)

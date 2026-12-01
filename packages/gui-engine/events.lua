@@ -2,7 +2,6 @@ local VALUE = require("gui-engine.value")
 
 local events = {}
 
--- Здесь только доставка. Имена событий и действия объявляет сам компонент.
 function events.new()
   local subscriptions = {}
   local result = {}

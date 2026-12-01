@@ -1,39 +1,3 @@
--- Диспетчер капсул — исполнение обмена между платформами по назначениям
--- (specs/orbital-assignment-logic.md; устройство — entity orbital-logistics,
--- assignment_scheme). Читает назначения (кто что отдаёт и принимает на
--- орбите), остатки хабов и груз в пути и отправляет капсулу с точным
--- количеством. Хаб с назначениями никогда не отдаёт платформам сам (флаг
--- выключен) — между платформами возит только диспетчер.
---
--- Правила. Получатель — назначение с недостачей (минимум минус остаток и
--- груз в пути): запас и транспорт с источником «Платформы» или «Любой» на
--- «Откуда», склад на рабочей орбите. Поставщик предмета на орбите —
--- транспорт, которому «Куда» разрешает отдать его здесь, и склад с прокси
--- (заборщикам); отдают весь остаток предмета, заполненному получателю
--- ничего не летит. Склад принимает только от транспортов-поставщиков:
--- склад складу капсулу не шлёт. Анти-цикл (решение владельца 2026-11-28):
--- транспорт, которому здесь разрешено отдать предмет, не получает его здесь
--- капсулой — по одному предмету на орбите поток идёт только в одну
--- сторону. Склад «с платформ» с прокси держит груз от площадки замком,
--- пока у заборщиков орбиты есть недостача: площадка в ванили начинает
--- сброс через ~80 тиков после появления груза, поэтому замок ставится по
--- недостаче заборщиков, а не по факту спроса площадки. Ванильные
--- платформы без назначений диспетчер не обслуживает.
---
--- Нагрузка. Индекс орбит в storage: кто принимает и кто может отдать на
--- этой орбите; платформа переиндексируется только при смене места, правке
--- назначений и раз в круг (пересбор порций контроллера). Проход раз в 10
--- тиков: бюджет 6 капсул и до 25 получателей на проход, орбиты и получатели
--- чередуются курсором. Читаются только остатки и груз в пути посещённых
--- получателей и тех поставщиков, до которых дошёл план, — по одному разу
--- за проход; орбита без получателей или без поставщиков не читается вовсе.
--- Предмет, которого не дал ни один поставщик, остальные получатели прохода
--- не ищут (замер примитивов — engine-space-platforms, 2026-11-27; замер
--- прохода на 300 платформах — behavior orbital-dispatcher-fits-tick-budget).
---
--- Чистая часть (roles, wants, plan) покрыта юнит-тестами; игровая часть
--- исполняет её решения настоящими капсулами (prototypes/pods.lua).
-
 local filters = require('prototypes.filters')
 local pods = require('prototypes.pods')
 local item = require('prototypes.item')
@@ -44,8 +8,6 @@ dispatcher.MAX_PODS = 6
 dispatcher.MAX_VISITS = 25
 dispatcher.FRESH_TICKS = 120
 
---- Замер шагов прохода (только у стенда): function(вид) -> function() —
---- начало и конец замера шага; nil — шаги не измеряются.
 dispatcher.meter = nil
 
 local function sorted_keys(set)
@@ -57,16 +19,10 @@ local function sorted_keys(set)
   return keys
 end
 
--- === Чистая политика ===
-
---- Назначение принимает груз капсулами на этом месте.
 function dispatcher.takes(filter, location)
   return filters.takes_pods(filter, location)
 end
 
---- Назначение отдаёт предмет здесь через диспетчер: транспорт на «Куда» —
---- площадке, складу и заборщикам, получатель не «Планете»; склад с прокси на
---- рабочей орбите — заборщикам.
 function dispatcher.gives(filter, location)
   if filter.kind == 'transport' then
     return filters.transport_gives(filter, location)
@@ -74,17 +30,11 @@ function dispatcher.gives(filter, location)
   return filter.kind == 'depot' and filter.proxy == true and filters.working(filter, location)
 end
 
---- Склад «с платформ» с прокси на рабочей орбите держит груз от площадки,
---- пока у заборщиков есть недостача.
 function dispatcher.holds_for_collectors(filter, location)
   return filter.kind == 'depot' and filter.proxy == true and filter.supply == 'planet'
     and filters.working(filter, location)
 end
 
---- Роли хаба на орбите по его назначениям: принимает, отдаёт, держит груз
---- для заборщиков, и какие предметы отдаёт — двумя множествами: `any` —
---- любым отдающим назначением, `transport` — только транспортом на «Куда»
---- (склад принимает лишь от транспортов-поставщиков).
 function dispatcher.roles(entry, location)
   local takes, gives, holds = false, false, false
   local given = { any = {}, transport = {} }
@@ -109,9 +59,6 @@ function dispatcher.roles(entry, location)
   return takes, gives, holds, given
 end
 
---- Недостача одного принимающего назначения по предметам — карта «ключ
---- предмета (имя|качество) → число». `transported` — предметы, которые этот
---- хаб здесь отдаёт как транспорт: их он здесь не получает (анти-цикл).
 function dispatcher.wants(filter, location, contents, incoming, transported)
   local wants = {}
   if not dispatcher.takes(filter, location) then
@@ -130,12 +77,6 @@ function dispatcher.wants(filter, location, contents, incoming, transported)
   return wants
 end
 
---- Отправления одного получателя: `wants` — его недостачи, `donors` —
---- поставщики орбиты в порядке обхода, каждый { index, items = множество
---- отдаваемых предметов, stock = карта остатков }, `budget` — { left }.
---- Расходует остатки поставщиков и бюджет; капсула несёт не больше
---- недостачи и остатка поставщика. Возвращает { { donor, item, amount } }.
---- Чистая функция: решение принимают юнит-тесты, исполняет dispatcher.pass.
 function dispatcher.plan(wants, donors, budget, self)
   local sends = {}
   for _, name in ipairs(sorted_keys(wants)) do
@@ -160,16 +101,11 @@ function dispatcher.plan(wants, donors, budget, self)
   return sends
 end
 
--- === Игровая часть: индекс орбит и проход ===
-
 local function state()
   storage.dispatch = storage.dispatch or { orbits = {}, where = {}, given = {}, seen = {}, version = {}, cursor = 0 }
   return storage.dispatch
 end
 
---- Место платформы — из кеша записи реестра (filters.locate обновляет его
---- по событиям и раз в круг): чтение space_location — обращение к API на
---- каждую посещённую платформу.
 local function location_of(platform)
   return filters.location_of(platform)
 end
@@ -200,9 +136,6 @@ local function drop(index)
   st.version[index] = nil
 end
 
---- Платформа в индексе своей орбиты: принимает и/или отдаёт по назначениям.
---- В перелёте и без назначений — никуда. Пересчитывается только при смене
---- места или правке назначений (версия записи реестра).
 function dispatcher.index(platform)
   if not (platform and platform.valid) then
     return drop(platform and platform.index)
@@ -241,7 +174,6 @@ function dispatcher.index(platform)
   member(orbit.holders, platform.index, holds)
 end
 
---- Убрать из индекса платформы, которых больше нет.
 function dispatcher.prune(alive)
   local st = state()
   for index in pairs(st.where) do
@@ -251,12 +183,10 @@ function dispatcher.prune(alive)
   end
 end
 
---- Индекс пуст: выключение мода, смена конфигурации.
 function dispatcher.reset()
   storage.dispatch = nil
 end
 
---- Остаток и груз в пути хаба — по одному чтению на платформу за проход.
 local function read(platform, reads)
   local cached = reads[platform.index]
   if not cached then
@@ -267,11 +197,6 @@ local function read(platform, reads)
   return cached
 end
 
---- Остаток поставщика, ещё не прочитанный в этом проходе: план читает его
---- при первом обращении к предмету. На орбите с сотнями отдающих чтение
---- каждого остатка для одного получателя — самая дорогая часть прохода;
---- прочитанный остаток (кеш прохода `reads`) передаётся напрямую. Общая
---- таблица метаметодов — без замыканий на каждого поставщика.
 local lazy_stock = {
   __index = function(stock, name)
     return read(rawget(stock, 'donor'), rawget(stock, 'reads')).contents[name]
@@ -281,13 +206,6 @@ local lazy_stock = {
   end,
 }
 
---- Отправления получателя: поставщики орбиты (отсортированный список
---- `givers`, посчитанный один раз на проход) по кругу, начиная после
---- последнего использованного, — капсулами через pods.send. Склад берёт
---- только у транспортов-поставщиков, остальные — у любых отдающих; круг
---- поставщиков получателя задаёт и область «сухих» предметов прохода:
---- предмет, который не дали транспорта, склад может получить только у
---- склада-поставщика, а предмет, не найденный ни у кого, не ищет никто.
 local function serve(recipient, filter, wants, orbit, givers, by_index, reads, budget)
   local from_transports = filter.kind == 'depot'
   local scope = from_transports and 'transport' or 'any'
@@ -298,8 +216,6 @@ local function serve(recipient, filter, wants, orbit, givers, by_index, reads, b
     local donor = by_index[index]
     local given = donor and state().given[index]
     local items = given and (from_transports and given.transport or given.any) or nil
-    -- В список попадает только поставщик, которому есть что дать из
-    -- недостач получателя; остаток читается, когда план до него дошёл.
     local relevant = false
     if items and index ~= recipient.index then
       for name in pairs(wants) do
@@ -336,8 +252,6 @@ local function serve(recipient, filter, wants, orbit, givers, by_index, reads, b
       local moved = pods.send(donor_hub, filters.hub_of(recipient), name, quality, send.amount, budget)
       if moved > 0 then
         sent = sent + moved
-        -- Остаток поставщика в кеше прохода уменьшается на унесённое: план
-        -- уже зарезервировал его, следующие получатели проходят по остатку.
         local donor_read = read(donor, reads)
         donor_read.contents[send.item] = (donor_read.contents[send.item] or 0) - moved
         recipient_read.incoming[send.item] = (recipient_read.incoming[send.item] or 0) + moved
@@ -347,9 +261,6 @@ local function serve(recipient, filter, wants, orbit, givers, by_index, reads, b
   return sent
 end
 
---- Один получатель: недостачи по его принимающим назначениям, отправления
---- в пределах бюджета. Суммарная недостача запоминается на FRESH_TICKS —
---- по ней склад с прокси решает, держать ли груз от площадки.
 local function serve_platform(platform, orbit, givers, by_index, reads, budget, tick)
   local st = state()
   local location = location_of(platform)
@@ -363,8 +274,6 @@ local function serve_platform(platform, orbit, givers, by_index, reads, budget, 
   local dry = orbit.dry
   for _, filter in pairs(entry.filters) do
     local wants = dispatcher.wants(filter, location, snapshot.contents, snapshot.incoming, given and given.transport)
-    -- Предмет, которого в этом проходе не нашёл ни один поставщик, больше
-    -- не ищется: у склада — ещё и тот, что не дали транспорта.
     for name in pairs(dry.any) do
       wants[name] = nil
     end
@@ -383,9 +292,6 @@ local function serve_platform(platform, orbit, givers, by_index, reads, budget, 
   st.seen[platform.index] = { tick = tick, items = demand }
 end
 
---- «Сначала заборщики»: склад «с платформ» с прокси держит груз от
---- площадки, пока у любого принимающего хаба орбиты (кроме складов) есть
---- свежая недостача по предмету склада.
 local function hold_for_collectors(orbit, by_index, tick)
   for index in pairs(orbit.holders) do
     local platform = by_index[index]
@@ -424,7 +330,6 @@ local function visit(orbit, by_index, reads, budget, tick)
     local platform = by_index[index]
     visits = visits + 1
     orbit.cursor = start + offset + 1
-    -- Платформа, уничтоженная внутри круга, выпадает из by_index прохода.
     if platform then
       serve_platform(platform, orbit, givers, by_index, reads, budget, tick)
     end
@@ -436,12 +341,6 @@ local function visit(orbit, by_index, reads, budget, tick)
   return visits
 end
 
---- Один проход: получатели орбит по кругу, бюджет капсул на проход.
---- `indexed` — живые платформы всех сил с их индексами ({ index, platform }),
---- их уже собрал контроллер: чтение platform.index — обращение к API, а
---- проход идёт каждые 10 тиков. Индекс орбит проход не меняет: его держат
---- события (controller.on_platform_changed, правка назначений через
---- filters.changed_hook) и круговой пересбор порций контроллера.
 function dispatcher.pass(indexed, tick)
   pods.settle_pending()
   local st = state()
@@ -456,9 +355,6 @@ function dispatcher.pass(indexed, tick)
   end
   local by_index = {}
   for _, entry in ipairs(indexed or {}) do
-    -- Кеш круга может держать платформу, уничтоженную или оставшуюся без
-    -- хаба внутри круга: проход работает только с живыми — как список
-    -- контроллера до кеша.
     local platform = entry.platform
     if platform.valid then
       local hub = filters.hub_of(platform)
@@ -476,8 +372,6 @@ function dispatcher.pass(indexed, tick)
   for offset = 0, #keys - 1 do
     local orbit = st.orbits[keys[(first + offset) % #keys + 1]]
     local meter = dispatcher.meter and dispatcher.meter('pass-visit')
-    -- «Сухие» предметы этого прохода на орбите: any — не найдены ни у кого,
-    -- transport — не найдены у транспортов-поставщиков (только для складов).
     orbit.dry = { any = {}, transport = {} }
     visits = visits + visit(orbit, by_index, reads, budget, tick or game.tick)
     orbit.dry = nil

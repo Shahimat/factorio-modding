@@ -222,7 +222,7 @@ async function runAcceptance(options: Options): Promise<number> {
   await cp(join(root, 'packages', 'ui-test-engine', 'runtime'), driver, { recursive: true });
   await cp(join(root, 'mods', 'shm-orbital-logistics'), join(mods, 'shm-orbital-logistics'), { recursive: true });
   await cp(join(sources, options.suite === 'assignments' ? 'assignment-world.lua' : 'perf-world.lua'), join(driver, 'control.lua'));
-  await writeFile(join(driver, 'scenarios', 'host', 'control.lua'), '-- Ordinary map; production acceptance driver owns test lifecycle.\n');
+  await writeFile(join(driver, 'scenarios', 'host', 'control.lua'), '');
   await writeFile(join(driver, 'run-options.lua'), worldOptions(runId, options));
   await writeFile(join(mods, 'mod-list.json'), `${JSON.stringify(await acceptanceMods(), null, 2)}\n`);
   await writeFile(join(output, 'steam_appid.txt'), `${STEAM_APP_ID}\n`);

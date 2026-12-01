@@ -4,7 +4,6 @@ describe('the state of a board slot', function()
   it('is normal when the stock meets the minimum', function()
     assert_eq(slot_state.NORMAL, slot_state.of(100, 0, 100, true))
     assert_eq(slot_state.NORMAL, slot_state.of(150, 0, 100, true))
-    -- A minimum of 0 is met by an empty slot.
     assert_eq(slot_state.NORMAL, slot_state.of(0, 0, 0, true))
     assert_eq(slot_state.NORMAL, slot_state.of(nil, nil, nil, true))
     assert_eq('slot_button', slot_state.STYLE[slot_state.NORMAL])
@@ -17,8 +16,6 @@ describe('the state of a board slot', function()
   end)
 
   it('is inactive wherever the assignment cannot take the item now, short or not', function()
-    -- In flight, away from the intake planets or with the block switched
-    -- off: like a switched-off hub section, never red and never outlined.
     assert_eq(slot_state.INACTIVE, slot_state.of(0, 0, 50, false))
     assert_eq(slot_state.INACTIVE, slot_state.of(0, 0, 50, nil))
     assert_eq(slot_state.INACTIVE, slot_state.of(100, 0, 100, false))

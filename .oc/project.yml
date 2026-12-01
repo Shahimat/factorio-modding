@@ -1,0 +1,56 @@
+name: factorio-modding
+summary: Моды Factorio автора Shahimat на Lua и инструменты сборки, проверки и публикации на TypeScript.
+stack: [lua, typescript, node, npm-workspaces]
+reality: [this-repo]
+
+author:
+  mod_portal_account: Shahimat
+  naming: tools/lib/conventions.ts
+target:
+  factorio_versions: tools/lib/conventions.ts#FACTORIO_VERSION_TRACKS
+license:
+  own_code: LICENSE
+  mod_portal_enum_source: .oc/data/components/mod-portal.yml#chosen_license
+
+namespaces:
+  platform: Репозиторий, инструменты сборки и стенды.
+  delivery: Упаковка, мод-портал, релизы и публикация.
+  mods: Моды и их внутреннее устройство.
+  engine: Особенности движка Factorio, проверенные на конкретных версиях игры.
+
+paths:
+  mods: mods/
+  packages: packages/
+  tools: tools/
+  specs: specs/
+  plans: plans/
+  poc: poc/
+
+external:
+  ai_prompts_upstream: https://github.com/Shahimat/ai-prompts
+  mod_portal: https://mods.factorio.com/
+  mod_portal_profile: https://mods.factorio.com/user/Shahimat
+  api_keys: https://factorio.com/profile
+  lua_api_stable: https://lua-api.factorio.com/stable/
+  mod_structure_spec: https://lua-api.factorio.com/stable/auxiliary/mod-structure.html
+  changelog_format_spec: https://lua-api.factorio.com/stable/auxiliary/changelog-format.html
+  latest_releases_api: https://factorio.com/api/latest-releases
+  terms_of_service: https://factorio.com/terms-of-service
+
+sync:
+  index_source: https://raw.githubusercontent.com/Shahimat/ai-prompts/main/prompts/index.yml
+  index_sha: 9ad5662324769c2ffb3ff79e49b7d7db86521436bc18e2d86d15f85ef9b90484
+  contract:
+    key: agent-operational-contract-v2-1
+    synced_sha: 3c640220e07095899b9d8ceb7cad9d553b615c9fa06e0f6e3e4fbd702f2fca2f
+    synced_at: "2026-12-01"
+    parts:
+      skills:
+        flow: ca140d10fa2cb8819042269898916342c70d916154aff242b85e40f527ba8c2c
+        project-docs: c3f9a995d0711c952e59d370ea7d18e49c58f25b1be6c9f3d9bb412272d8446d
+        data-structures: 1a32e10c7fa82d0ee72f0930e4f7649ca747a47ed0c54083b605ff1011e7ff40
+        goals: d738297e60eb8037b8483b49c09b21f1616e73c620ee19556ba61f4a2aeebe9e
+        manuals: fd52e4cdb1e11058ee82f043667741ab55696807263ef3b716b24866781c72f8
+        contract-setup: f9c8aa1bbc16ad570da5658cbc9041edd7438089d13bfcb2b42b534573373ac9
+        source-sync: 28096b09b1f923ea47fd71ae634390fbb05c92f2351894b06ec05aa34db1a20b
+        skill-builder: ef678ffdf89da51c947d3a2a728126c36fd59be146f3728b52f99a07c3b47e77

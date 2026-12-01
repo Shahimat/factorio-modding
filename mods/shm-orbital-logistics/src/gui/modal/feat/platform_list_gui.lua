@@ -1,7 +1,3 @@
--- Feature component: the clean list widget — one row fragment per platform
--- snapshot. The widget holds no state; rows are feat components keyed by
--- platform index.
-
 local gui = require('gui-engine.init')
 local constants = require('src.gui.modal.shared.constants')
 local PlatformRow = require('src.gui.modal.feat.platform_row_gui')

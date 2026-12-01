@@ -1,46 +1,20 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 
-import { stringify } from 'yaml';
-
+import { entry, fixture, goal, populatedFixture } from './check-docs-fixture.ts';
 import { checkIndex, checkQueue } from './check-docs-navigation.ts';
-
-async function fixture(t: TestContext) {
-  const root = await mkdtemp(join(tmpdir(), 'docs-navigation-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  async function put(file: string, value: unknown) {
-    await mkdir(dirname(join(root, file)), { recursive: true });
-    await writeFile(join(root, file), stringify(value));
-  }
-  return { root, put };
-}
-
-function entry(key: string, extra: Record<string, unknown> = {}) {
-  return { key, file: `goal--${key}.yaml`, status: 'planned', one_liner: key, ...extra };
-}
-
-function goal(key: string, extra: Record<string, unknown> = {}) {
-  return {
-    key, title: key, status: 'planned', why: key, description: key,
-    tasks: { blocker: [], high: ['Deliver result → feat → none'], medium: [], low: [] },
-    depends_on: [], ...extra,
-  };
-}
 
 test('queue accepts an empty ordered list and a program, subgoal and standalone goal', async (t) => {
   const { root, put } = await fixture(t);
-  await put('context/views/goals.yaml', []);
+  await put('.oc/goals/goals.yaml', []);
   assert.deepEqual(await checkQueue(root), []);
-  await put('context/views/goals.yaml', { goals: [
+  await put('.oc/goals/goals.yaml', { goals: [
     entry('platform', { file: 'program--platform.yaml', kind: 'program', subgoals: [entry('child')] }),
     entry('solo'),
   ] });
-  await put('context/views/program--platform.yaml', goal('platform', { kind: 'program' }));
-  await put('context/views/goal--child.yaml', goal('child', { program: 'platform' }));
-  await put('context/views/goal--solo.yaml', goal('solo', { depends_on: ['child'] }));
+  await put('.oc/goals/program--platform.yaml', goal('platform', { kind: 'program' }));
+  await put('.oc/goals/goal--child.yaml', goal('child', { program: 'platform' }));
+  await put('.oc/goals/goal--solo.yaml', goal('solo', { depends_on: ['child'] }));
   assert.deepEqual(await checkQueue(root), []);
 });
 
@@ -50,9 +24,27 @@ test('queue rejects missing index/file, duplicates, done, malformed tasks, membe
     ['duplicate key', [entry('a'), entry('a')], { 'goal--a.yaml': goal('a') }, /дубликат/],
     ['wrong filename', [entry('a', { file: '../goal--a.yaml' })], {}, /file должен/],
     ['wrong key', [entry('a')], { 'goal--a.yaml': goal('b') }, /key не совпадает/],
+    ['malformed entry', [entry('bad--id')], {}, /допустимого key/],
+    ['blank summary', [entry('a', { one_liner: ' ' })], { 'goal--a.yaml': goal('a') }, /one_liner/],
+    ['unknown kind', [entry('a', { kind: 'task' })], { 'goal--a.yaml': goal('a') }, /неизвестный kind/],
+    ['wrong kind', [entry('a')], { 'goal--a.yaml': goal('a', { kind: 'program' }) }, /kind не совпадает/],
+    ['missing subgoals', [entry('p', { file: 'program--p.yaml', kind: 'program' })],
+      { 'program--p.yaml': goal('p', { kind: 'program' }) }, /нет списка subgoals/],
+    ['subgoals on a goal', [entry('a', { subgoals: [] })], { 'goal--a.yaml': goal('a') }, /только у программы/],
+    ['nested program', [entry('p', { file: 'program--p.yaml', kind: 'program', subgoals: [
+      entry('q', { file: 'program--q.yaml', kind: 'program', subgoals: [] }),
+    ] })], {
+      'program--p.yaml': goal('p', { kind: 'program' }), 'program--q.yaml': goal('q', { kind: 'program', program: 'p' }),
+    }, /вложенная программа/],
     ['done', [entry('a', { status: 'done' })], { 'goal--a.yaml': goal('a', { status: 'done' }) }, /status/],
     ['status mismatch', [entry('a')], { 'goal--a.yaml': goal('a', { status: 'active' }) }, /status/],
     ['bad tasks', [entry('a')], { 'goal--a.yaml': goal('a', { tasks: { high: [7], done: [] } }) }, /tasks/],
+    ['blank task', [entry('a')], {
+      'goal--a.yaml': goal('a', { tasks: { blocker: [], high: [' '], medium: [], low: [] } }),
+    }, /tasks.high/],
+    ['missing description', [entry('a')], { 'goal--a.yaml': goal('a', { description: ' ' }) }, /description/],
+    ['invalid goal YAML', [entry('a')], { 'goal--a.yaml': [] }, /YAML-объект/],
+    ['invalid dependencies', [entry('a')], { 'goal--a.yaml': goal('a', { depends_on: null }) }, /список ключей/],
     ['unknown dependency', [entry('a')], { 'goal--a.yaml': goal('a', { depends_on: ['missing'] }) }, /неизвестный key/],
     ['self cycle', [entry('a')], { 'goal--a.yaml': goal('a', { depends_on: ['a'] }) }, /цикл/],
     ['cycle', [entry('a'), entry('b')], {
@@ -65,42 +57,58 @@ test('queue rejects missing index/file, duplicates, done, malformed tasks, membe
   for (const [name, entries, files, expected] of cases) {
     await t.test(name, async (t) => {
       const { root, put } = await fixture(t);
-      const missing = await checkQueue(root);
-      assert.ok(missing.some((p) => /не читается/.test(p.message)));
-      await put('context/views/goals.yaml', entries);
-      for (const [file, data] of Object.entries(files)) await put(`context/views/${file}`, data);
-      assert.ok((await checkQueue(root)).some((p) => expected.test(p.message)), name);
+      await put('.oc/goals/goals.yaml', { goals: entries });
+      for (const [file, data] of Object.entries(files)) await put(`.oc/goals/${file}`, data);
+      assert.ok((await checkQueue(root)).some((p) => p.severity === 'error' && expected.test(p.message)), name);
     });
   }
 });
 
-test('index validates classic sections without rejecting extension fields', async (t) => {
-  const { root, put } = await fixture(t);
-  assert.ok((await checkIndex(root)).some((p) => /не читается/.test(p.message)));
-  await put('context/project.yml', { namespaces: { fixture: 'Fixture', other: 'Other' } });
-  await put('docs/entities/sample.yml', { id: 'sample', namespace: 'fixture' });
-  await put('docs/behavior/works.yml', { id: 'works', namespace: 'fixture' });
-  await put('context/conventions/testing.yml', { key: 'testing' });
-  await mkdir(join(root, 'docs/manuals'), { recursive: true });
-  await writeFile(join(root, 'docs/manuals/setup.md'), '# Setup\n');
-  const index = {
-    conventions: { testing: 'Testing' },
-    namespaces: { fixture: {
-      entities: { sample: 'Sample' }, behaviors: { works: 'Works' }, manuals: { setup: 'Setup' },
-    } },
-    specs: { arbitrary_extension: ['not constrained by the classic checker'] },
-  };
-  await put('context/index.yml', index);
-  assert.deepEqual(await checkIndex(root), []);
-  await put('context/index.yml', { ...index, namespaces: {
-    ...index.namespaces,
-    other: { entities: { sample: 'Duplicate', missing: 'Missing' }, manuals: { absent: 'Absent' } },
-    unknown: {},
-  } });
-  const broken = await checkIndex(root);
-  for (const expected of [/дубликат id/, /namespace не совпадает/, /отсутствует файл/, /manuals\/absent/, /неизвестный namespace/]) {
-    assert.ok(broken.some((p) => expected.test(p.message)), String(expected));
+test('requires canonical data, manuals and goals routes; checks actual files in both directions', async (t) => {
+  const { root, put, index } = await populatedFixture(t);
+  const file = '.oc/index.yml';
+  await put(file, {
+    ...index, data: index.data.filter((row) => row.key !== 'engine-facts'),
+    manuals: [
+      { path: 'docs/manuals/setup.md', summary: 'Wrong root' },
+      { path: '.oc/manuals/missing.md', summary: ' ' },
+      { path: '.oc/manuals/missing.md', summary: 'Repeated' },
+    ],
+    goals: [{ path: '.oc/goals/goal--absent.yaml', summary: 'Absent' }],
+  });
+  let { problems } = await checkIndex(root);
+  for (const expected of [
+    /обязательной структуры "engine-facts"/, /нет записи.*\.oc\/manuals\/setup.md/, /отсутствует.*docs\/manuals\/setup.md/,
+    /отсутствует.*missing.md/, /missing.md.*summary/, /дубликат.*missing.md/,
+    /отсутствует.*goal--absent/, /нет записи.*\.oc\/goals\/goals.yaml/,
+  ]) assert.ok(problems.some((p) => p.severity === 'error' && expected.test(p.message)), String(expected));
+
+  await put(file, { ...index, data: [{ key: 'components', path: '.oc/data/engine-facts/index.yaml', summary: 'X' }] });
+  problems = (await checkIndex(root)).problems;
+  assert.ok(problems.some((p) => /key и путь/.test(p.message)));
+  await put(file, { data: [], manuals: {}, goals: null, specs: [] });
+  problems = (await checkIndex(root)).problems;
+  for (const name of ['components', 'verification-cases', 'engine-facts', 'manuals', 'goals', 'specs']) {
+    assert.ok(problems.some((p) => p.severity === 'error' && p.message.includes(name)), name);
   }
-  await put('context/index.yml', { conventions: {}, namespaces: { fixture: {} } });
-  assert.ok((await checkIndex(root)).some((p) => /нет записи в индексе/.test(p.message)));
+});
+
+test('spec registration covers author-named Markdown files once and permits several specs for one mod', async (t) => {
+  const { root, put, text, index } = await populatedFixture(t);
+  const sample = index.specs.sample;
+  const second = { ...sample, path: 'specs/Second_req.md', one_liner: 'Another aspect' };
+  await text(second.path, '# Another request\n');
+  await text('specs/diagram.drawio', 'Diagram\n');
+  await put('.oc/index.yml', { ...index, plans: {}, specs: { sample, detail: second } });
+  assert.deepEqual((await checkIndex(root)).problems, []);
+  await put('.oc/index.yml', { ...index, specs: { sample, detail: { ...second, mod_name: 'shm-other' } } });
+  assert.ok((await checkIndex(root)).problems.some((p) => /mod_name.*не соответствует mod_key/.test(p.message)));
+  await put('.oc/index.yml', { ...index, specs: {
+    sample: { ...sample, mod_key: ' ', mod_name: null, one_liner: '' },
+    duplicate: sample, wrong: { ...sample, path: 'specs/../specs/Second_req.md' },
+  } });
+  const { problems } = await checkIndex(root);
+  for (const expected of [/mod_key/, /mod_name/, /one_liner/, /дубликат path/, /отсутствует.*\.\.\//, /нет записи.*Second_req.md/]) {
+    assert.ok(problems.some((p) => p.severity === 'error' && expected.test(p.message)), String(expected));
+  }
 });

@@ -1,0 +1,44 @@
+id: mod-loads-in-target-factorio
+namespace: mods
+components: [mod-package, k2-fuels, k2-full-hand-switcher, advanced-belts, orbital-logistics]
+title: Мод загружается в целевой мажорной версии игры и не загружается в чужой
+scenarios:
+  - given: 'мод с `factorio_version: "2.1"` лежит в каталоге модов, его обязательные зависимости включены'
+    when: запускается Factorio 2.1.x
+    then: мод виден в списке модов, включается и игра стартует без ошибок загрузки
+  - given: 'тот же мод с `factorio_version: "2.1"`'
+    when: запускается Factorio 2.0.x
+    then: >-
+      игра не принимает мод как совместимый — это ожидаемо, а не баг:
+      2.0 проект не поддерживает
+  - given: мод использует возможности Space Age
+    when: проверяется `info.json`
+    then: >-
+      включён соответствующий feature-флаг (`quality_required`,
+      `rail_bridges_required`, `spoiling_required`, `freezing_required`,
+      `segmented_units_required`, `expansion_shaders_required`,
+      `space_travel_required`), а не жёсткая зависимость от мода `space-age`,
+      если флага достаточно
+  - given: мод загружен
+    when: игра запущена с `--check-unused-prototype-data`
+    then: предупреждений о неиспользованных значениях прототипов мода нет
+  - given: установлен Orbital Logistics
+    when: Factorio 2.1 запускается с выключенным Space Age
+    then: загрузчик сообщает об отсутствующей обязательной зависимости `space-age` до загрузки Orbital Logistics
+verified: false
+verified_at: null
+verified_note: >-
+  Сценарий 1 подтверждён 2026-10-23 на первом своём моде: K2-fuels-fork (тогда
+  `shm-k2-fuels`) с `factorio_version: "2.1"` загрузился в Factorio 2.1.23
+  (Steam, `mac-arm64`) без ошибок, по логу игры. Повторено 2026-11-30 на
+  zip релиза shm-orbital-logistics 1.0.0 в Factorio 2.1.25 (Linux x64):
+  мод грузится из архива, как его ставит портал, окно мода открывается
+  (`.oc/data/verification-cases/mod-zip-matches-portal-rules.yml`); тот же прогон с
+  `--check-unused-prototype-data` предупреждений о неиспользованных
+  значениях прототипов мода не дал (сценарий 4). Рабочая сборка после 1.0.1
+  проверена 2026-12-01 в Factorio 2.1.25 с одним и тем же ZIP: со Space Age
+  игра загрузила Orbital Logistics и создала карту, без него сообщила
+  `Missing required dependency space-age` (сценарий 5). Обе проверки
+  повторены на релизном архиве 1.0.2 в тот же день; с включённым Space
+  Age игра также загрузила сохранение от 1.0.1 и выполнила 60 тиков.
+  Не проверен отказ мода 2.1 в игре 2.0 (игра 2.0 на машине больше не стоит).

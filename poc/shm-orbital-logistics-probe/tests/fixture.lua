@@ -1,15 +1,9 @@
--- Оснастка наблюдений: платформы на орбите, запросы хаба, ожидание передачи и
--- запись наблюдения. Прототип не утверждает, как должна вести себя ваниль, —
--- он фиксирует, как она ведёт себя. Тест падает только на сломанной оснастке.
-
 local fixture = {}
 
 fixture.ITEM = 'iron-plate'
 fixture.PLANET = 'nauvis'
 fixture.OTHER_PLANET = 'vulcanus'
 
---- Тиков на одно наблюдение: передача, которой нет за минуту игры, считается
---- несостоявшейся.
 fixture.WAIT = 60 * 60
 
 local created = {}
@@ -24,8 +18,6 @@ function fixture.prepare_force()
   force().research_all_technologies()
 end
 
---- Платформа на орбите Нависа с хабом. Флаг раздачи и автозапрос материалов
---- стройки выключены, чтобы чужие запросы не мешали наблюдению.
 function fixture.platform(label)
   serial = serial + 1
   local platform = force().create_space_platform({
@@ -43,8 +35,6 @@ function fixture.platform(label)
   return platform, hub
 end
 
---- Секция с одним фильтром запроса на предмет.
---- opts: max, from (`planet` / `platforms` / `all`), import_from, group.
 function fixture.request(entity, min, opts)
   opts = opts or {}
   local section = entity.get_logistic_sections().add_section(opts.group)
@@ -74,7 +64,6 @@ function fixture.trash(hub, item)
   return hub.get_inventory(defines.inventory.hub_trash).get_item_count(item or fixture.ITEM)
 end
 
---- Сколько предмета летит в сущность: ванильный счётчик «в пути».
 function fixture.incoming(entity, item)
   local index = entity.type == 'cargo-landing-pad'
       and defines.logistic_member_index.cargo_landing_pad_requester
@@ -92,8 +81,6 @@ function fixture.incoming(entity, item)
   return total
 end
 
---- Грузовая площадка на Нависе. Площадка одна на поверхность, поэтому
---- создаётся один раз и чистится между наблюдениями.
 function fixture.pad()
   local surface = game.surfaces[fixture.PLANET]
   local pad = pads[1]
@@ -122,16 +109,12 @@ local function clear_sections(entity)
   end
 end
 
---- Убирает всё созданное наблюдением: чужая платформа с предметами в
---- следующем наблюдении стала бы лишним поставщиком.
 function fixture.clear()
   for _, platform in ipairs(created) do
     if platform.valid and platform.hub and platform.hub.valid then
       platform.hub.providing_to_other_platforms = false
       clear_sections(platform.hub)
       fixture.inventory(platform.hub).clear()
-      -- Излишек сверх max уходит в мусорные слоты, а платформа, ждущая
-      -- удаления, досбросила бы его на площадку следующего наблюдения.
       platform.hub.get_inventory(defines.inventory.hub_trash).clear()
       platform.destroy()
     end
@@ -145,8 +128,6 @@ function fixture.clear()
   end
 end
 
---- Ждёт, пока `done_when()` не станет истинным, или `ticks` тиков. Затем
---- вызывает `finish(elapsed, reached)`.
 function fixture.watch(ticks, done_when, finish)
   local elapsed = 0
   on_tick(function()
@@ -159,8 +140,6 @@ function fixture.watch(ticks, done_when, finish)
   end)
 end
 
---- Запись наблюдения: строка в stdout игры и в лог с меткой `[OBS]`, по ней
---- наблюдения собираются из вывода прогона.
 function fixture.observe(id, text)
   local line = '[OBS] ' .. id .. ' ' .. text
   print(line)

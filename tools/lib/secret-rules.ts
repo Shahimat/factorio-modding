@@ -1,6 +1,5 @@
 /**
- * Образцы чувствительных данных для `check-secrets`. Правило —
- * `context/conventions/secrets.yml`.
+ * Образцы чувствительных данных для `check-secrets` публичного репозитория.
  *
  * Набор образцов заведомо неполон: он ловит известные виды секретов. Новый
  * вид он не знает, поэтому ответственность за правило остаётся на человеке и
@@ -57,14 +56,22 @@ export const MUST_BE_IGNORED = [
   'secrets/key.txt',
   'node_modules/x',
   'dist/x',
-  // Рабочее пространство пруфов и ревью, convention `spec-program`.
+  // Рабочее пространство пруфов и ревью спек-программ.
   // Внутри — логи игры и скриншоты с абсолютными путями.
   '.work/proofs/program/goal/d1-log.txt',
   '.work/review/goal/round-01.md',
+  '.work/plan-review/program/iter-01--verify-01.md',
 ] as const;
 
 /** Пути, которые обязаны НЕ игнорироваться. */
-export const MUST_NOT_BE_IGNORED = ['.env.example'] as const;
+export const MUST_NOT_BE_IGNORED = [
+  '.env.example',
+  '.oc/project.yml',
+  '.oc/index.yml',
+  '.oc/goals/goals.yaml',
+  '.oc/manuals/test-mod-locally.md',
+  '.oc/data/engine-facts/engine-ui-simulations.yml',
+] as const;
 
 export const SECRET_RULES: readonly SecretRule[] = [
   {

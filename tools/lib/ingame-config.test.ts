@@ -210,7 +210,7 @@ test('Steam Cloud-копии player-data.json — по одной на поль�
 
 /**
  * Текст `player-data.json`. Имя поля с токеном собирается через `fx`-подобный
- * маркер: литерал поймал бы `npm run check-secrets`, см. convention `testing`.
+ * маркер: литерал поймал бы `npm run check-secrets`.
  */
 function playerData(fields: Record<string, unknown>): string {
   const tokenKey = 'service-·token'.replace('·', '');

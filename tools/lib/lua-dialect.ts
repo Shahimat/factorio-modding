@@ -1,11 +1,7 @@
 /**
- * Проверка исходников модов на диалект Lua. Factorio 2.x исполняет патченный
- * Lua 5.2, а локально доступен интерпретатор 5.5 — тест на нём не поймает
- * конструкцию, которой в игре нет. Правило и его границы — convention
- * `testing`, раздел «Диалект Lua».
- *
- * Логика чистая: вход — текст файла, выход — находки. Обход каталогов живёт
- * в `validate-mod.ts`.
+ * Чистые проверки Lua: диалект Factorio 2.x (патченная 5.2), повторные
+ * подписки и отдельно — комментарии. Строки и комментарии распознаются
+ * одним лексером с сохранением исходных смещений.
  */
 
 import { error, type Problem } from './problems.ts';
@@ -76,93 +72,81 @@ export const LUA_DIALECT_RULES: readonly LuaDialectRule[] = [
   },
 ];
 
-/**
- * Заменяет строковые литералы и комментарии пробелами, сохраняя длину и
- * переводы строк. Нужно, чтобы правила не срабатывали на `|` внутри строки
- * или на `//` внутри комментария, и чтобы номера строк остались верными.
- */
-export function blankStringsAndComments(text: string): string {
-  const out: string[] = [];
-  let i = 0;
-
-  /** `[`, затем N знаков `=`, затем `[` — открывающая длинная скобка. */
-  const longBracketLevel = (at: number): number | null => {
-    if (text[at] !== '[') return null;
-    let level = 0;
-    let j = at + 1;
-    while (text[j] === '=') {
-      level += 1;
-      j += 1;
-    }
-    return text[j] === '[' ? level : null;
-  };
-
-  /** Копирует область как пробелы, переводы строк оставляет. */
-  const blankTo = (from: number, to: number): void => {
-    for (let j = from; j < to && j < text.length; j += 1) {
-      out.push(text[j] === '\n' ? '\n' : ' ');
-    }
-  };
-
-  while (i < text.length) {
+/** Незакрытая кавычка обрывается на первом неэкранированном переводе строки. */
+function shortStringEnd(text: string, start: number): number {
+  const quote = text[start];
+  for (let i = start + 1; i < text.length; i += 1) {
     const ch = text[i];
+    if (ch === quote) return i + 1;
+    if (ch === '\n' || ch === '\r') return i;
+    if (ch !== '\\') continue;
 
-    // Комментарий: строчный либо длинный.
-    if (ch === '-' && text[i + 1] === '-') {
-      const level = longBracketLevel(i + 2);
-      if (level !== null) {
-        const close = `]${'='.repeat(level)}]`;
-        const end = text.indexOf(close, i + 2);
-        const stop = end === -1 ? text.length : end + close.length;
-        blankTo(i, stop);
-        i = stop;
-        continue;
-      }
-      const nl = text.indexOf('\n', i);
-      const stop = nl === -1 ? text.length : nl;
-      blankTo(i, stop);
-      i = stop;
-      continue;
-    }
-
-    // Длинная строка [[...]] или [=[...]=].
-    const level = longBracketLevel(i);
-    if (level !== null) {
-      const close = `]${'='.repeat(level)}]`;
-      const end = text.indexOf(close, i + 1);
-      const stop = end === -1 ? text.length : end + close.length;
-      blankTo(i, stop);
-      i = stop;
-      continue;
-    }
-
-    // Короткая строка. Незакрытая обрывается переводом строки: в Lua это
-    // синтаксическая ошибка, и глотать за ней весь файл нельзя.
-    if (ch === '"' || ch === "'") {
-      let j = i + 1;
-      while (j < text.length && text[j] !== ch && text[j] !== '\n') {
-        j += text[j] === '\\' ? 2 : 1;
-      }
-      const stop = text[j] === ch ? j + 1 : j;
-      blankTo(i, stop);
-      i = stop;
-      continue;
-    }
-
-    out.push(ch ?? '');
     i += 1;
+    if (text[i] === 'z') {
+      // В Lua 5.2 \z поглощает все следующие пробельные символы, включая переводы строк.
+      while (/[ \t\v\f\r\n]/.test(text.charAt(i + 1))) i += 1;
+    } else if (text.startsWith('\r\n', i) || text.startsWith('\n\r', i)) {
+      i += 1;
+    }
   }
-
-  return out.join('');
+  return text.length;
 }
 
-/** Номер строки по смещению в тексте, 1-индексный. */
-function lineAt(text: string, index: number): number {
-  let line = 1;
-  for (let i = 0; i < index && i < text.length; i += 1) {
-    if (text[i] === '\n') line += 1;
+function* stringsAndComments(text: string) {
+  // Первая группа — уровень длинной скобки сразу после --, вторая — у строки.
+  const opener = /--(?:\[(=*)\[)?|\[(=*)\[|["']/g;
+  const lineEnd = /[\r\n]/g;
+  let match: RegExpExecArray | null;
+  while ((match = opener.exec(text)) !== null) {
+    const isComment = match[0].startsWith('--');
+    const equals = match[1] ?? match[2];
+    let end: number;
+
+    if (equals !== undefined) {
+      const close = `]${equals}]`;
+      const at = text.indexOf(close, opener.lastIndex);
+      end = at === -1 ? text.length : at + close.length;
+    } else if (isComment) {
+      lineEnd.lastIndex = opener.lastIndex;
+      end = lineEnd.exec(text)?.index ?? text.length;
+    } else {
+      end = shortStringEnd(text, match.index);
+    }
+
+    opener.lastIndex = end;
+    yield { start: match.index, end, isComment };
   }
-  return line;
+}
+
+/** Заменяет строки и комментарии пробелами, сохраняя смещения и переводы строк. */
+export function blankStringsAndComments(text: string): string {
+  const parts: string[] = [];
+  let previousEnd = 0;
+  for (const { start, end } of stringsAndComments(text)) {
+    parts.push(text.slice(previousEnd, start), text.slice(start, end).replace(/[^\r\n]/g, ' '));
+    previousEnd = end;
+  }
+  parts.push(text.slice(previousEnd));
+  return parts.join('');
+}
+
+/** Lua считает LF, CR, CRLF и LFCR одним переводом строки. */
+function countLineBreaks(text: string): number {
+  return text.match(/\r\n|\n\r|[\r\n]/g)?.length ?? 0;
+}
+
+/** Одна ошибка на начало каждого комментария, независимо от его длины. */
+export function scanLuaComments(file: string, text: string): Problem[] {
+  const problems: Problem[] = [];
+  let previousStart = 0;
+  let line = 1;
+  for (const { start, isComment } of stringsAndComments(text)) {
+    if (!isComment) continue;
+    line += countLineBreaks(text.slice(previousStart, start));
+    previousStart = start;
+    problems.push(error(file, '[lua-comment] комментарии в Lua-файлах запрещены', line));
+  }
+  return problems;
 }
 
 /**
@@ -186,7 +170,7 @@ function duplicateEventHandlers(file: string, text: string, code: string): Probl
     // Вычистка сохраняет длину: имя берётся из исходника по тому же смещению.
     const event = text.slice(start, start + expression.length).trimStart().replace(/\s+/g, '');
     if (event === '') continue;
-    const line = lineAt(code, match.index);
+    const line = 1 + countLineBreaks(code.slice(0, match.index));
     const seen = first.get(event);
     if (seen === undefined) {
       first.set(event, line);
@@ -216,7 +200,7 @@ export function scanLuaDialect(file: string, text: string): Problem[] {
     const pattern = new RegExp(rule.pattern.source, 'g');
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(code)) !== null) {
-      const line = lineAt(code, match.index);
+      const line = 1 + countLineBreaks(code.slice(0, match.index));
       const key = `${rule.id}:${line}`;
       if (seen.has(key)) continue;
       seen.add(key);

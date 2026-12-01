@@ -9,21 +9,17 @@ describe('the pod dispatcher policy', function()
     assert_true(dispatcher.gives(transport, 'aquilo'))
     assert_false(dispatcher.gives(transport, 'nauvis'))
     assert_false(dispatcher.gives(transport, nil))
-    -- The transport sink: to the planet only the dispatcher gives nothing.
     transport.sink = 'planet'
     assert_false(dispatcher.gives(transport, 'aquilo'))
     transport.sink = 'platforms'
     assert_true(dispatcher.gives(transport, 'aquilo'))
-    -- The reserve never gives; planet-only assignments take no pods.
     assert_false(dispatcher.gives({ kind = 'reserve', from = {}, to = {} }, 'aquilo'))
     assert_false(dispatcher.takes({ kind = 'reserve', source = 'planet', from = {}, to = {} }, 'aquilo'))
-    -- A depot with the proxy gives to collectors on a working orbit only.
     local depot = { kind = 'depot', proxy = true, supply = 'planet', from = { nauvis = true } }
     assert_true(dispatcher.gives(depot, 'nauvis'))
     assert_false(dispatcher.gives(depot, 'fulgora'))
     depot.proxy = false
     assert_false(dispatcher.gives(depot, 'nauvis'))
-    -- Only the depot supplied by platforms holds its cargo for collectors.
     local down = { kind = 'depot', proxy = true, supply = 'planet', from = { nauvis = true } }
     local up = { kind = 'depot', proxy = true, supply = 'platform', from = { nauvis = true } }
     assert_true(dispatcher.holds_for_collectors(down, 'nauvis'))
@@ -45,11 +41,8 @@ describe('the pod dispatcher policy', function()
     assert_true(given.transport['copper-plate|normal'])
     assert_true(given.transport['iron-plate|rare'])
     assert_nil(given.any['iron-plate|normal'])
-    -- In flight the hub is neither.
     takes, gives, holds = dispatcher.roles(entry, nil)
     assert_false(takes or gives or holds)
-    -- A depot supplied by platforms with the proxy takes, gives and holds;
-    -- it gives to collectors, but never counts as a transport supplier.
     local depot = { filters = { { kind = 'depot', proxy = true, supply = 'planet', from = {},
       items = { { name = 'iron-plate', min = 10 } } } } }
     takes, gives, holds, given = dispatcher.roles(depot, 'nauvis')
@@ -65,16 +58,12 @@ describe('the pod dispatcher policy', function()
     local wants = dispatcher.wants(reserve, 'nauvis', { [IRON] = 50, [COPPER] = 100 }, { [IRON] = 50 }, nil)
     assert_eq(wants[IRON], 100)
     assert_nil(wants[COPPER])
-    -- A filled recipient wants nothing.
     assert_nil(next(dispatcher.wants(reserve, 'nauvis', { [IRON] = 200, [COPPER] = 100 }, {}, nil)))
-    -- The anti-cycle rule: an item the hub gives here as a transport is not taken here.
     wants = dispatcher.wants(reserve, 'nauvis', {}, {}, { [IRON] = true })
     assert_nil(wants[IRON])
     assert_eq(wants[COPPER], 100)
-    -- A planet-only assignment takes no pods, wherever the platform stands.
     local planets = { kind = 'reserve', source = 'planet', from = {}, to = {}, items = { { name = 'iron-plate', min = 200 } } }
     assert_nil(next(dispatcher.wants(planets, 'nauvis', {}, {}, nil)))
-    -- Another quality is another item: normal stock does not fill a rare shortage.
     local rare = { kind = 'reserve', source = 'platforms', from = {}, to = {}, items = { { name = 'iron-plate', quality = 'rare', min = 50 } } }
     assert_eq(dispatcher.wants(rare, 'nauvis', { [IRON] = 500 }, {}, nil)['iron-plate|rare'], 50)
     assert_nil(dispatcher.wants(rare, 'nauvis', { ['iron-plate|rare'] = 50 }, {}, nil)['iron-plate|rare'])
@@ -90,7 +79,6 @@ describe('the pod dispatcher policy', function()
     }
     local budget = { left = 6 }
     local sends = dispatcher.plan(wants, donors, budget, 1)
-    -- Copper sorts before iron; the first donor has no copper, the last no iron.
     assert_eq(sends, {
       { donor = 3, item = COPPER, amount = 30 },
       { donor = 4, item = COPPER, amount = 50 },

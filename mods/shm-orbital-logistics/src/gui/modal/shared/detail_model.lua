@@ -1,9 +1,3 @@
--- Domain computation for the platform detail area: the v2 filter registry
--- plus the hub snapshot as plain display data for the components. Game data
--- reads (storage) happen here, never in render. Only the mod's own registry
--- is shown: the player's groups stay on the hub as ordinary sections
--- (owner's decision 2026-11-24).
-
 local item = require('prototypes.item')
 local filters = require('prototypes.filters')
 local vanilla_groups = require('prototypes.vanilla_groups')
@@ -20,11 +14,6 @@ local STATUS_ICONS = {
   off = 'utility/status_blue',
 }
 
---- Строка состояния по текущему месту — предикатам назначения (чистая
---- часть prototypes/filters): цвет статуса и ключ подписи. В полёте приём
---- закрыт и груз держится. Запас над планетой вне «Откуда» только держит
---- груз; транспорт на планете из обоих списков и принимает, и отдаёт; склад
---- вне рабочих орбит хранит груз, с прокси — сначала снабжает заборщиков.
 local function status_of(filter, location)
   local prefix = constants.PREFIX
   if location == nil then
@@ -39,8 +28,6 @@ local function status_of(filter, location)
   if filter.kind == 'transport' then
     local intake = filters.takes_from_planet(filter, location)
     local give = filters.gives_to_pad(filter, location)
-    -- «Отдаём: Платформам» — площадке здесь не отдаётся, груз уходит
-    -- капсулами мода: строка состояния называет получателя.
     local give_pods = filters.transport_gives(filter, location)
     if intake and (give or give_pods) then
       return 'working', { prefix .. (give and '.state-transport-both' or '.state-transport-both-platforms') }
@@ -78,9 +65,6 @@ local function sorted_names(set)
   return names
 end
 
---- Rows of the v2 filter list, straight from the registry: the named
---- filters with their places, source, supply, item quotas, one status line
---- by the current orbit, and the live item counts from the hub snapshot.
 function detail_model.build_v2(platform, snap)
   local entry = storage.v2 and storage.v2[platform.index]
   local rows = {}
@@ -96,19 +80,12 @@ function detail_model.build_v2(platform, snap)
     local filter = entry.filters[id]
     local stored, incoming = 0, 0
     for _, quota in ipairs(filter.items) do
-      -- Остаток и груз в пути считаются по паре «имя + качество» записи —
-      -- той же, по которой назначение пишет секции хаба.
       local key = item.key_of(quota)
       stored = stored + (snap.contents[key] or 0)
       incoming = incoming + (snap.incoming[key] or 0)
     end
     local status, caption = status_of(filter, snap.location)
-    -- Приём разрешён на этом месте (хотя бы один путь): только тогда
-    -- нехватающий слот доски краснеет (shared/slot_state).
     local intake_open = filters.takes_from_planet(filter, snap.location) or filters.takes_pods(filter, snap.location)
-    -- Один предмет — одно назначение (пара «имя + качество»): предметы,
-    -- оставшиеся за другим назначением платформы, и отказанное добавление —
-    -- красные строки панели с именем предмета и того назначения.
     local notices = {}
     for key, holder in pairs(filter.duplicates or {}) do
       local name, quality = item.split(key)
@@ -128,8 +105,6 @@ function detail_model.build_v2(platform, snap)
       line.other_caption = holder and (holder.name ~= '' and holder.name or { constants.PREFIX .. '.assignment-unnamed', line.other })
         or tostring(line.other)
     end
-    -- Blocks of the filter: an inline item list or a vanilla logistic group
-    -- of the force (read live; a missing group shows as empty and broken).
     local blocks = {}
     for index, block in ipairs(filters.blocks_of(filter)) do
       local items = block.items or {}
@@ -138,9 +113,6 @@ function detail_model.build_v2(platform, snap)
       end
       local live = {}
       for _, entry in ipairs(items or {}) do
-        -- Живые данные предмета читаются один раз на блок: имя и описание
-        -- для тултипа, остаток в хабе и груз в пути — для слота; всё по
-        -- паре «имя + качество» записи.
         local key = item.key_of(entry)
         if entry.name and live[key] == nil then
           local prototype = prototypes.item[entry.name]
@@ -165,7 +137,6 @@ function detail_model.build_v2(platform, snap)
       v2 = true,
       platform = platform.index,
       name = filter.name,
-      -- Без имени фильтр показывается локализованным «Фильтр N».
       caption = filter.name ~= '' and filter.name or { constants.PREFIX .. '.assignment-unnamed', id },
       group = filters.group_name(platform.index, filter, filters.HOLD),
       kind = filter.kind,
@@ -187,8 +158,6 @@ function detail_model.build_v2(platform, snap)
       intake_open = intake_open == true,
       incoming = incoming,
       stored = stored,
-      -- The items an empty slot may take: one shared list per force, its
-      -- version changes when the list is rebuilt after a research.
       available = items_available.of(platform.hub.force),
       available_version = items_available.version(platform.hub.force),
     }
@@ -196,9 +165,6 @@ function detail_model.build_v2(platform, snap)
   return rows
 end
 
---- Everything the detail area renders, computed from one snapshot. The
---- groups of the force are read by shared/apply when the change-group
---- window opens, not per snapshot.
 function detail_model.build(platform, snap)
   return {
     location = snap.location,

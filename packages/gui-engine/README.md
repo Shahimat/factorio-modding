@@ -2,8 +2,8 @@
 
 Реактивные компоненты Factorio на Lua, без JSX/TSX, наследования и отдельного
 `lifecycle.lua`. Движок управляет нативными GUI-элементами, не заменяет раскладку игры
-и не добавляет CSS. Канон устройства — [gui-engine](../../docs/entities/gui-engine.yml),
-приёмки — связанные там behaviors.
+и не добавляет CSS. [Описание gui-engine](../../.oc/data/components/gui-engine.yml)
+содержит ссылки на сценарии приёмки в поле `verification_cases`.
 
 ## Компонент
 

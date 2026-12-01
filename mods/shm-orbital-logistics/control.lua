@@ -1,9 +1,3 @@
--- Декларативная точка входа мода: только регистрации событий, интерфейсов
--- и команд. Сущности внутренней логики — prototypes/ (чистые правила и
--- игровые сущности крупными блоками), отображение — src/gui/ (модалка на
--- gui-engine, обработчики в src/gui/events). Рантайм инициализируется и
--- подключается к событиям здесь и только здесь.
-
 local controller = require('prototypes.controller')
 local gui = require('src.gui.engine')
 local model = require('src.gui.model')
@@ -33,17 +27,12 @@ local constants = require('src.gui.modal.shared.constants')
 
 local debug_build = settings.startup['shm-orbital-logistics-debug'] ~= nil
 
--- Модалка: клик кнопки открытия, click/selection/elem внутри окна,
--- открытие и закрытие окон хабов (сдвиг модалки). Нажатие левой кнопки —
--- custom input (начало переноса слота доски), наведение — отпускание.
--- Enter — custom input: подтверждает открытое окно количества.
 script.on_event(defines.events.on_gui_click, on_gui_click.handle)
 script.on_event(defines.events.on_gui_selection_state_changed, on_gui_selection_changed.handle)
 script.on_event(defines.events.on_gui_elem_changed, on_gui_elem_changed.handle)
 script.on_event(defines.events.on_gui_text_changed, on_gui_text_changed.handle)
 script.on_event(defines.events.on_gui_checked_state_changed, on_gui_checked_state_changed.handle)
 script.on_event(defines.events.on_gui_confirmed, on_gui_confirmed.handle)
--- Нативный slider: значение меняется ползунком, поле и ползунок связаны.
 script.on_event(defines.events.on_gui_value_changed, on_gui_value_changed.handle)
 script.on_event(defines.events.on_gui_opened, on_gui_opened.handle)
 script.on_event(defines.events.on_gui_closed, on_gui_closed.handle)
@@ -54,14 +43,10 @@ script.on_event(constants.INPUT_CONFIRM, on_confirm.handle)
 script.on_event(constants.INPUT_PIPETTE, on_pipette.handle)
 script.on_event(defines.events.on_player_cursor_stack_changed, on_cursor_stack_changed.handle)
 
--- Кнопка открытия в общей рамке mod-gui.
 script.on_event(defines.events.on_player_created, open_button.on_player_created)
 
--- Домен: контроллер обходит платформы порциями — полный круг раз в секунду.
 script.on_nth_tick(controller.SLICE_TICKS, controller.slice)
 
--- Домен: прилёт/отлёт платформы — сначала решения контроллера этой
--- платформы, затем снапшот gui-модели её силы.
 script.on_event(defines.events.on_space_platform_changed_state, function(event)
   local ok, err = xpcall(function()
     controller.on_platform_changed(event)
@@ -74,26 +59,18 @@ script.on_event(defines.events.on_space_platform_changed_state, function(event)
   end
 end)
 
--- Домен: правка слота ванильной группы, на которую ссылается назначение,
--- пересобирает его секции и модель.
 script.on_event(defines.events.on_entity_logistic_slot_changed, on_slot_changed.handle)
 
--- Изменился набор доступных предметов силы — исследование завершено или
--- отменено, сила сброшена или слита: сброс кеша выбора и пересборка модели,
--- чтобы открытые пикеры взяли новый список.
 script.on_event(defines.events.on_research_finished, on_research.handle)
 script.on_event(defines.events.on_research_reversed, on_research.handle)
 script.on_event(defines.events.on_force_reset, on_research.handle)
 script.on_event(defines.events.on_forces_merging, on_research.handle)
 
--- Настройка включения мода.
 script.on_event(defines.events.on_runtime_mod_setting_changed, controller.on_setting_changed)
 
 script.on_init(function()
   gui.on_init()
   open_button.ensure_all()
-  -- Factoriopedia-симуляции не тикают модовые on_tick/on_nth_tick — драйвер
-  -- ui-test-engine раздаёт per-tick хук зарегистрированным модам.
   local ok, err = pcall(remote.call, 'shm-ui-test-engine', 'register_sim_tick', 'shm-orbital-logistics', 'on_sim_tick')
   log('SIM-REGISTER ok=' .. tostring(ok) .. ' err=' .. tostring(err))
   pcall(remote.call, 'shm-ui-test-engine', 'register_sim_tick', 'shm-orbital-logistics', 'on_sim_tick_apply')
@@ -109,14 +86,6 @@ script.on_configuration_changed(function()
   open_button.ensure_all()
 end)
 
--- Раз в тик — снапшоты модели, проход движка (ремонт повреждённых деревьев,
--- положение всплывающих окон), кнопка открытия и фокус в поле имени,
--- появившееся после клика по карандашу; гейты % 60 — внутри шагов.
--- Подписка одна: игра держит один обработчик на событие на мод, вторая
--- подписка на on_tick заменяет первую молча (факт движка —
--- engine-ui-simulations), поэтому шаги идут через диспетчер
--- src/gui/tick.lua. В Factoriopedia-симуляциях модовый on_tick не тикает —
--- драйвер ui-test-engine раздаёт пер-тиковые хуки через remote.
 tick.add('model', model.on_tick, function(err)
   game.write_file('ol-err-model.txt', 'tick ' .. game.tick .. ': ' .. tostring(err))
   log('OL-MODEL-ERROR on_tick: ' .. tostring(err))
@@ -126,11 +95,9 @@ tick.add('gui', gui.on_tick, function(err)
 end)
 tick.add('open-button', open_button.ensure_all)
 tick.add('focus', apply.on_tick)
--- Значок переноса: снимается с курсора, если перенос не закончился событием.
 tick.add('drag', drag.on_tick, function(err)
   log('OL-GUI-ERROR on_tick drag: ' .. tostring(err))
 end)
--- Пипетка: отложенный предмет (планета или пара слота) ложится в пустую руку.
 tick.add('pipette', pipette.on_tick, function(err)
   log('OL-GUI-ERROR on_tick pipette: ' .. tostring(err))
 end)
@@ -139,14 +106,9 @@ if debug_build and script.active_mods['shm-ui-test-engine'] then
   require('tests.ui.adapter').register()
 end
 
--- `pass` — пройти контроллером сейчас, не дожидаясь секунды: так стенд или
--- другой мод, переписавший реестр назначений скриптом, не ждёт до
--- следующего круга.
 remote.add_interface('shm-orbital-logistics', {
   pass = controller.pass,
   on_sim_tick = gui.on_sim_tick,
   on_sim_tick_apply = apply.on_tick,
-  -- Тот же диспетчер, что подписан на on_tick: стенд зовёт его, чтобы
-  -- проверить проводку тика (в simulation модовый on_tick не тикает).
   on_game_tick = tick.run,
 })

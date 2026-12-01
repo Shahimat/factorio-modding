@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Запускает Lua-тесты модов. Скоуп задаётся явно — convention `testing`:
+ * Запускает Lua-тесты модов. Скоуп задаётся явно:
  *
  *     node tools/lua-test.ts <mod-key|каталог>...   один мод
  *     node tools/lua-test.ts --all                  все моды, осознанно

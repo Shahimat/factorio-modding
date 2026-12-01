@@ -1,4 +1,3 @@
--- Factoriopedia служит нативным host для input и отрисовки simulation GUI.
 local options = require("run-options")
 local simulation = {
     checkboard = false,
@@ -24,7 +23,6 @@ scene.localised_name = "UI test scene"
 scene.factoriopedia_simulation = simulation
 data:extend{scene}
 
--- Только профиль стенда: расширяем host, не уменьшая GUI тестируемого мода.
 if options.viewport then
   local styles = data.raw["gui-style"].default
   local contents = styles.factoriopedia_contents_scroll_pane

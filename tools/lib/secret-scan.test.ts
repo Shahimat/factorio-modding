@@ -100,7 +100,7 @@ test('hex рядом с полем хеша не считается секрет
 });
 
 test('строка «имя: чистый hex» — SHA-чекпоинт контракта, не секрет', () => {
-  // sync.contract.parts и manifest'ы модулей держат SHA значением ключа.
+  // В sync.contract.parts.skills SHA хранится значением именованного ключа.
   // Фикстура с · — чтобы сам тест не поймал свой литерал.
   const sha = fx('4afe17218d9044d8cc1ee0f873f3·df239fa53e94eb8c836dac257906e·df7a109');
   assert.deepEqual(ids(`  contract-setup: ${sha}`), []);

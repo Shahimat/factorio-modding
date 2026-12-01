@@ -9,7 +9,7 @@
  * переопределяется переменной `FACTORIO_BIN`, как у `npm run test:ingame`.
  *
  * Картинки из иконок — производные от ассетов Wube, оговорка в `LICENSE`
- * мода, convention `licensing`. Глифы рисуются без чужих ассетов.
+ * мода. Глифы рисуются без чужих ассетов.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';

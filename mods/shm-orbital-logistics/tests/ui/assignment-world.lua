@@ -1,15 +1,3 @@
--- Приёмка исполнения назначений РЕАЛЬНОГО мода на одноразовой обычной карте,
--- без FactorioTest: правила specs/orbital-assignment-logic.md — запас,
--- транспорт и склад против планеты штатной логистикой, между платформами
--- капсулями мода. Здесь только fixture/lifecycle и наблюдение: ни выбора
--- перевозчика, ни create_cargo_pod, ни вставки доставленного товара в
--- получателя. Назначения создаются production-путём мода (dev-only
--- debug_assignment_add / debug_assignment адаптера), проходы — публичным remote.pass.
--- Каждая проба — своя сила со своими платформами и планетарной ячейкой на
--- Наувисе; «другая орбита» эмулируется сменой мест назначения: секции и
--- диспетчер решают по текущему месту и спискам назначения одинаково.
--- Выключение настройки мода — последнее: оно глобально и задевает все
--- платформы, поэтому остальные пробы к этому моменту уже приняты.
 local options = require("run-options")
 local OWNER = "shm-orbital-logistics"
 local PREFIX = "⚙ Orbital Logistics — v2 "
@@ -87,7 +75,6 @@ local function new_case(name)
   return case
 end
 
---- Платформа с чистым хабом: без секций и груза, флаг отдачи выключен.
 local function hub(case, role, flag)
   local platform = assert(case.force.create_space_platform{
     name = case.name .. " " .. role, planet = "nauvis", starter_pack = "space-platform-starter-pack"
@@ -114,9 +101,6 @@ local function seed(case, entity, item, amount)
   if item == IRON then case.introduced = case.introduced + amount end
 end
 
---- Назначение через production-путь мода: новая запись реестра и патч,
---- как их присылает окно мода. Предметы — {{имя, минимум}, …}. Путь идёт
---- от игрока: игрок на время правки состоит в силе платформы.
 local function assign(case, entity, spec)
   local key = spec.key or case.roles[entity.unit_number]
   player.force = case.force
@@ -132,8 +116,6 @@ local function assign(case, entity, spec)
   return id
 end
 
---- Правка назначения тем же путём: места и источник, направление, прокси
---- или новый список предметов.
 local function patch(case, entity, key, changes)
   player.force = case.force
   local id = assert(case.filters[key or case.roles[entity.unit_number]], "No assignment " .. tostring(key))
@@ -153,7 +135,6 @@ local function patch(case, entity, key, changes)
   remote.call("shm-orbital-ui-tests", "debug_assignment", player.index, entity.surface.platform.index, payload)
 end
 
---- Планетарная ячейка: площадка; с силосами — рабочая робосеть и провайдер.
 local function cell(case, silos)
   local planet = assert(game.planets.nauvis)
   local surface = planet.surface or planet.create_surface()
@@ -199,14 +180,12 @@ local function cell(case, silos)
   end
 end
 
---- Площадка спрашивает железо; `drain` оставляет спрос открытым.
 local function demand(case, amount, drain)
   local section = assert(case.pad.get_logistic_sections().add_section("planet request"))
   section.set_slot(1, {value = {type = "item", name = IRON, quality = "normal", comparator = "="}, min = amount})
   case.drain = drain == true
 end
 
---- Секции назначений мода на хабе и их включение: «hold=…,req_nauvis=…» по ролям.
 local function section_state(entity)
   local parts = {}
   local sections = entity.get_logistic_sections()
@@ -219,8 +198,6 @@ local function section_state(entity)
   return table.concat(parts, ",")
 end
 
---- Слоты секций назначения мода на хабе как JSON: имя слота, минимум и
---- планета импорта — для сверки компиляции.
 local function section_slots(entity)
   local parts = {}
   local sections = entity.get_logistic_sections()
@@ -236,9 +213,6 @@ local function section_slots(entity)
   return table.concat(parts, ",")
 end
 
---- Слоты секций одного назначения мода на хабе: «имя:минимум:планета
---- импорта» через запятую — для сверки компиляции и правила «один предмет —
---- одно назначение».
 local function assignment_slots(entity, id)
   local parts = {}
   local marker = " f" .. id .. " "
@@ -291,7 +265,6 @@ local function pods_to(case, role)
   return number, amount
 end
 
---- Железо, уехавшее капсулами с одной платформы пробы на другую.
 local function route_amount(case, from, to)
   local total = 0
   for _, route in ipairs(case.routes) do
@@ -300,8 +273,6 @@ local function route_amount(case, from, to)
   return total
 end
 
---- Капсулы на поверхностях платформ пробы — до события старта: груз уже
---- покинул хаб, но в списке капсул его ещё нет.
 local function discover_pods(case)
   for _, entity in pairs(case.entities) do
     if entity.valid and entity.type == "space-platform-hub" then
@@ -312,9 +283,6 @@ local function discover_pods(case)
   end
 end
 
---- Физический баланс железа: хабы, площадка, выданное с площадки и капсулы
---- против вложенного и поднятого ракетами. Груз в пути — резерв тех же
---- предметов, не вторая сумма.
 local function sample(case)
   discover_pods(case)
   local physical = case.drained
@@ -337,7 +305,6 @@ local function drain(case)
 end
 
 local function build()
-  -- 1. Reserve from planets: rockets only over the source planet, the pad never takes.
   local reserve = new_case("reserve from planets")
   local r = hub(reserve, "reserve", true)
   assign(reserve, r, {kind = "reserve", source = "planet", from = {"nauvis"}, items = {{IRON, 200}}})
@@ -358,7 +325,6 @@ local function build()
       section_state(r))
   end
 
-  -- 2. Reserve from platforms: the dispatcher fills the quota from a supplier.
   local pods_case = new_case("reserve from platforms")
   local taken = hub(pods_case, "reserve")
   assign(pods_case, taken, {kind = "reserve", source = "platforms", from = {}, items = {{IRON, 200}}})
@@ -375,7 +341,6 @@ local function build()
     check(c.name .. ": no rocket without a request", 0, c.launches)
   end
 
-  -- 3. Transport: gives at To, holds outside both lists.
   local transport = new_case("transport gives and holds")
   local carrier = hub(transport, "transport")
   assign(transport, carrier, {kind = "transport", source = "planet", from = {"fulgora"}, to = {"nauvis"}, items = {{IRON, 200}}})
@@ -397,7 +362,6 @@ local function build()
       section_state(carrier))
   end
 
-  -- 4. A planet in both lists: the pad gets only the surplus above the quota.
   local both = new_case("transport both lists")
   local dual = hub(both, "transport")
   assign(both, dual, {kind = "transport", source = "planet", from = {"nauvis"}, to = {"nauvis"}, items = {{IRON, 400}}})
@@ -411,7 +375,6 @@ local function build()
     check(c.name .. ": the quota stays protected from the pad", true, count(dual) >= 300)
   end
 
-  -- 5. Depot supplied by platforms: takes from transports only, serves the pad.
   local down = new_case("depot from platforms")
   local store = hub(down, "depot")
   assign(down, store, {kind = "depot", supply = "planet", from = {"nauvis"}, items = {{IRON, 200}}})
@@ -432,9 +395,6 @@ local function build()
     check(c.name .. ": the depot ordered nothing from the planet", 0, c.launches)
   end
 
-  -- 6. Collectors first: with the proxy the depot holds its cargo from the pad
-  --    while a collector on the orbit is short; once the demand is gone, the
-  --    pad is served.
   local proxy = new_case("depot holds for collectors")
   local buffer = hub(proxy, "depot")
   assign(proxy, buffer, {kind = "depot", supply = "planet", from = {"nauvis"}, proxy = true, items = {{IRON, 200}}})
@@ -448,7 +408,6 @@ local function build()
     c.drained_while_short = c.drained
   end
   proxy.at[5000] = function(c)
-    -- The collector's demand is gone once its quota is what it already has.
     patch(c, short, nil, {items = {{IRON, 100}}})
     seed(c, buffer, IRON, 200)
   end
@@ -461,8 +420,6 @@ local function build()
     check(c.name .. ": the depot ordered nothing from the planet", 0, c.launches)
   end
 
-  -- 7. Depot supplied by the planet: rockets fill it, the pad never takes,
-  --    collectors only through the proxy.
   local up = new_case("depot from planet")
   local station = hub(up, "depot")
   assign(up, station, {kind = "depot", supply = "platform", from = {"nauvis"}, items = {{IRON, 200}}})
@@ -483,9 +440,6 @@ local function build()
     check(c.name .. ": the depot gave exactly the shortage", 100, c.stock_before - count(station))
   end
 
-  -- 8. The acceptance scenario of the spec: a depot with the proxy and two
-  --    transports, one brings iron and takes copper, the other the other way
-  --    round; the numbers are static and the flow converges.
   local exchange = new_case("exchange on one orbit")
   local market = hub(exchange, "depot")
   assign(exchange, market, {kind = "depot", supply = "planet", from = {"nauvis"}, proxy = true, items = {{IRON, 200}, {COPPER, 200}}})
@@ -506,7 +460,6 @@ local function build()
     check(c.name .. ": no rocket in a platform-only exchange", 0, c.launches)
   end
 
-  -- 9. Anti-cycle: a transport allowed to give an item here never takes it here.
   local cycle = new_case("no circulation of one item")
   local keep = hub(cycle, "depot")
   assign(cycle, keep, {kind = "depot", supply = "planet", from = {"nauvis"}, proxy = true, items = {{IRON, 100}}})
@@ -519,7 +472,6 @@ local function build()
     check(c.name .. ": the shuttle stayed empty", 0, count(shuttle))
   end
 
-  -- 10. A vanilla platform without assignments is not served.
   local vanilla = new_case("vanilla platform not served")
   local giver = hub(vanilla, "giver")
   assign(vanilla, giver, {kind = "transport", source = "platforms", from = {"fulgora"}, to = {"nauvis"}, items = {{IRON, 500}}})
@@ -533,7 +485,6 @@ local function build()
     check(c.name .. ": the transport kept its cargo", 500, count(giver))
   end
 
-  -- 11. Any source: the pod is assigned before the rocket is ordered.
   local any = new_case("any source prefers pods")
   local mix = hub(any, "reserve")
   assign(any, mix, {kind = "reserve", source = "any", from = {"nauvis"}, items = {{IRON, 1000}}})
@@ -547,8 +498,6 @@ local function build()
     check(c.name .. ": the rocket was not ordered", 0, c.launches)
   end
 
-  -- 12. An empty From: the reserve is refilled by rockets over any planet it
-  --     stands on, and the pad never takes.
   local anywhere = new_case("reserve over any planet")
   local roaming = hub(anywhere, "reserve")
   assign(anywhere, roaming, {kind = "reserve", source = "planet", from = {}, items = {{IRON, 200}}})
@@ -568,11 +517,9 @@ local function build()
     for _, prototype in pairs(prototypes.space_location) do
       if prototype.map_gen_settings ~= nil then planets = planets + 1 end
     end
-    -- One request slot per planet of the map in import, plus the lock's zero slot.
     check(c.name .. ": one request slot per planet of the map in import", planets + 1, entries + 1)
   end
 
-  -- 13. An empty To: the cargo is given everywhere but the source planets.
   local open = new_case("transport with an empty To")
   local elsewhere = hub(open, "loaded elsewhere")
   assign(open, elsewhere, {kind = "transport", source = "planet", from = {"fulgora"}, to = {}, items = {{IRON, 200}}})
@@ -590,7 +537,6 @@ local function build()
     check(c.name .. ": away from the source planet no section is on", "req_fulgora=false", section_state(elsewhere))
   end
 
-  -- 14. Arrival alone obliges nothing: without a pad demand the cargo stays.
   local idle = new_case("arrival does not oblige")
   local arrival = hub(idle, "transport")
   assign(idle, arrival, {kind = "transport", source = "planet", from = {"fulgora"}, to = {"nauvis"}, items = {{IRON, 200}}})
@@ -600,8 +546,6 @@ local function build()
     check(c.name .. ": the cargo stayed aboard without a pad demand", 300, count(arrival))
   end
 
-  -- 15. The reserve is never a supplier: another hub's shortage is not
-  --     served from a filled reserve, even by the dispatcher.
   local kept = new_case("reserve is never a supplier")
   local full_reserve = hub(kept, "full reserve")
   assign(kept, full_reserve, {kind = "reserve", source = "platforms", from = {}, items = {{IRON, 200}}})
@@ -614,7 +558,6 @@ local function build()
     check(c.name .. ": the other reserve got nothing from it", 0, count(second))
   end
 
-  -- 16. Depots never feed depots: a depot takes only from transport suppliers.
   local depots = new_case("depots do not feed depots")
   local full = hub(depots, "full depot")
   assign(depots, full, {kind = "depot", supply = "planet", from = {"nauvis"}, proxy = true, items = {{IRON, 100}}})
@@ -626,15 +569,11 @@ local function build()
     check(c.name .. ": both depots kept their stock", "100/0", count(full) .. "/" .. count(empty))
   end
 
-  -- 17. One item — one assignment: a hub inventory is shared, so an item
-  --     kept by another assignment of the same hub does not act in this one;
-  --     the smaller id keeps it, and a released item returns.
   local shared = new_case("one item one assignment")
   local first = hub(shared, "first")
   assign(shared, first, {key = "first", name = "first", kind = "reserve", source = "platforms", from = {}, items = {{IRON, 100}}})
   assign(shared, first, {key = "second", name = "second", kind = "reserve", source = "platforms", from = {}, items = {{COPPER, 100}}})
   shared.at[1000] = function(c)
-    -- A pick through the board path: iron is kept by "first" — not added.
     player.force = shared.force
     remote.call("shm-orbital-ui-tests", "debug_board_set", player.index, first.surface.platform.index, c.filters.second, 1,
       { {name = COPPER, min = 100}, {name = IRON, min = 50} })
@@ -642,12 +581,10 @@ local function build()
     c.notices = remote.call("shm-orbital-ui-tests", "debug_notices")
   end
   shared.at[2000] = function(c)
-    -- A registry edit that brings the foreign item anyway: "first" keeps it.
     patch(c, first, "second", {items = {{COPPER, 100}, {IRON, 50}}})
     c.slots_while_foreign = assignment_slots(first, c.filters.second)
   end
   shared.at[4000] = function(c)
-    -- "first" lets the item go: it returns to "second".
     patch(c, first, "first", {items = {}})
     c.slots_after_release = assignment_slots(first, c.filters.second)
     c.first_slots = assignment_slots(first, c.filters.first)
@@ -660,8 +597,6 @@ local function build()
     check(c.name .. ": the assignment without items has no sections", "", c.first_slots)
   end
 
-  -- 18. Deliver to platforms only: at To the pad is locked out and the
-  --     cargo goes to the reserve by a mod pod.
   local sealed = new_case("transport delivers to platforms only")
   local carrier = hub(sealed, "giver")
   assign(sealed, carrier, {kind = "transport", source = "planet", from = {"fulgora"}, to = {"nauvis"},
@@ -679,8 +614,6 @@ local function build()
     check(c.name .. ": the lock is on at the destination", "hold=true,req_fulgora=false", section_state(carrier))
   end
 
-  -- 19. Deliver to the planet only: the pad takes the cargo, the dispatcher
-  --     sends nothing to the reserve.
   local surfaced = new_case("transport delivers to the planet only")
   local landed = hub(surfaced, "giver")
   assign(surfaced, landed, {kind = "transport", source = "planet", from = {"fulgora"}, to = {"nauvis"},
@@ -692,17 +625,12 @@ local function build()
   demand(surfaced, 100, true)
   surfaced.verify = function(c)
     check(c.name .. ": the pad took the whole cargo at To", 300, c.drained)
-    -- The pad drops are vanilla pods of the hub; the dispatcher's own pods
-    -- are counted by destination.
     local number, amount = pods_to(c, "reserve")
     check(c.name .. ": the dispatcher sent no pod to the reserve", "0/0", number .. "/" .. amount)
     check(c.name .. ": the reserve got nothing", 0, count(bystander))
     check(c.name .. ": no lock at the destination", "hold=false,req_fulgora=false", section_state(landed))
   end
 
-  -- 20. A removed assignment ends the hub's roles on the orbit at once: the
-  --     former supplier keeps the rest of its cargo while the other hub is
-  --     short again.
   local unassigned = new_case("assignment removed")
   local former = hub(unassigned, "giver")
   assign(unassigned, former, {kind = "transport", source = "platforms", from = {"fulgora"}, to = {"nauvis"}, items = {{IRON, 300}}})
@@ -710,7 +638,6 @@ local function build()
   local needy = hub(unassigned, "reserve")
   assign(unassigned, needy, {kind = "reserve", source = "platforms", from = {}, items = {{IRON, 200}}})
   unassigned.at[4000] = function(c)
-    -- The reserve is short again, and the supplier loses its assignment.
     player.force = c.force
     local on_hub = count(needy)
     if on_hub > 0 then
@@ -727,8 +654,6 @@ local function build()
     check(c.name .. ": the short reserve got nothing", 0, count(needy))
   end
 
-  -- 21. The map setting off and on — after every other probe was accepted:
-  --     the setting is global. Sections go and come back by the registry.
   local toggle = new_case("mod off and on")
   local switched = hub(toggle, "transport")
   assign(toggle, switched, {kind = "transport", source = "planet", from = {"nauvis"}, to = {"fulgora"}, items = {{IRON, 200}}})
@@ -797,8 +722,6 @@ script.on_event(defines.events.on_player_created, function(event)
     player = assert(game.get_player(event.player_index))
     player.gui.screen.add{type = "label", caption = "Assignment acceptance", ignored_by_interaction = true}.location = {16, 16}
     build()
-    -- The negative control keeps the expectations and empties every supplier
-    -- before the first pass: the pods must then fail to deliver.
     if not options.negative then pass() end
     game.speed = 10
     emit{type = "started", scenario = "orbital-assignments-production-world"}

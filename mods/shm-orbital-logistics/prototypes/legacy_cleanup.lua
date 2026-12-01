@@ -1,13 +1,3 @@
--- Одноразовая очистка следов снятых схем из сохранений версий 0.1–1.0.0:
--- меток в именах групп (легаси-решатель), направленных складов и их
--- зеркал, служебных секций `⚙ Orbital Logistics — auto #N` и `— depot #N`.
--- Вызывается миграцией при смене конфигурации, пока в storage есть
--- хранилища снятых схем: хабам возвращаются только выключенные старым
--- контроллером секции (галочку игрока не трогает), служебные секции и
--- оставшиеся без участников группы мода снимаются, хранилища забываются.
--- Группы игрока со старыми метками в имени остаются обычными секциями
--- (решение владельца 2026-11-24), группы замороженных линий не трогаются.
-
 local legacy_cleanup = {}
 
 legacy_cleanup.OWN_PREFIX = '⚙ Orbital Logistics — auto #'
@@ -18,7 +8,6 @@ local STORAGE_KEYS = {
   'lines', 'panel_collapsed', 'panel_block_collapsed', 'gui',
 }
 
---- В storage ещё есть хранилища снятых схем.
 function legacy_cleanup.pending()
   for _, key in ipairs(STORAGE_KEYS) do
     if storage[key] ~= nil then
@@ -36,9 +25,6 @@ function legacy_cleanup.is_service(group)
     or string.sub(group, 1, #legacy_cleanup.DEPOT_PREFIX) == legacy_cleanup.DEPOT_PREFIX
 end
 
---- Включает обратно секции груза, выключенные старым решателем: только свои
---- выключения — снятая игроком галочка (false в owned_off по позиции среди
---- секций группы) не возвращается.
 local function release_sections(hub, state)
   local sections = hub.get_logistic_sections()
   for group in pairs(state.released or {}) do
@@ -56,8 +42,6 @@ local function release_sections(hub, state)
   end
 end
 
---- Капсулы направленного склада, оставшиеся с грузом после отказа игры в
---- назначении: груз возвращается источнику, пустая капсула снимается.
 local function settle_pending()
   for _, pending in ipairs(storage.depot_pending or {}) do
     local pod, source = pending.pod, pending.source
@@ -81,8 +65,6 @@ local function remove_service_sections(hub)
   end
 end
 
---- Чистит сохранение один раз; true — следы были и сняты. Нет следов —
---- ничего не читает и не пишет.
 function legacy_cleanup.run()
   if not legacy_cleanup.pending() then
     return false
@@ -100,8 +82,6 @@ function legacy_cleanup.run()
       release_sections(platform.hub, state)
     end
   end
-  -- Исходные секции направленного склада были выключены, пока стояли
-  -- зеркала: они возвращаются во включённое состояние.
   for _, state in pairs(storage.depot_hubs or {}) do
     for _, entry in ipairs(state.entries or {}) do
       if entry.section and entry.section.valid then

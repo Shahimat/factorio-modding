@@ -8,8 +8,6 @@ data:extend({
   },
 })
 
--- «Режим отладки» есть только в рабочей копии: метка `tests/debug.lua`
--- вырезается из zip релиза вместе со всем каталогом `tests/`.
 if pcall(require, 'tests.debug') then
   data:extend({
     {

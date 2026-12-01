@@ -1,12 +1,5 @@
--- Публичный API `ShmAdvancedBelts`: другие моды перенастраивают тиры в своём
--- `data.lua`. Здесь только приём и проверка переопределений; применяет их
--- `logic/tiers.lua` при сборке тиров в `data-updates.lua`.
---
--- Чистый модуль: таблица API создаётся функцией и к `data` не обращается.
-
 local api = {}
 
---- Поля, которые можно переопределить у тира.
 local ALLOWED = {
   enabled = 'boolean',
   speed = 'number',
@@ -22,8 +15,6 @@ local function fail(message)
   error('ShmAdvancedBelts: ' .. message, 3)
 end
 
---- Создаёт таблицу API над списком ключей тиров.
---- @param keys string[]
 function api.new(keys)
   local known = {}
   for _, key in ipairs(keys) do
@@ -34,10 +25,6 @@ function api.new(keys)
   local sealed = false
   local instance = {}
 
-  --- Переопределяет поля тира. Повторный вызов дополняет прежний: словари
-  --- сливаются по ключам, списки заменяются целиком.
-  --- @param key string ключ тира: superior, ultra, hyper, absolute
-  --- @param patch table
   function instance.configure(key, patch)
     if sealed then
       fail('тиры уже собраны — вызывайте API в data.lua своего мода')
@@ -75,12 +62,10 @@ function api.new(keys)
     end
   end
 
-  --- Выключает или включает тир.
   function instance.set_enabled(key, enabled)
     instance.configure(key, { enabled = enabled })
   end
 
-  --- Внутреннее: переопределения для сборки; после вызова API закрыт.
   function instance._take()
     sealed = true
     return overrides

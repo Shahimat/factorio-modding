@@ -1,7 +1,3 @@
--- Переключатель режима полной стопки лоадеров: связывает события игры с
--- `runtime/switch.lua`, где живёт вся логика. Механика выключена
--- настройкой — переключателя нет.
-
 local names = require('logic.setting-names')
 
 if settings.startup[names.FULL_STACK].value then
@@ -25,8 +21,6 @@ if settings.startup[names.FULL_STACK].value then
     end
   end)
 
-  -- Постройка из руки поверх призрака другого варианта: режим берётся у
-  -- призрака, а не у предмета.
   script.on_event(defines.events.on_pre_build, function(e)
     local player = game.get_player(e.player_index)
     if player then
@@ -34,7 +28,6 @@ if settings.startup[names.FULL_STACK].value then
     end
   end)
 
-  -- Достройка призрака при открытом окне: `on_gui_opened` игра не шлёт.
   local BUILT_FILTER = { { filter = 'type', type = 'loader' }, { filter = 'type', type = 'loader-1x1' } }
   local function on_built(e)
     if e.entity.valid then
@@ -69,10 +62,6 @@ if settings.startup[names.FULL_STACK].value then
   end)
 end
 
--- Стенд для тестов внутри игры: сценарии запускает мод `factorio-test`, когда
--- он активен, то есть только под `npm run test:ingame -w <мод>`. Зависимостью
--- мода он не объявляется, в обычной игре ничего не делает, а `tests/` в
--- релиз не попадает — convention `testing`.
 if script.active_mods['factorio-test'] then
   require('__factorio-test__/init')({
     'tests.ingame.prototypes',

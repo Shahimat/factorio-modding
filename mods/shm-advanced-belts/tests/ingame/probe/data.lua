@@ -1,5 +1,3 @@
--- Зонд стенда: перенастраивает тиры через API, как чужой мод.
-
 ShmAdvancedBelts.configure('hyper', {
   speed = 120,
   recipes = {

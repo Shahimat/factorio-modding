@@ -3,25 +3,26 @@
  * Проверка внутренней непротиворечивости проектной документации.
  * Запуск: `npm run check-docs`.
  *
- * Покрывает машинно проверяемую часть чек-листа из
- * `context/conventions/consistency.yml`. Часть «проверяется только головой»
- * этот инструмент не заменяет: зелёный прогон означает лишь, что формальные
- * связи между слоями целы.
+ * После `ai data check` проверяет проектные связи, статус доказательств,
+ * регистрацию процедур и ТЗ, checkpoints контракта и YAML-очередь.
  */
 import { checkLayers } from './lib/check-docs-layers.ts';
-import { checkModules, checkProject } from './lib/check-docs-context.ts';
+import { checkProject } from './lib/check-docs-context.ts';
 import { checkIndex, checkQueue } from './lib/check-docs-navigation.ts';
+import { GOALS_DIR, INDEX_FILE, PROJECT_FILE } from './lib/docs-model.ts';
+import { REPO_ROOT } from './lib/packages.ts';
 import { countErrors, formatProblem, type Problem } from './lib/problems.ts';
 
 async function main(): Promise<void> {
-  const layers = await checkLayers();
+  const project = await checkProject();
+  const index = await checkIndex();
+  const layers = await checkLayers(REPO_ROOT, project.namespaces, index);
 
   const sections: Array<{ title: string; problems: readonly Problem[] }> = [
-    { title: 'слои docs/ и context/', problems: layers.problems },
-    { title: 'context/project.yml', problems: await checkProject() },
-    { title: 'context/modules/', problems: await checkModules() },
-    { title: 'context/index.yml', problems: await checkIndex() },
-    { title: 'context/views/', problems: await checkQueue() },
+    { title: PROJECT_FILE, problems: project.problems },
+    { title: INDEX_FILE, problems: index.problems },
+    { title: '.oc/data/', problems: layers.problems },
+    { title: GOALS_DIR, problems: await checkQueue() },
   ];
 
   let errorsTotal = 0;
@@ -41,7 +42,8 @@ async function main(): Promise<void> {
   }
 
   console.log(
-    `\nСлои: entities ${layers.entityIds.length}, behaviors ${layers.behaviorIds.length}, manuals ${layers.manualNames.length}, conventions ${layers.conventionKeys.length}`,
+    `\nЗаписи: components ${layers.componentCount}, verification-cases ${layers.caseCount}, ` +
+    `engine-facts ${layers.engineTopicCount}; manuals ${index.manualIds.size}`,
   );
   console.log(`Итого: ошибок ${errorsTotal}, замечаний ${warningsTotal}`);
 

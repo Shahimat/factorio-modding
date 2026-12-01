@@ -1,33 +1,23 @@
 import { readdir, readFile } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 
 import { parse } from 'yaml';
 
-import { REPO_ROOT } from './packages.ts';
 import { error, type Problem } from './problems.ts';
 
-export function docsDirs(root: string) {
-  return {
-    entities: join(root, 'docs', 'entities'),
-    behaviors: join(root, 'docs', 'behavior'),
-    manuals: join(root, 'docs', 'manuals'),
-    conventions: join(root, 'context', 'conventions'),
-    modules: join(root, 'context', 'modules'),
-    specs: join(root, 'specs'),
-  } as const;
-}
+export const INDEX_FILE = '.oc/index.yml';
+export const PROJECT_FILE = '.oc/project.yml';
+export const MANUALS_DIR = '.oc/manuals';
+export const GOALS_DIR = '.oc/goals';
+export const QUEUE_FILE = `${GOALS_DIR}/goals.yaml`;
+export const REQUIRED_STRUCTURES = ['components', 'verification-cases', 'engine-facts'] as const;
+export type StructureKey = typeof REQUIRED_STRUCTURES[number];
 
-export const DIRS = docsDirs(REPO_ROOT);
+export function structureDir(key: string): string {
+  return `.oc/data/${key}`;
+}
 
 export type YamlRecord = Record<string, unknown>;
-
-export interface LoadedYaml {
-  /** Имя файла без каталога. */
-  readonly fileName: string;
-  /** Путь относительно корня репозитория — для сообщений. */
-  readonly file: string;
-  readonly data: YamlRecord;
-}
 
 export function asRecord(value: unknown): YamlRecord | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -35,61 +25,52 @@ export function asRecord(value: unknown): YamlRecord | null {
     : null;
 }
 
-export function asStringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((v) => typeof v === 'string') : [];
+export function nonempty(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
 }
 
-export function asString(value: unknown): string | null {
-  return typeof value === 'string' ? value : null;
+export function singleLine(value: unknown): value is string {
+  return nonempty(value) && !/[\r\n]/.test(value);
 }
 
-/** Читает все *.yml / *.yaml каталога. Непарсящиеся файлы — находка. */
-export async function loadYamlDir(
-  dir: string,
-): Promise<{ items: LoadedYaml[]; problems: Problem[] }> {
-  const problems: Problem[] = [];
-  let names: string[];
+export function isId(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
+}
+
+export function isCalendarDate(value: unknown): boolean {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export async function readYaml(root: string, file: string, problems: Problem[]): Promise<unknown> {
   try {
-    names = await readdir(dir);
-  } catch {
-    return { items: [], problems };
+    return parse(await readFile(join(root, file), 'utf8'));
+  } catch (cause: unknown) {
+    problems.push(error(file, `не читается или не парсится: ${String(cause)}`));
+    return undefined;
   }
-
-  const items: LoadedYaml[] = [];
-  for (const fileName of names.sort()) {
-    if (!fileName.endsWith('.yml') && !fileName.endsWith('.yaml')) continue;
-    const path = join(dir, fileName);
-    const file = relative(REPO_ROOT, path);
-    let parsed: unknown;
-    try {
-      parsed = parse(await readFile(path, 'utf8'));
-    } catch (cause: unknown) {
-      const detail = cause instanceof Error ? cause.message : String(cause);
-      problems.push(error(file, `YAML не парсится: ${detail}`));
-      continue;
-    }
-    const data = asRecord(parsed);
-    if (data === null) {
-      problems.push(error(file, 'ожидается YAML-объект на верхнем уровне'));
-      continue;
-    }
-    items.push({ fileName, file, data });
-  }
-  return { items, problems };
 }
 
-/** Имена файлов каталога без расширения, отфильтрованные по суффиксу. */
-export async function listBaseNames(
-  dir: string,
-  suffix: string,
-): Promise<string[]> {
+export async function readYamlObject(
+  root: string, file: string, problems: Problem[],
+): Promise<YamlRecord | null> {
+  const raw = await readYaml(root, file, problems);
+  const data = asRecord(raw);
+  if (raw !== undefined && !data) problems.push(error(file, 'ожидается YAML-объект'));
+  return data;
+}
+
+/** Файлы непосредственно в каталоге. При отсутствии каталога множество пусто. */
+export async function listFileNames(root: string, dir: string, problems: Problem[]): Promise<string[]> {
   try {
-    const names = await readdir(dir);
-    return names
-      .filter((n) => n.endsWith(suffix) && !n.startsWith('.'))
-      .map((n) => n.slice(0, -suffix.length))
-      .sort();
-  } catch {
+    const entries = await readdir(join(root, dir), { withFileTypes: true });
+    return entries.filter((entry) => entry.isFile() && !entry.name.startsWith('.'))
+      .map((entry) => entry.name).sort();
+  } catch (cause: unknown) {
+    if (!(cause instanceof Error && 'code' in cause && cause.code === 'ENOENT')) {
+      problems.push(error(dir, `не читается каталог: ${String(cause)}`));
+    }
     return [];
   }
 }

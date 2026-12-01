@@ -8,7 +8,7 @@ export const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 
 export const MODS_DIR = join(REPO_ROOT, 'mods');
 
-/** Моды-щупы, convention `spec-program`, раздел «PoC». */
+/** Моды-прототипы для проверки допущений авторских ТЗ. */
 export const POC_DIR = join(REPO_ROOT, 'poc');
 
 /** Корни, где может лежать Lua-код, исполняемый игрой. */
@@ -96,8 +96,7 @@ export async function listFilesBySuffix(
 /**
  * Сопоставляет запрошенное имя мода с именами каталогов в `mods/`. Приставку
  * `shm-` разрешено не писать: в командной строке `logistic-buildings` удобнее,
- * чем полное имя, а разночтений это не создаёт — приставка одна на все моды
- * (convention `mod-naming`).
+ * чем полное имя, а разночтений это не создаёт — приставка одна на все собственные моды.
  */
 export function matchModName(
   names: readonly string[],

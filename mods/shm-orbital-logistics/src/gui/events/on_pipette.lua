@@ -1,12 +1,3 @@
--- The game's pipette key (Q) over the modal (custom input
--- shm-ol-pipette): over a stop of a route or a planet of a picker it puts
--- the hidden item "planet icon" of that planet into the player's hand, as
--- the game's own pipette does over a building; over a filled board slot it
--- puts one piece of that item with its quality into the hand. Anywhere else
--- it releases the planet pipette. A key input names no element under the
--- cursor: the last hovered element stands for it (shared/hover). The hand
--- itself is the pipette: the pickers read it on a click. The game gets the
--- key as before.
 local pipette = require('src.gui.modal.shared.pipette')
 local hover = require('src.gui.modal.shared.hover')
 

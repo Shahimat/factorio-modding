@@ -1,6 +1,3 @@
--- Переключение режима полной стопки: замена лоадера, перенос настроек и
--- лубриканта AAI, клавиша, вставка настроек, чертёж.
-
 local f = require('tests.ingame.fixture')
 local switch = require('runtime.switch')
 
@@ -57,7 +54,7 @@ describe('переключение', function()
     entity.loader_belt_stack_size_override = 2
     entity.health = entity.max_health / 2
     entity.get_wire_connector(RED, true).connect_to(combinator.get_wire_connector(RED, true))
-    local behavior = entity.get_or_create_control_behavior() --[[@as LuaLoaderControlBehavior]]
+    local behavior = entity.get_or_create_control_behavior()
     behavior.circuit_enable_disable = true
     behavior.circuit_condition = { first_signal = { type = 'item', name = 'iron-plate' }, comparator = '>', constant = 5 }
 
@@ -72,7 +69,7 @@ describe('переключение', function()
     assert(math.abs(new.health - new.max_health / 2) < 0.01, 'здоровье')
     local connector = new.get_wire_connector(RED, false)
     assert(connector and connector.connection_count == 1, 'провод потерян')
-    local new_behavior = new.get_control_behavior() --[[@as LuaLoaderControlBehavior]]
+    local new_behavior = new.get_control_behavior()
     assert(new_behavior and new_behavior.circuit_enable_disable, 'условие сети потеряно')
   end)
 
@@ -111,7 +108,7 @@ describe('переключение', function()
     ghost.loader_belt_stack_size_override = 2
     ghost.tags = { mark = 7 }
     ghost.get_wire_connector(RED, true).connect_to(combinator.get_wire_connector(RED, true))
-    local behavior = ghost.get_or_create_control_behavior() --[[@as LuaLoaderControlBehavior]]
+    local behavior = ghost.get_or_create_control_behavior()
     behavior.circuit_enable_disable = true
 
     local new = switch.switch_to(ghost, false)
@@ -127,7 +124,7 @@ describe('переключение', function()
     assert(new.tags and new.tags.mark == 7, 'метки')
     local connector = new.get_wire_connector(RED, false)
     assert(connector and connector.connection_count == 1, 'провод потерян')
-    local new_behavior = new.get_control_behavior() --[[@as LuaLoaderControlBehavior]]
+    local new_behavior = new.get_control_behavior()
     assert(new_behavior and new_behavior.circuit_enable_disable, 'условие сети потеряно')
 
     local back = switch.switch_to(new, true)

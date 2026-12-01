@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { asRecord, asString, asStringArray } from './docs-model.ts';
+import { asRecord, isId, nonempty, singleLine } from './docs-model.ts';
 
 test('asRecord принимает только объект', () => {
   assert.deepEqual(asRecord({ a: 1 }), { a: 1 });
@@ -12,22 +12,17 @@ test('asRecord принимает только объект', () => {
   assert.equal(asRecord(undefined), null);
 });
 
-test('asString принимает только строку', () => {
-  assert.equal(asString('x'), 'x');
-  assert.equal(asString(''), '');
-  assert.equal(asString(42), null);
-  assert.equal(asString(null), null);
-  assert.equal(asString(['x']), null);
+test('nonempty distinguishes prose from a blank or a non-string', () => {
+  assert.ok(nonempty('first\nsecond'));
+  for (const value of ['', ' \t\n', 42, null, ['text']]) assert.equal(nonempty(value), false);
 });
 
-test('asStringArray отбрасывает нестроковые элементы', () => {
-  assert.deepEqual(asStringArray(['a', 1, null, 'b']), ['a', 'b']);
-  assert.deepEqual(asStringArray([]), []);
+test('index descriptions must fit on one line', () => {
+  assert.ok(singleLine('One line'));
+  for (const value of ['first\nsecond', 'first\rsecond', '   ', null]) assert.equal(singleLine(value), false);
 });
 
-test('asStringArray на не-массиве возвращает пустой массив', () => {
-  assert.deepEqual(asStringArray('a'), []);
-  assert.deepEqual(asStringArray(null), []);
-  assert.deepEqual(asStringArray(undefined), []);
-  assert.deepEqual(asStringArray({ 0: 'a' }), []);
+test('IDs are stable kebab-case keys, not filenames, paths or arbitrary strings', () => {
+  for (const value of ['x', '2-1', 'toolchain-02']) assert.ok(isId(value));
+  for (const value of ['A', '', '../x', 'x-', 'a--b', 'x.yml', ['x'], undefined]) assert.equal(isId(value), false);
 });

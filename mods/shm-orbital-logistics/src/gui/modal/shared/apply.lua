@@ -1,17 +1,3 @@
--- Domain application path of the detail area: the v2 filters of one
--- platform. Game-coupled on purpose: the feat layer owns domain actions;
--- components call these from their action handlers, never from render.
---
--- Every edit is applied and shown in the tick of the click: the edit goes
--- to the registry (the source of truth) and the gui model is rebuilt right
--- away, through the hook the model module installs at load. require inside
--- an event handler is forbidden in simulations, hence the hooks.
---
--- Items live in blocks of a filter: an inline list or a link to a vanilla
--- logistic group of the force (prototypes/vanilla_groups). A board edit of
--- a linked block writes the group itself, through a temporary member
--- section on the hub.
-
 local filters = require('prototypes.filters')
 local vanilla_groups = require('prototypes.vanilla_groups')
 local board_layout = require('src.gui.modal.shared.board_layout')
@@ -21,24 +7,13 @@ local SERVICE_MARK = '⚙ Orbital Logistics'
 
 local apply = {}
 
---- Проводится модулем модели при загрузке: пересобрать снимок силы сейчас.
 apply.refresh_force = nil
-
---- Проводится модулем движка при загрузке: элемент по имени в окне игрока —
---- чтобы поставить фокус в поле, появившееся после клика.
 apply.find_element = nil
-
---- Проводятся модулем движка при загрузке: всплывающие окна игрока — окно
---- количества (feat/amount_gui) и окно «Изменить логистическую группу»
---- (feat/group_gui) — открыть с пропсами, закрыть оба, найти открытое.
 apply.mount_amount = nil
 apply.mount_group = nil
 apply.unmount_amount = nil
 apply.popup_element = nil
 
--- Очередь фокуса: player index -> { { name = ..., tick = ... } }. Поле имени
--- появляется только после клика по карандашу, поэтому фокус ставится на
--- следующем тике, когда элемент уже создан.
 local focus_queue = {}
 
 local function platform_of(player, index)
@@ -67,7 +42,6 @@ local function registry_assignment(platform_index, id)
   return entry and entry.filters[id] or nil
 end
 
---- Запись блока фильтра по индексу.
 local function block_of(platform_index, id, index)
   local filter = registry_assignment(platform_index, id)
   if not filter or type(index) ~= 'number' then
@@ -76,8 +50,6 @@ local function block_of(platform_index, id, index)
   return filter, filters.blocks_of(filter)[index]
 end
 
---- Предметы блока сейчас: встроенный блок хранит их сам, блок с ванильной
---- группой читает её фильтры (группы нет — пусто).
 function apply.block_items(platform, block)
   if block.group then
     return vanilla_groups.read(platform.hub.force, block.group) or {}
@@ -85,9 +57,6 @@ function apply.block_items(platform, block)
   return block.items or {}
 end
 
---- Создаёт пустой фильтр v2 с именем по умолчанию: данные карты, поэтому имя
---- нейтральное английское, как у служебной группы мода. Один встроенный
---- блок без предметов.
 function apply.assignment_add(player, platform_index)
   local platform = platform_of(player, platform_index)
   if not platform then
@@ -102,9 +71,6 @@ function apply.assignment_add(player, platform_index)
   refresh_model(player)
 end
 
---- Правка фильтра: патч накладывается на запись реестра, а не на снимок
---- панели — два действия в одном тике не затирают друг друга. Поля с false
---- требуют явной проверки на nil.
 function apply.assignment_patch(player, platform_index, id, patch)
   local platform = platform_of(player, platform_index)
   local filter = platform and registry_assignment(platform.index, id)
@@ -127,8 +93,6 @@ function apply.assignment_patch(player, platform_index, id, patch)
   refresh_model(player)
 end
 
---- Удаляет фильтр: секции, пустые группы и запись реестра. Ванильные
---- группы, на которые ссылались его блоки, остаются в силе.
 function apply.assignment_remove(player, platform_index, id)
   local platform = platform_of(player, platform_index)
   if not platform then
@@ -138,13 +102,10 @@ function apply.assignment_remove(player, platform_index, id)
   refresh_model(player)
 end
 
---- Игрок набрал имя — применяется на каждой букве, как и минимум на доске.
 function apply.name_typed(player_index, platform_index, id, text)
   apply.assignment_patch(game.get_player(player_index), platform_index, id, { name = text })
 end
 
---- Идентификатор назначения события: тег элемента (assignment) либо ключ
---- дочернего компонента, начинающийся с роли и идентификатора ("v2from2").
 function apply.assignment_id(event, role)
   local tags = event.element and event.element.tags
   if tags and tags.assignment then
@@ -156,8 +117,6 @@ function apply.assignment_id(event, role)
   return nil
 end
 
---- Правка из события панели. `role` — префикс ключа дочернего компонента,
---- пустая строка — у элемента самого компонента (тег assignment).
 function apply.event_patch(player, platform_index, event, role, changes)
   local id = apply.assignment_id(event, role)
   if id ~= nil then
@@ -165,7 +124,6 @@ function apply.event_patch(player, platform_index, event, role, changes)
   end
 end
 
---- Выбранные пикером места — множеством имён.
 function apply.place_set(event)
   local set = {}
   for _, name in ipairs(event.payload.selected) do
@@ -174,8 +132,6 @@ function apply.place_set(event)
   return set
 end
 
---- Предметы доски из её события: строки без имени пропускаются; качество
---- записи переносится (без поля — обычное).
 function apply.board_items(event)
   local items = {}
   for _, entry in ipairs(event.payload.items) do
@@ -186,11 +142,6 @@ function apply.board_items(event)
   return items
 end
 
---- Новые предметы блока: встроенный блок хранит их в реестре, блок с
---- ванильной группой пишет их в группу через временного участника на хабе.
---- Один предмет — одно назначение (specs/orbital-assignment-logic.md):
---- предмет, занятый другим назначением платформы, не добавляется — панель
---- предупреждает красной строкой. true — записано.
 function apply.board_set(player, platform_index, id, index, items)
   local platform = platform_of(player, platform_index)
   local _, block = block_of(platform_index, id, index)
@@ -211,8 +162,6 @@ function apply.board_set(player, platform_index, id, index, items)
   return true
 end
 
---- Предметы, занятые другим назначением платформы, в это назначение не
---- идут: запись предупреждения и пересборка модели. true — отказано.
 function apply.reject_foreign(player, platform, id, items)
   local foreign = filters.foreign_items(platform, id, items)
   local key, holder = next(foreign)
@@ -228,9 +177,6 @@ function apply.reject_foreign(player, platform, id, items)
   return true
 end
 
---- Перенос предмета на доске блока с позиции `from` на `to` (перетаскивание
---- с зажатой кнопкой): раскладка читается из блока, а не из снимка панели.
---- true — предмет переставлен.
 function apply.board_move(player, platform_index, id, index, from, to)
   local platform = platform_of(player, platform_index)
   local _, block = block_of(platform_index, id, index)
@@ -242,13 +188,6 @@ function apply.board_move(player, platform_index, id, index, from, to)
   return true
 end
 
---- Выбор предмета в пустом слоте: пара «предмет + качество» ложится на слот
---- с нулём, и окно количества открывается сразу — как пристыкованная полоса
---- числа в окне выбора игры (решение владельца 2026-11-28). Качество
---- приходит от выбора игры; nil — обычное (решение владельца 2026-11-29:
---- фильтры любого качества). `cursor` — экранная точка нажатия на слот, окно
---- встаёт под ней. Пара, занятая другим назначением платформы, не
---- добавляется — окно не открывается.
 function apply.board_pick(player, platform_index, id, index, name, quality, pos, cursor)
   local platform = platform_of(player, platform_index)
   local _, block = block_of(platform_index, id, index)
@@ -263,10 +202,6 @@ function apply.board_pick(player, platform_index, id, index, name, quality, pos,
   apply.open_amount(player, platform_index, id, index, pos, cursor)
 end
 
---- Новое качество предмета на позиции слота — из окна количества. Такая же
---- пара на другом слоте этого блока не пишется; пара, занятая другим
---- назначением платформы, не пишется — панель предупреждает. true —
---- качество записано.
 function apply.board_quality(player, platform_index, id, index, pos, quality)
   local platform = platform_of(player, platform_index)
   local _, block = block_of(platform_index, id, index)
@@ -277,9 +212,6 @@ function apply.board_quality(player, platform_index, id, index, pos, quality)
   return apply.board_set(player, platform_index, id, index, updated)
 end
 
---- Другой предмет (имя, качество) на позиции слота — из ячейки окна
---- количества. true — записано; false — пара та же, лежит на другом слоте
---- блока или занята другим назначением платформы.
 function apply.board_swap(player, platform_index, id, index, pos, name, quality)
   local platform = platform_of(player, platform_index)
   local _, block = block_of(platform_index, id, index)
@@ -290,7 +222,6 @@ function apply.board_swap(player, platform_index, id, index, pos, name, quality)
   return apply.board_set(player, platform_index, id, index, updated)
 end
 
---- Новый минимум предмета на позиции слота — окно количества.
 function apply.board_min(player_index, platform_index, id, index, pos, value)
   local player = game.get_player(player_index)
   local platform = player and platform_of(player, platform_index) or nil
@@ -301,9 +232,6 @@ function apply.board_min(player_index, platform_index, id, index, pos, value)
   end
 end
 
---- Окно количества предмета на слоте: предмет с качеством, текущий минимум,
---- размер стака (ползунок идёт стопками) и экранная точка клика — окно
---- встаёт рядом со слотом.
 function apply.open_amount(player, platform_index, id, index, pos, cursor)
   local platform = platform_of(player, platform_index)
   local _, block = block_of(platform_index, id, index)
@@ -323,14 +251,12 @@ function apply.open_amount(player, platform_index, id, index, pos, cursor)
   })
 end
 
---- Закрыть всплывающее окно игрока (количество или группа).
 function apply.close_amount(player_index)
   if apply.unmount_amount then
     apply.unmount_amount(player_index)
   end
 end
 
---- Клик вне всплывающего окна закрывает его; клик внутри — действие окна.
 function apply.click_outside_popup(player_index, element)
   if not apply.popup_element then
     return
@@ -349,8 +275,6 @@ function apply.click_outside_popup(player_index, element)
   apply.close_amount(player_index)
 end
 
---- Ещё одна группа в назначении: безымянная, пустая, включённая. Групп может
---- быть сколько угодно; пустые остаются, пока их не снимут урной.
 function apply.block_add(player, platform_index, id)
   local filter = registry_assignment(platform_index, id)
   if not filter then
@@ -361,9 +285,6 @@ function apply.block_add(player, platform_index, id)
   apply.assignment_patch(player, platform_index, id, { blocks = blocks })
 end
 
---- Убрать группу из назначения урной — любую, включая последнюю и пустую:
---- назначение остаётся без групп, кнопка «Добавить группу» — на месте.
---- Ванильная группа, на которую ссылался блок, остаётся в силе.
 function apply.block_remove(player, platform_index, id, index)
   local filter = registry_assignment(platform_index, id)
   if not filter or type(index) ~= 'number' then
@@ -374,8 +295,6 @@ function apply.block_remove(player, platform_index, id, index)
   apply.assignment_patch(player, platform_index, id, { blocks = blocks })
 end
 
---- Включение блока. Включённый блок с предметом, занятым другим
---- назначением платформы, не включается — панель предупреждает.
 function apply.block_active(player, platform_index, id, index, active)
   local filter = registry_assignment(platform_index, id)
   local blocks = filter and filters.copy_blocks(filter) or nil
@@ -391,7 +310,6 @@ function apply.block_active(player, platform_index, id, index, active)
   apply.assignment_patch(player, platform_index, id, { blocks = blocks })
 end
 
---- Блоки всех назначений силы со ссылкой на группу `name`.
 local function each_linked_block(force, name, visit)
   for _, other in pairs(force.platforms) do
     local entry = other.valid and other.hub and other.hub.valid and storage.v2 and storage.v2[other.index] or nil
@@ -407,7 +325,6 @@ local function each_linked_block(force, name, visit)
   end
 end
 
---- Переписать блок с группой: ссылка и предметы — в записи реестра.
 local function link_block(player, platform_index, id, index, name, items)
   local filter = registry_assignment(platform_index, id)
   local blocks = filter and filters.copy_blocks(filter) or nil
@@ -420,8 +337,6 @@ local function link_block(player, platform_index, id, index, name, items)
   return true
 end
 
---- Предметы блока сейчас — отдельной копией (записи реестра и фильтры
---- ванильной группы не мутируются).
 local function copy_items(items)
   local copy = {}
   for position, entry in ipairs(items or {}) do
@@ -430,12 +345,6 @@ local function copy_items(items)
   return copy
 end
 
---- Имя группы блока из окна «Изменить логистическую группу» — как у секции
---- хаба. Пустое имя: группа блока отпускается, её предметы остаются в
---- блоке. Имя существующей группы: блок подключается к ней и берёт её
---- фильтры. Незнакомое имя: новая группа с предметами блока; с `whole`
---- (Ctrl при подтверждении) группа блока переименовывается целиком — у
---- всех участников силы. false — на хабе не хватило секций.
 function apply.group_set(player, platform_index, id, index, text, whole)
   local platform = platform_of(player, platform_index)
   local filter, block = block_of(platform_index, id, index)
@@ -451,8 +360,6 @@ function apply.group_set(player, platform_index, id, index, text, whole)
     return link_block(player, platform_index, id, index, nil, copy_items(items))
   end
   if platform.hub.force.get_logistic_group(name) then
-    -- One item — one assignment: a group that brings an item kept by
-    -- another assignment of this platform is not linked; the pane warns.
     local linked = vanilla_groups.read(platform.hub.force, name) or {}
     if apply.reject_foreign(player, platform, id, linked) then
       return false
@@ -468,9 +375,6 @@ function apply.group_set(player, platform_index, id, index, text, whole)
   return link_block(player, platform_index, id, index, name, nil)
 end
 
---- «Удалить логистическую группу» из окна: группа уходит у всей силы, а
---- блоки всех назначений, ссылавшиеся на неё, остаются с её предметами как
---- безымянные — как осиротевшие секции хаба. false — группы нет.
 function apply.group_delete(player, name)
   local force = player.force
   local group = type(name) == 'string' and force.get_logistic_group(name) or nil
@@ -481,8 +385,6 @@ function apply.group_delete(player, name)
   vanilla_groups.busy = true
   force.delete_logistic_group(name)
   vanilla_groups.busy = false
-  -- Осиротевшие блоки остаются с предметами группы как безымянные; предмет,
-  -- занятый другим назначением, остаётся за назначением с меньшим номером.
   each_linked_block(force, name, function(other, filter, candidate)
     candidate.group = nil
     candidate.items = copy_items(items)
@@ -492,8 +394,6 @@ function apply.group_delete(player, name)
   return true
 end
 
---- Группы силы, которые предлагает окно «Изменить логистическую группу»:
---- всё, кроме служебных групп самого мода (групп назначений).
 function apply.player_groups(platform)
   local groups = {}
   for _, name in ipairs(vanilla_groups.names(platform.hub.force)) do
@@ -504,8 +404,6 @@ function apply.player_groups(platform)
   return groups
 end
 
---- Окно «Изменить логистическую группу» блока: текущее имя, группы силы и
---- точка клика по карандашу — окно встаёт рядом с ней.
 function apply.open_group(player, platform_index, id, index, cursor)
   local platform = platform_of(player, platform_index)
   local _, block = block_of(platform_index, id, index)
@@ -520,8 +418,6 @@ function apply.open_group(player, platform_index, id, index, cursor)
   })
 end
 
---- Переименовать ванильную группу блока: участники силы переходят на новое
---- имя, ссылки реестра — тоже. false — имя занято, пусто или прежнее.
 function apply.block_rename(player, platform_index, id, index, text)
   local platform = platform_of(player, platform_index)
   local _, block = block_of(platform_index, id, index)
@@ -545,15 +441,12 @@ function apply.block_rename(player, platform_index, id, index, text)
   return true
 end
 
---- Поставить фокус в элемент, который появится после этого клика.
 function apply.focus(player_index, name)
   local queue = focus_queue[player_index] or {}
   queue[#queue + 1] = { name = name, tick = game.tick }
   focus_queue[player_index] = queue
 end
 
---- Каждый тик: фокус в элементы, созданные после клика. Запрос ждёт
---- элемент FOCUS_TTL тиков, затем снимается.
 function apply.on_tick()
   for player_index, queue in pairs(focus_queue) do
     local player = game.get_player(player_index)

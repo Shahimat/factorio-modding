@@ -1,13 +1,7 @@
--- Наблюдения за ванильными передачами 2.1 по матрице V-01…V-09 из ТЗ
--- `specs/27102026_spec_orbital_logistics.md`, раздел 9. Сценарий почти везде
--- один: поставщик A с предметом, получатель B на той же орбите запрашивает
--- предмет с платформ, и смотрим, приедет ли он и за сколько тиков.
-
 local f = require('tests.fixture')
 
 local WANT = 50
 
---- B запрашивает WANT с платформ над Нависом, ждём доставку.
 local function expect_transfer(id, a_hub, label, after)
   local _, b_hub = f.platform('b')
   f.request(b_hub, WANT, { from = 'platforms', import_from = f.PLANET })
@@ -163,9 +157,6 @@ describe('ванильные передачи 2.1', function()
     expect_transfer('V-06c', a, 'груз из vulcanus, флаг выкл, есть 500')
   end)
 
-  -- Наблюдения V-01b и V-04d подсказывают замок: запрос с источником `all`
-  -- от текущей орбиты не отдаётся ни платформам, ни своей планете. Проверяем
-  -- обе стороны сразу, при наборе, равном запросу.
   for _, variant in ipairs({
     { id = 'V-06d', from = 'all' },
     { id = 'V-06e', from = 'platforms' },
@@ -181,8 +172,6 @@ describe('ванильные передачи 2.1', function()
     end)
   end
 
-  -- Замок контроллера: своя секция без группы с фильтром min = 0. Блокирует
-  -- ли такой фильтр отдачу, не трогая пользовательские секции.
   for _, variant in ipairs({
     { id = 'V-11a', cargo = nil, label = 'без других запросов' },
     { id = 'V-11b', cargo = { from = 'planet', import_from = 'vulcanus' }, label = 'рядом груз из vulcanus 500' },
@@ -203,8 +192,6 @@ describe('ванильные передачи 2.1', function()
     end)
   end
 
-  -- Замок без привязки к орбите: если он держит, на прилёте нет гонки между
-  -- ванилью и контроллером.
   for _, variant in ipairs({
     { id = 'V-11d', import_from = nil, label = 'пустой import_from' },
     { id = 'V-11e', import_from = 'vulcanus', label = 'import_from другой орбиты' },
@@ -234,9 +221,6 @@ describe('ванильные передачи 2.1', function()
     end)
   end
 
-  -- Как ваниль раскладывает дефицит, когда у предмета есть фильтр с планеты
-  -- и фильтр с платформ: склад D просит 1000 с планеты (ракет нет), держит
-  -- 700, и ему добавлен запрос с платформ. Сколько он наберёт с платформ.
   for _, variant in ipairs({
     { id = 'V-15a', planet = 1000, platforms = 300, label = 'planet 1000 + platforms 300' },
     { id = 'V-15b', planet = 1000, platforms = 100, label = 'planet 1000 + platforms 100' },
@@ -355,14 +339,14 @@ describe('ванильные передачи 2.1', function()
     surface.set_tiles(tiles)
     local combinator = surface.create_entity({ name = 'constant-combinator', position = { 7.5, 0.5 }, force = 'player' })
     assert(combinator, 'комбинатор не создан')
-    local behavior = combinator.get_or_create_control_behavior() --[[@as LuaConstantCombinatorControlBehavior]]
+    local behavior = combinator.get_or_create_control_behavior()
     behavior.get_section(1).set_slot(1, {
       value = { type = 'item', name = f.ITEM, quality = 'normal', comparator = '=' },
       min = 300,
     })
     local red = defines.wire_connector_id.circuit_red
     local connected = combinator.get_wire_connector(red, true).connect_to(hub.get_wire_connector(red, true))
-    local hub_behavior = hub.get_or_create_control_behavior() --[[@as LuaSpacePlatformHubControlBehavior]]
+    local hub_behavior = hub.get_or_create_control_behavior()
     pcall(function()
       hub_behavior.read_contents = false
     end)

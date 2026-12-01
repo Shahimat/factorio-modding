@@ -1,20 +1,3 @@
--- Feature component and root: the amount window of one board slot — a small
--- window next to the clicked slot with the item cell, the quality button, a
--- slider of whole stacks (ten notches: 0 to 9 stacks of the item), the value
--- field and the confirm button, like the count bar of the game's own item
--- chooser. A fresh root is mounted per opening (shared/apply passes the slot
--- in props); confirm — the button, Enter in the field or the Enter key while
--- the window is open (engine.confirm_amount) — writes the minimum through
--- shared/apply and the window goes away. The typed text is kept as typed:
--- only the slider rewrites the field.
--- The window is the second modal of a filter (decision of the owner,
--- 2026-11-29): its item cell is the game's own choice of an item with a
--- quality — a click on it opens the game's chooser again and changes the
--- item of the slot; the quality button is the game's own quality choice.
--- While the window is open the slot of the board stays highlighted. A pair
--- "item + quality" held by another assignment of the platform is not
--- written: the window shows the former one again.
-
 local gui = require('gui-engine.init')
 local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
@@ -36,7 +19,6 @@ local Amount = {
   end,
   actions = {
     slide = function(ctx, event)
-      -- The slider counts stacks; the value is the stack size times them.
       local value = math.max(0, math.floor(event.element.slider_value + 0.5)) * ctx.props.stack
       ctx:set('value', value)
       ctx:set('text', tostring(value))
@@ -44,15 +26,12 @@ local Amount = {
     typed = function(ctx, event)
       local raw = event.element.text
       local value = tonumber(raw)
-      -- An incomplete number keeps the last valid value.
       if value then
         ctx:set('value', math.max(0, math.floor(value)))
       end
       ctx:set('text', raw)
     end,
     swap = function(ctx, event)
-      -- Another item chosen in the cell: the slot takes the pair, the
-      -- window is opened again on it (the game's chooser keeps its value).
       local value = event.element.elem_value
       if not (type(value) == 'table' and value.name) then
         return
@@ -62,9 +41,6 @@ local Amount = {
       apply.open_amount(game.get_player(props.player), props.platform, props.assignment, props.block, props.pos, props.anchor)
     end,
     quality = function(ctx, event)
-      -- Another quality chosen: the slot takes it, unless the pair is held
-      -- by another assignment or sits on another slot of the block; the
-      -- window is opened again with what the slot holds now.
       local props = ctx.props
       local chosen = event.element.elem_value
       if chosen and chosen ~= props.quality then

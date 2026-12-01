@@ -14,7 +14,7 @@ function ttlDays(value: number | undefined): number {
 /** Канонические доказательства обнаруживаются через переносимую документацию, не личный список. */
 export async function cleanupUiArtifacts(repository: string, dryRun = true, ttlDaysOverride?: number) {
   const references = await referencedRunIds([
-    join(repository, 'docs'), join(repository, 'context'),
+    join(repository, '.oc'), join(repository, 'docs', 'explanation'),
     join(repository, 'README.md'), join(repository, 'CHANGELOG.md'),
     join(repository, 'packages', 'ui-test-engine', 'README.md'), join(repository, 'packages', 'gui-engine', 'README.md'),
   ]);

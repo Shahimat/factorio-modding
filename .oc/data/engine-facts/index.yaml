@@ -1,0 +1,24 @@
+key: engine-facts
+title: Наблюдения о движке Factorio
+summary: Результаты проверок игрового API по подсистемам, с версией игры, источником и границами наблюдения.
+namespace: engine
+skill: factorio-testing
+records:
+  - id: engine-data-stage
+    file: engine-data-stage.yml
+    summary: Стадии настроек и данных, фиксация чужих настроек, переработка и прототипы Space Age.
+  - id: engine-ghosts
+    file: engine-ghosts.yml
+    summary: События окна призрака, достройка игроком или роботом, замена и сохранение меток.
+  - id: engine-inserters
+    file: engine-inserters.yml
+    summary: Полная рука манипулятора, высота стопки, инвентари и перенос свойств при замене.
+  - id: engine-loaders
+    file: engine-loaders.yml
+    summary: Ожидание полной стопки у лоадеров, fast_replace и события для AAI Loaders.
+  - id: engine-space-platforms
+    file: engine-space-platforms.yml
+    summary: Логистика платформ, каденсы люков, стоимость чтений Lua и капсул, планетные запросы и статические секции.
+  - id: engine-ui-simulations
+    file: engine-ui-simulations.yml
+    summary: Ввод и снимки GUI в симуляции, окна игры, hover, жест переноса, клавишная пипетка и курсор в удалённом виде.

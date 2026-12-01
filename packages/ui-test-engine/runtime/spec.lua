@@ -280,8 +280,6 @@ function spec.new(options)
         runner.terminal_error = runner.terminal_error or "[e2e] terminal screenshot is only allowed in the final test of a process"
       end
       if runner.terminal_error then
-        -- Неверный terminal-план не запрашивает снимок. Обычный cleanup остаётся:
-        -- ошибку нельзя скрыть пропуском afterEach или разрушить GUI после request.
         local cleanup = {}
         for _, step in ipairs(runner.teardown) do
           if step.kind ~= "capture" then cleanup[#cleanup + 1] = step end

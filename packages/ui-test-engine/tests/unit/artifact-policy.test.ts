@@ -10,8 +10,9 @@ test('ttl override expires even fresh unprotected runs while protected and activ
   const repository = await mkdtemp(join(tmpdir(), 'shm-ui-cleanup-ttl-'));
   try {
     const root = join(repository, '.work', 'ui-test-engine');
-    await mkdir(join(repository, 'docs', 'behavior'), { recursive: true });
-    await writeFile(join(repository, 'docs', 'behavior', 'proof.yml'), 'evidence: .work/ui-test-engine/run-proof/report.json\n');
+    const cases = join(repository, '.oc', 'data', 'verification-cases');
+    await mkdir(cases, { recursive: true });
+    await writeFile(join(cases, 'proof.yml'), 'evidence: .work/ui-test-engine/run-proof/report.json\n');
     for (const id of ['run-proof', 'run-latest', 'run-active']) {
       await mkdir(join(root, id), { recursive: true });
       await writeFile(join(root, id, 'report.json'), JSON.stringify({runId: id, scenario: 'counter', displayScale: 1, passed: true}));
@@ -32,8 +33,9 @@ test('project cleanup discovers canonical proof references and never touches act
   try {
     const root = join(repository, '.work', 'ui-test-engine');
     const proofs = ['run-proof', 'run-engine-readme', 'run-gui-readme'];
-    await mkdir(join(repository, 'docs', 'behavior'), { recursive: true });
-    await writeFile(join(repository, 'docs', 'behavior', 'proof.yml'), 'evidence: .work/ui-test-engine/run-proof/report.json\n');
+    const explanation = join(repository, 'docs', 'explanation');
+    await mkdir(explanation, { recursive: true });
+    await writeFile(join(explanation, 'example.html'), '<p>Illustration: .work/ui-test-engine/run-proof/after.png</p>');
     for (const [name, id] of [['ui-test-engine', 'run-engine-readme'], ['gui-engine', 'run-gui-readme']] as const) {
       await mkdir(join(repository, 'packages', name), { recursive: true });
       await writeFile(join(repository, 'packages', name, 'README.md'), `.work/ui-test-engine/${id}/report.json\n`);

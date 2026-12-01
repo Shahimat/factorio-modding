@@ -1,15 +1,3 @@
--- Ванильные logistic-группы силы — источник предметов фильтра v2 (решение
--- владельца 2026-11-24: механика чисто ванильная). Группа живёт в силе и не
--- обязана быть подключена к хабу: LuaForce.create_logistic_group создаёт её
--- без участников, фильтры читаются прямо у группы, группа переживает уход
--- последнего участника (факты движка — engine-ui-simulations). Запись —
--- через временного участника на хабе платформы: add_section, запись
--- фильтров, remove_section в одном вызове. Правка участника меняет фильтры
--- группы для всех, как в окне хаба. Чистые части (предметы группы,
--- уникальное имя) покрыты юнит-тестами.
--- Пока идёт запись, `busy` просит обработчик слотов не пересобирать фильтры
--- по событиям промежуточных состояний.
-
 local vanilla_groups = {}
 
 local item = require('prototypes.item')
@@ -17,9 +5,6 @@ local item = require('prototypes.item')
 vanilla_groups.busy = false
 vanilla_groups.DEFAULT_NAME = 'Group'
 
---- Предметы из фильтров ванильной секции или группы: имя, качество (у
---- фильтра без качества — обычное) и минимум, позиция — номер слота;
---- порядок — по слотам.
 function vanilla_groups.items(filters)
   local items = {}
   for slot, filter in pairs(filters or {}) do
@@ -32,7 +17,6 @@ function vanilla_groups.items(filters)
   return items
 end
 
---- Уникальное имя группы по заготовке: «Заготовка», «Заготовка 2», …
 function vanilla_groups.unique_name(taken, base)
   local name = type(base) == 'string' and base or ''
   if name == '' then
@@ -48,7 +32,6 @@ function vanilla_groups.unique_name(taken, base)
   return name .. ' ' .. serial
 end
 
---- Имена групп силы множеством.
 function vanilla_groups.taken(force)
   local taken = {}
   for _, name in pairs(force.get_logistic_groups()) do
@@ -57,7 +40,6 @@ function vanilla_groups.taken(force)
   return taken
 end
 
---- Отсортированные имена групп силы.
 function vanilla_groups.names(force)
   local names = {}
   for _, name in pairs(force.get_logistic_groups()) do
@@ -67,7 +49,6 @@ function vanilla_groups.names(force)
   return names
 end
 
---- Предметы группы силы; nil — группы нет.
 function vanilla_groups.read(force, name)
   local group = force.get_logistic_group(name)
   if not group then
@@ -76,9 +57,6 @@ function vanilla_groups.read(force, name)
   return vanilla_groups.items(group.filters)
 end
 
---- Записывает предметы группы — создаёт группу, если её нет, — через
---- временного выключенного участника на хабе. false — на хабе не хватило
---- секций.
 function vanilla_groups.write(hub, name, items)
   local force = hub.force
   local created = force.get_logistic_group(name) == nil
@@ -104,14 +82,11 @@ function vanilla_groups.write(hub, name, items)
   end
   vanilla_groups.busy = false
   if not written and created then
-    -- Пустую группу, которую не удалось наполнить, не бросаем в списке силы.
     force.delete_logistic_group(name)
   end
   return written
 end
 
---- Новая группа с предметами; имя — уникальное по списку групп силы.
---- Возвращает имя или nil, если записать не удалось.
 function vanilla_groups.create(platform, base, items)
   local force = platform.hub.force
   local name = vanilla_groups.unique_name(vanilla_groups.taken(force), base)
@@ -121,9 +96,6 @@ function vanilla_groups.create(platform, base, items)
   return name
 end
 
---- Переименовывает группу: фильтры переносятся в новую группу, все
---- участники силы переходят на новое имя, старая группа удаляется. false —
---- новое имя занято или старой группы нет.
 function vanilla_groups.rename(platform, old, new)
   local force = platform.hub.force
   if old == new then

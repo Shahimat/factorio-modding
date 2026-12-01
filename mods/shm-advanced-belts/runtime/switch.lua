@@ -1,18 +1,3 @@
--- Переключение режима полной стопки в рантайме: замена лоадера, панель у
--- его окна, разбор клавиши и вставки настроек.
---
--- Режим — это прототип (`logic/variants.lua`), поэтому переключение — замена
--- сущности на месте через `fast_replace`. То, что `fast_replace` может не
--- перенести, снимается до замены и восстанавливается после. Старый лоадер
--- объявляется снесённым, новый — построенным: так моды с компаньонами
--- лоадера (AAI и его труба с лубрикантом) успевают убрать старое и
--- поставить новое, а лубрикант переносится в новую трубу. Призрак
--- переключается так же — заменой на призрак другого варианта.
---
--- Модуль обращается к игровому API и юнит-тестом не берётся; его проверяют
--- тесты внутри игры (`tests/ingame/`). `control.lua` только связывает
--- функции модуля с событиями.
-
 local names = require('logic.setting-names')
 local variants = require('logic.variants')
 
@@ -21,7 +6,6 @@ local switch = {}
 switch.WINDOW = 'shm_advanced_belts_full_stack_window'
 switch.SWITCH = 'shm_advanced_belts_full_stack_switch'
 
---- Смещение трубы AAI относительно лоадера — как в скрипте AAI.
 local PIPE_OFFSET = 1 / 32
 
 local function default_waiting()
@@ -36,24 +20,19 @@ local function is_loader_type(entity_type)
   return entity_type == 'loader' or entity_type == 'loader-1x1'
 end
 
---- Есть ли у прототипа пара другого режима.
 function switch.is_family(name)
   local base = variants.base_name(name)
   return prototypes.entity[base] ~= nil and prototypes.entity[variants.alt_name(base)] ~= nil
 end
 
---- @param entity LuaEntity
 local function is_ghost(entity)
   return entity.type == 'entity-ghost'
 end
 
---- Имя прототипа лоадера — у призрака имя того, что он изображает.
---- @param entity LuaEntity
 function switch.inner_name(entity)
   return is_ghost(entity) and entity.ghost_name or entity.name
 end
 
---- @param entity LuaEntity?
 function switch.is_switchable(entity)
   if not (entity and entity.valid) then
     return false
@@ -62,9 +41,6 @@ function switch.is_switchable(entity)
   return is_loader_type(entity_type) and switch.is_family(switch.inner_name(entity))
 end
 
---- У призрака нет здоровья, зато есть метки — их замена призрака не
---- переносит.
---- @param entity LuaEntity
 local function capture(entity)
   local ghost = is_ghost(entity)
   local filters = {}
@@ -82,7 +58,6 @@ local function capture(entity)
   }
 end
 
---- @param entity LuaEntity
 local function restore(entity, state)
   entity.loader_type = state.loader_type
   for i, filter in pairs(state.filters) do
@@ -101,8 +76,6 @@ local function restore(entity, state)
   end
 end
 
---- Скрытая труба AAI при лоадере, если она есть.
---- @param entity LuaEntity
 function switch.find_pipe(entity)
   local pipe_name = entity.name .. variants.PIPE_SUFFIX
   if prototypes.entity[pipe_name] == nil then
@@ -112,8 +85,6 @@ function switch.find_pipe(entity)
   return entity.surface.find_entity(pipe_name, { position.x, position.y + PIPE_OFFSET })
 end
 
---- Игроки, у которых открыта `entity`.
---- @param entity LuaEntity
 local function openers_of(entity)
   local openers = {}
   for _, player in pairs(game.connected_players) do
@@ -124,11 +95,6 @@ local function openers_of(entity)
   return openers
 end
 
---- Ставит на место `entity` вариант нужного режима. Возвращает новую
---- сущность (или ту же, если режим уже нужный) либо nil, если замена не
---- удалась — старая тогда остаётся.
---- @param entity LuaEntity
---- @param waiting boolean
 function switch.switch_to(entity, waiting)
   if switch.is_waiting(switch.inner_name(entity)) == waiting then
     return entity
@@ -174,10 +140,6 @@ function switch.switch_to(entity, waiting)
   return replacement
 end
 
---- Что делать с сущностью под курсором при нажатии клавиши:
---- `'switch'` — переключать, `'ignore'` — не наше дело, молча ничего.
---- @param entity LuaEntity?
---- @param force LuaForce
 function switch.classify(entity, force)
   if not switch.is_switchable(entity) or entity.force ~= force then
     return 'ignore'
@@ -185,7 +147,6 @@ function switch.classify(entity, force)
   return 'switch'
 end
 
---- @param entity LuaEntity
 local function announce(entity)
   local key = switch.is_waiting(switch.inner_name(entity)) and 'gui.shm-advanced-belts-message-full'
     or 'gui.shm-advanced-belts-message-instant'
@@ -196,23 +157,16 @@ local function announce(entity)
   end
 end
 
---- @param player LuaPlayer
---- @param key string
 local function refuse(player, key)
   player.create_local_flying_text({ text = { key }, create_at_cursor = true })
   player.play_sound({ path = 'utility/cannot_build' })
 end
 
---- Нажатие клавиши: переключает лоадер под курсором. Возвращает новую
---- сущность либо nil, если переключения не было. Призрак, как и в игре,
---- настраивается на любом расстоянии.
---- @param player LuaPlayer
 function switch.toggle_selected(player)
   local entity = player.selected
   if switch.classify(entity, player.force) ~= 'switch' then
     return nil
   end
-  --- @cast entity LuaEntity
   if not is_ghost(entity) and not player.can_reach_entity(entity) then
     refuse(player, 'cant-reach')
     return nil
@@ -224,9 +178,6 @@ function switch.toggle_selected(player)
   return replacement
 end
 
---- Вставка настроек: приёмник получает режим источника.
---- @param source LuaEntity
---- @param destination LuaEntity
 function switch.paste(source, destination)
   if not (switch.is_switchable(source) and switch.is_switchable(destination)) then
     return nil
@@ -234,10 +185,6 @@ function switch.paste(source, destination)
   return switch.switch_to(destination, switch.is_waiting(switch.inner_name(source)))
 end
 
---- Пересоздаёт панель режима для открытой сущности; для чужой — убирает.
---- Панель видна и на окне призрака (`ghost_mode = 'both'`).
---- @param player LuaPlayer
---- @param entity LuaEntity?
 function switch.refresh_gui(player, entity)
   local window = player.gui.relative[switch.WINDOW]
   if window then
@@ -246,7 +193,6 @@ function switch.refresh_gui(player, entity)
   if not switch.is_switchable(entity) then
     return
   end
-  --- @cast entity LuaEntity
   local frame = player.gui.relative.add({
     type = 'frame',
     name = switch.WINDOW,
@@ -267,26 +213,14 @@ function switch.refresh_gui(player, entity)
   })
 end
 
---- Постройка сущности, в том числе достройка призрака: окно призрака игра
---- переводит на построенное без `on_gui_opened`, и панель обновляется
---- здесь — у всех, у кого эта сущность открыта.
---- @param entity LuaEntity
 function switch.on_built(entity)
   for _, player in ipairs(openers_of(entity)) do
     switch.refresh_gui(player, entity)
   end
 end
 
---- Призраки лоадеров с парой на месте постройки из руки, по игрокам. Живут
---- от `on_pre_build` до `on_built_entity` того же тика, поэтому не в
---- `storage`.
 local pending = {}
 
---- Перед постройкой из руки: запоминает призраки лоадеров с парой на месте
---- постройки. Игра строит поверх призрака то, что указано в предмете, —
---- исходный вариант, — и режим призрака потерялся бы.
---- @param player LuaPlayer
---- @param position MapPosition
 function switch.on_pre_build(player, position)
   local found = {}
   local area = { { position.x - 1, position.y - 1 }, { position.x + 1, position.y + 1 } }
@@ -298,11 +232,6 @@ function switch.on_pre_build(player, position)
   pending[player.index] = found
 end
 
---- Постройка из руки: если на этом месте стоял призрак другого варианта
---- того же лоадера, построенное переключается в режим призрака, окно
---- призрака открывается на нём. Возвращает итоговую сущность.
---- @param player LuaPlayer
---- @param entity LuaEntity
 function switch.on_player_built(player, entity)
   local found = pending[player.index]
   pending[player.index] = nil
@@ -328,19 +257,14 @@ function switch.on_player_built(player, entity)
   return entity
 end
 
---- Щелчок переключателя в панели: ставит режим по его положению открытому
---- лоадеру. Возвращает новую сущность либо nil.
---- @param player LuaPlayer
---- @param element LuaGuiElement
 function switch.on_switch_changed(player, element)
   if player.opened_gui_type ~= defines.gui_type.entity then
     return nil
   end
-  local entity = player.opened --[[@as LuaEntity?]]
+  local entity = player.opened
   if not switch.is_switchable(entity) then
     return nil
   end
-  --- @cast entity LuaEntity
   local replacement = switch.switch_to(entity, element.switch_state == 'right')
   if replacement then
     announce(replacement)

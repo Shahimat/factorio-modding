@@ -1,9 +1,3 @@
--- Clean expand/collapse widget: owns only the expanded flag and the toggle
--- look. The body comes in as a display-only view fragment: native elements
--- inside it cannot carry actions, because actions resolve against the
--- Collapsible instance; interactive content belongs to a child component.
--- Toggling emits `toggled` with the new expanded flag for the owner.
-
 local gui = require('gui-engine.init')
 local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')

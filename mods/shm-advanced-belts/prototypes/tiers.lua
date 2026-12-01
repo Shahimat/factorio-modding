@@ -1,7 +1,3 @@
--- Сборка тиров в `data-updates`: ленты, подземки, сплиттеры, технологии,
--- цепочка улучшений и лоадеры AAI. Конфигурацию собирает `logic/tiers.lua`,
--- здесь только запись в `data.raw`.
-
 local defaults = require('logic.defaults')
 local graphics = require('logic.graphics')
 local tiers = require('logic.tiers')
@@ -22,7 +18,6 @@ local function player_settings()
   return result
 end
 
---- Копия прототипа турбо под тир: имя, разборка, перекраска.
 local function copy_entity(entity_type, source, name, entry)
   local copy = table.deepcopy(data.raw[entity_type][source])
   local tint = tiers.color01(entry.color)
@@ -120,7 +115,6 @@ local function build_tier(entry, position)
   recycling.generate({ n.belt, n.underground, n.splitter })
 end
 
---- Лоадер AAI тира через `AAILoaders.make_tier`.
 local function build_loader(entry)
   local n = entry.names
   local previous_loader = data.raw.item[entry.previous.loader] and entry.previous.loader or nil
@@ -160,8 +154,6 @@ local function build_loader(entry)
     recipe = loader_recipe(entry.recipes.loader),
     unlubricated_recipe = loader_recipe(entry.recipes.loader_expensive),
     next_upgrade = entry.next and entry.next.loader or nil,
-    -- Своё имя «<Тир> погрузчик» вместо шаблона AAI «<лента> погрузчик»;
-    -- AAI отдаёт его и предмету, рецепту и технологии лоадера.
     localised_name = { 'entity-name.' .. n.loader },
   })
   if made and made.recipe then
@@ -175,7 +167,6 @@ local function link_upgrades(first)
   data.raw.splitter[tiers.TURBO.splitter].next_upgrade = first.names.splitter
 end
 
---- Собирает все включённые тиры. `overrides` — переопределения из API.
 function build.run(overrides)
   local configs = tiers.merge(defaults.TIERS, player_settings(), overrides)
   local entries = tiers.resolve(configs, defaults.TURBO_PACKS)

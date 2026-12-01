@@ -3,7 +3,6 @@ local RENDER = require("gui-engine.render")
 
 local fake = {}
 
--- Adapter-interface double only. Real LuaGuiElement behavior is covered by E2E.
 function fake.new(player_index)
   local adapter = {writes = 0, creates = 0}
   local parent = {object_name = "LuaGuiElement", valid = true, player_index = player_index or 1, children = {}}

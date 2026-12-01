@@ -1,16 +1,7 @@
--- Последний наведённый элемент игрока среди элементов, поднимающих события
--- наведения (доска, накладки, пикеры, остановки маршрута). Клавишный custom
--- input (пипетка, Q) не сообщает элемент под курсором — только кнопки мыши
--- дают `element` (engine-ui-simulations); пипетка читает элемент отсюда.
--- Уход курсора с элемента снимает его.
-
 local hover = {}
 
--- player index -> { element = LuaGuiElement }
 local last = {}
 
---- Жив ли ещё сохранённый элемент: обращение к уничтоженному элементу
---- ловится — событие наведения может прийти последним перед пересозданием.
 local function alive(entry)
   local ok, valid = pcall(function() return entry.element.valid end)
   return ok and valid == true
@@ -27,7 +18,6 @@ function hover.leave(player_index, element)
   end
 end
 
---- Последний наведённый элемент или nil (в том числе когда он уничтожен).
 function hover.last(player_index)
   local entry = last[player_index]
   if entry and alive(entry) then

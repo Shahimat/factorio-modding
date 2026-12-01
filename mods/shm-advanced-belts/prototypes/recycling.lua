@@ -1,8 +1,3 @@
--- Рецепты переработки для прототипов мода. В 2.1 их порождает базовый мод
--- `recycler` в своём `data-updates`, то есть раньше стадий этого мода:
--- созданное позже и изменённое позже он не видит, и переработку надо
--- собирать самим.
-
 local lib = require('__recycler__.recycling')
 
 local recycling = {}
@@ -21,9 +16,6 @@ local function remove_unlock(recipe_name)
   tech.effects = kept
 end
 
---- (Пере)собирает переработку рецептов по их именам. Старый рецепт
---- переработки и его открытие удаляются: генератор `recycler` добавил бы
---- второе открытие рядом с первым.
 function recycling.generate(recipe_names)
   for _, name in ipairs(recipe_names) do
     local recipe = data.raw.recipe[name]

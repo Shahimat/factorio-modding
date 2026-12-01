@@ -1,4 +1,3 @@
--- Ordinary-map capability driver, not a mod GUI acceptance scenario.
 local options = require("run-options")
 local scenario = require("scenario")
 local player
