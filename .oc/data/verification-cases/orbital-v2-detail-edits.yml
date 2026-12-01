@@ -556,3 +556,10 @@ evidence:
   - date: "2026-12-01"
     source: run-hzoPE4
     result: "Негативный контроль orbital-v2 на той же сборке — FAIL, код 1: не переключилась радиокнопка снабжения и не снялся планетный запрос."
+  - date: "2026-12-01"
+    source: mods/shm-orbital-logistics/src/gui/modal/shared/apply.lua
+    result: >-
+      Обратное переключение «Прокси» в 1.0.2: в Lua 5.2 при старом proxy=true
+      вызов apply.event_patch с proxy=false передал в filters.set прежнее true.
+      Проверен аргумент записи, без Factorio. Нативный шаг «proxy» проверял
+      один клик и флаг хаба, а не повторное снятие флажка у того же склада.

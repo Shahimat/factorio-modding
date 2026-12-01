@@ -28,21 +28,11 @@ goals:
     summary: Очередь программ и целей по приоритету, с критериями и зависимостями.
 
 specs:
-  advanced-belts:
-    path: specs/25102026_spec_advanced_belts.md
-    mod_key: advanced-belts
-    mod_name: shm-advanced-belts
-    one_liner: Тиры лент и совместимые лоадеры.
   logistic-buildings:
     path: specs/03102026_spec_logistic_buildings.md
     mod_key: logistic-buildings
     mod_name: shm-logistic-buildings
     one_liner: Логистические здания.
-  orbital-logistics:
-    path: specs/27102026_spec_orbital_logistics.md
-    mod_key: orbital-logistics
-    mod_name: shm-orbital-logistics
-    one_liner: Склады и грузы космических платформ.
   orbital-assignment-logic:
     path: specs/orbital-assignment-logic.md
     mod_key: orbital-logistics

@@ -33,6 +33,9 @@ scenarios:
     then: >-
       предмет начинает действовать в том назначении, где был исключён, —
       предупреждение снимается
+  - given: пара «железная плита + обычное качество» уже принадлежит назначению №5
+    when: игрок вручную добавляет ту же пару в более раннее назначение №2
+    then: добавление отклонено с предупреждением; пара остаётся у №5
 check: |
   unit-тесты правила принадлежности (npm test -w shm-orbital-logistics,
   tests/unit/filters.test.lua: own_items, foreign_of), проба «one item one
@@ -40,9 +43,16 @@ check: |
   (node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite assignments),
   нативный профиль orbital-v2 (отказ через production-путь доски и красная
   строка панели)
-verified: true
-verified_at: "2026-11-29"
+verified: false
+verified_at: null
 verified_note: >-
+  Сверка 2026-12-01 с исходным требованием: обратный порядок номеров при
+  ручном добавлении не проходит. В Lua 5.2 `filters.foreign_of` для цели
+  №5 находит владельца №2, но для цели №2 пропускает владельца №5.
+  Вызов `apply.reject_foreign` с этими двумя назначениями также вернул
+  true для отказа №5 и false для №2. Unit-тест
+  `tests/unit/filters.test.lua` прямо ожидает пропуск. Это ограничение
+  реализации 1.0.2, не изменение ТЗ и не результат нового игрового прогона.
   Factorio 2.1.25 Linux x64, 2026-11-28. Правило — unit-тесты (tests/unit/
   filters.test.lua: меньший номер оставляет предмет себе, чужие предметы
   определяются по меньшему номеру). Проба «one item one assignment»
