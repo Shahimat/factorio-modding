@@ -423,7 +423,7 @@
 - Качество не выбирается, у слота нет маркера качества, счёт или секция хаба
   считают не то качество → `assignment_board_gui.lua` (пустой слот —
   `item-with-quality`), `feat/amount_gui.lua` (ячейка и кнопка качества),
-  `shared/board_layout.lua`, `prototypes/item.lua` (`key_of`),
+  `prototypes/board.lua`, `prototypes/item.lua` (`key_of`),
   `prototypes/filters.lua` (`write_section`); см. [orbital-v2-detail-edits].
 - Пипетка: Q над остановкой маршрута или планетой пикера не кладёт иконку
   планеты в руку, Q над слотом не берёт предмет, клик по пустому слоту не
@@ -441,7 +441,7 @@
 - После выбора предмета в пустом слоте окно числа не открылось, слот не
   подсвечен при открытом окне или подсветка не гаснет →
   `widget/assignment_board_gui.lua` (`press`, `choose`), `shared/apply.lua`
-  (`board_pick`), `src/gui/engine.lua` (`open_popup`, `close_amount`);
+  (`board_pick`), `src/gui/model.lua` (`highlight_amount`);
   см. [orbital-v2-detail-edits].
 - Окно количества открывается не под слотом, в углу экрана или поверх
   слота-источника → в углу всегда — тик мода не доходит до `place_popups`:
@@ -454,8 +454,8 @@
   (Enter)»; затем `feat/amount_gui.lua`, `shared/counts.lua`,
   `src/gui/events/on_confirm.lua`.
 - «Добавить группу» не добавляет группу, пропадает после добавления или
-  урна не снимает пустую группу → `shared/detail_views.lua` (`views.items`)
-  и `shared/apply.lua` (`block_add`, `block_remove`).
+  урна не снимает пустую группу → `feat/assignment_editor_gui.lua`,
+  `feat/assignment_group_gui.lua` и `prototypes/filters.lua` (`block_add`, `block_remove`).
 - Окно «Изменить логистическую группу» не открывается, в его списке служебные
   группы мода, имя не применяется, Ctrl не переименовывает всю группу или
   урна не удаляет группу → `feat/group_gui.lua`, `shared/apply.lua`
@@ -498,7 +498,7 @@
   группы с галочками.
 - Два назначения одной платформы просят один предмет или красной строки
   нет → [orbital-one-item-one-assignment], `filters.own_items`,
-  `apply.reject_foreign`; сообщите имена назначений и предмет.
+  `filters.reject_foreign`; сообщите имена назначений и предмет.
 - Время script на сотнях платформ — целые миллисекунды на тик →
   [orbital-dispatcher-fits-tick-budget], `prototypes/dispatcher.lua`
   (порции и бюджет), приложите строку использования времени и число

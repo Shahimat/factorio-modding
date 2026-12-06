@@ -5,38 +5,38 @@ local Radio = {
   name = 'Radio',
   props = {
     name = 'shm_ol_radio',
-    captions = {},
-    selected = 1,
+    field = '',
+    options = {},
     enabled = true,
     direction = 'horizontal',
   },
   actions = {
     change = function(ctx, event)
-      local index = event.element.tags.option
-      if index == nil then
+      local selected = event.element.tags.option
+      if selected == nil then
         return
       end
-      if index == ctx.props.selected then
+      if selected == ctx.props.selected then
         event.element.state = true
         return
       end
-      ctx:emit('changed', { selected = index })
+      ctx:emit('changed', { field = ctx.props.field, selected = selected })
     end,
   },
   render = function(ctx)
     local children = {}
-    for index, caption in ipairs(ctx.props.captions) do
+    for index, option in ipairs(ctx.props.options) do
       children[index] = {
-        type = 'radiobutton', name = ctx.props.name .. '__' .. index,
-        caption = caption, state = index == ctx.props.selected,
-        enabled = ctx.props.enabled,
+        type = 'radiobutton', key = tostring(option.value), name = ctx.props.name .. '__' .. index,
+        caption = option.caption, state = option.value == ctx.props.selected,
+        enabled = ctx.props.enabled, style = 'radiobutton',
         raise_hover_events = true,
-        tags = { option = index },
+        tags = { option = option.value },
         on_checked_state_changed = 'change',
       }
     end
     return {
-      type = 'flow', name = ctx.props.name, direction = ctx.props.direction,
+      type = 'flow', name = ctx.props.name, direction = ctx.props.direction, raise_hover_events = true,
       style_mods = ctx.props.direction == 'vertical'
         and { vertical_spacing = layout.GAP }
         or { horizontal_spacing = layout.SECTION_GAP, vertical_align = 'center' },

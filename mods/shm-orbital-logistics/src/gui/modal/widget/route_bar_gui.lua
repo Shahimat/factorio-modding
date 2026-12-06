@@ -5,17 +5,15 @@ local constants = require('src.gui.modal.shared.constants')
 
 local RouteBar = {
   name = 'RouteBar',
+  version = 2,
   props = {
     route = { stops = {}, loop = false },
     width = 0,
   },
   actions = {
     open = function(ctx, event)
-      local index = event.element.tags.route_stop
-      local stop = ctx.props.route.stops[index]
-      if stop then
-        ctx:emit('pressed', { index = index, name = stop.name })
-      end
+      local tags = event.element.tags
+      ctx:emit('pressed', { index = tags.route_stop, name = tags.route_place })
     end,
   },
   render = function(ctx)
@@ -31,25 +29,12 @@ local RouteBar = {
       }
     end
     local count = #route.stops
-    local function stop_node(index)
-      local stop = route.stops[index]
-      return {
-        type = 'sprite-button', name = 'shm_ol_route_planet', sprite = stop.sprite,
-        style = 'slot_button', toggled = route.active_stop == index,
-        tags = { route_stop = index, route_place = stop.name },
-        on_click = 'open',
-        raise_hover_events = true,
-        tooltip = route.active_stop == index
-          and { '', stop.label, '\n', { constants.PREFIX .. '.route-here' }, '\n', { constants.PREFIX .. '.route-open' } }
-          or { '', stop.label, '\n', { constants.PREFIX .. '.route-open' } },
-        style_mods = { size = layout.ROUTE_PLANET, padding = 0 },
-      }
-    end
-    local function arrow_node(from, closing, active)
+    local function arrow_node(from, closing)
       local stop = route.stops[from]
+      local active = route.active_leg == from
       local sprite = (closing and 'shm-ol-route-loop' or 'shm-ol-route-arrow') .. (active and '-active' or '')
       return {
-        type = 'sprite', name = 'shm_ol_route_arrow', sprite = sprite,
+        type = 'sprite', key = 'arrow', name = 'shm_ol_route_arrow', sprite = sprite,
         tags = { route_leg = from, route_loop = closing }, resize_to_sprite = false,
         tooltip = active and { constants.PREFIX .. '.route-flying', stop.label, route.stops[from % count + 1].label }
           or { '', stop.label, ' → ', route.stops[from % count + 1].label },
@@ -61,12 +46,24 @@ local RouteBar = {
       }
     end
     local function stop_cell(index, with_arrow)
-      local parts = { stop_node(index) }
+      local stop = route.stops[index]
+      local active = route.active_stop == index
+      local parts = {
+        {
+          type = 'sprite-button', key = 'stop', name = 'shm_ol_route_planet', sprite = stop.sprite,
+          style = 'slot_button', toggled = active, raise_hover_events = true,
+          tags = { route_stop = index, route_place = stop.name }, on_click = 'open',
+          tooltip = active
+            and { '', stop.label, '\n', { constants.PREFIX .. '.route-here' }, '\n', { constants.PREFIX .. '.route-open' } }
+            or { '', stop.label, '\n', { constants.PREFIX .. '.route-open' } },
+          style_mods = { size = layout.ROUTE_PLANET, padding = 0 },
+        },
+      }
       if with_arrow then
-        parts[#parts + 1] = arrow_node(index, index == count, route.active_leg == index)
+        parts[2] = arrow_node(index, index == count)
       end
       return {
-        type = 'flow', direction = 'horizontal',
+        type = 'flow', key = index, direction = 'horizontal',
         style_mods = {
           width = widths.cell,
           height = layout.ROUTE_PLANET,
@@ -82,9 +79,9 @@ local RouteBar = {
     if visible then
       local leading = (visible[1] - 2) % count + 1
       local cells = {{
-        type = 'flow', direction = 'horizontal',
+        type = 'flow', key = 'leading', direction = 'horizontal',
         style_mods = { width = layout.ROUTE_ARROW, height = layout.ROUTE_PLANET, vertical_align = 'center' },
-        children = { arrow_node(leading, false, route.active_leg == leading) },
+        children = { arrow_node(leading, false) },
       }}
       for _, index in ipairs(visible) do
         cells[#cells + 1] = stop_cell(index, true)

@@ -8,55 +8,51 @@ local pipette = require('src.gui.modal.shared.pipette')
 
 local item = require('prototypes.item')
 
-local function plain(items)
-  local copy = {}
-  for index, entry in ipairs(items or {}) do
-    copy[index] = board_layout.copy_entry(entry, entry.pos)
-  end
-  return copy
+local function reset_picker(ctx, pos)
+  local versions = ctx:get('picker_versions') or {}
+  versions[pos] = (versions[pos] or 0) + 1
+  ctx:set('picker_versions', versions)
 end
 
-local function tags_of(props, extra)
-  local tags = { board_slot = true }
-  for key, value in pairs(props.tags or {}) do
-    tags[key] = value
-  end
-  for key, value in pairs(extra) do
-    tags[key] = value
-  end
-  return tags
+local function editing_slot(props, pos, name, quality)
+  local editing = props.editing
+  if not editing or editing.pos ~= pos or editing.item ~= name or editing.quality ~= quality then return false end
+  if not editing.guard then return true end
+  local guard = props.block_guard
+  return guard ~= nil and guard.token == editing.guard.token and guard.group == editing.guard.group
 end
 
 local AssignmentBoard = {
   name = 'AssignmentBoard',
-  state = { bump = 0, pressed = false },
+  state = { picker_versions = {}, pressed = false },
   props = {
     name = 'shm_ol_board',
     items = {},
     live = {},
     accepts = true,
     available = {},
-    available_version = 0,
-    tags = {},
+    available_version = false,
+    platform_index = 0,
+    assignment_id = 0,
+    block_index = 0,
     enabled = true,
     columns = board_layout.COLUMNS,
     width = 0,
   },
   actions = {
     press = function(ctx, event)
+      local pos = event.element.tags.board_row
       if event.button == defines.mouse_button_type.left then
         local player = game.get_player(ctx.player_index)
         local hand = player and player.cursor_stack or nil
-        local held = hand and hand.valid_for_read and not pipette.is_proxy(hand.name)
-          and { name = hand.name, quality = hand.quality.name } or nil
-        if held then
-          ctx:set('bump', ctx:get('bump') + 1)
-          ctx:emit('picked', { name = held.name, quality = held.quality, pos = event.element.tags.board_row,
-            cursor = event.cursor_display_location })
+        if hand and hand.valid_for_read and not pipette.is_proxy(hand.name) then
+          reset_picker(ctx, pos)
+          ctx:set('pressed', false)
+          ctx:emit('picked', { name = hand.name, quality = hand.quality.name, pos = pos, cursor = event.cursor_display_location })
           return
         end
       end
-      ctx:set('pressed', { pos = event.element.tags.board_row, cursor = event.cursor_display_location })
+      ctx:set('pressed', { pos = pos, cursor = event.cursor_display_location })
     end,
     choose = function(ctx, event)
       local element = event.element
@@ -66,45 +62,53 @@ local AssignmentBoard = {
         return
       end
       local quality = type(value) == 'table' and value.quality or nil
-      ctx:set('bump', ctx:get('bump') + 1)
+      local pos = element.tags.board_row
+      reset_picker(ctx, pos)
       local pressed = ctx:get('pressed')
-      local cursor = pressed and pressed.pos == element.tags.board_row and pressed.cursor or nil
+      local cursor = pressed and pressed.pos == pos and pressed.cursor or nil
       ctx:set('pressed', false)
-      ctx:emit('picked', { name = name, quality = quality, pos = element.tags.board_row, cursor = cursor })
+      ctx:emit('picked', { name = name, quality = quality, pos = pos, cursor = cursor })
     end,
     slot = function(ctx, event)
-      local pos = event.element.tags.board_row
+      local tags = event.element.tags
+      local slot = { pos = tags.board_row, expected_name = tags.board_item, expected_quality = tags.board_quality }
       if event.button == defines.mouse_button_type.right then
-        local removed = board_layout.remove(plain(ctx.props.items), pos)
-        if removed then
-          ctx:emit('changed', { items = removed })
-        end
+        ctx:emit('remove', slot)
         return
       end
-      ctx:emit('edit', { pos = pos, cursor = event.cursor_display_location })
+      slot.cursor = event.cursor_display_location
+      ctx:emit('edit', slot)
     end,
   },
   render = function(ctx)
     local items = ctx.props.items or {}
-    local bump = ctx:get('bump')
+    local versions = ctx:get('picker_versions') or {}
     local columns = ctx.props.columns or board_layout.COLUMNS
     local positions = board_layout.slots(items, columns)
+    local catalog_version = ctx.props.available_version or false
+    local catalog = ctx.props.available or {}
+    if ctx.props.available_path and catalog_version ~= false then catalog = gui.ref(ctx.props.available_path) end
     local children = {}
     for pos = 1, positions.rows * columns do
       local entry = items[positions.placed[pos] or 0]
       local cell = {}
+      local tags = {
+        board_slot = true, board_row = pos,
+        card = ctx.props.platform_index, assignment = ctx.props.assignment_id, block = ctx.props.block_index,
+        block_guard = ctx.props.block_guard,
+      }
       if not entry then
         cell[1] = {
-          type = 'choose-elem-button', name = ctx.props.name .. '__slot_' .. pos .. '_' .. bump,
+          type = 'choose-elem-button', key = 'picker', name = ctx.props.name .. '__slot_' .. pos .. '_' .. (versions[pos] or 0),
           elem_type = 'item-with-quality',
           enabled = ctx.props.enabled,
           raise_hover_events = true,
-          tags = tags_of(ctx.props, { board_row = pos }),
+          tags = tags,
           on_elem_changed = 'choose', on_click = 'press',
           style = 'slot_button',
           style_mods = { size = layout.SLOT },
-          static = { elem_filters = ctx.props.available },
-          static_version = ctx.props.available_version,
+          static = { elem_filters = catalog },
+          static_version = catalog_version,
         }
       else
         local quality = item.quality_of(entry)
@@ -118,11 +122,12 @@ local AssignmentBoard = {
           { constants.PREFIX .. '.slot-counts', counts.format(live.stored or 0), counts.format(incoming) }, '\n',
           { constants.PREFIX .. '.board-slot-tooltip' },
         }
-        local tags = tags_of(ctx.props, { board_row = pos, board_filled = true, board_item = entry.name, board_quality = quality })
+        tags.board_filled, tags.board_item, tags.board_quality = true, entry.name, quality
         cell[1] = {
-          type = 'sprite-button', name = ctx.props.name .. '__slot_' .. pos,
+          type = 'sprite-button', key = 'item', name = ctx.props.name .. '__slot_' .. pos,
           sprite = 'item/' .. entry.name,
           quality = quality ~= item.NORMAL_QUALITY and quality or nil,
+          toggled = editing_slot(ctx.props, pos, entry.name, quality),
           enabled = ctx.props.enabled and not inactive,
           raise_hover_events = true,
           tooltip = tooltip,
@@ -133,7 +138,7 @@ local AssignmentBoard = {
           style_mods = { size = layout.SLOT },
         }
         cell[2] = {
-          type = 'label', name = ctx.props.name .. '__count_' .. pos,
+          type = 'label', key = 'count', name = ctx.props.name .. '__count_' .. pos,
           caption = counts.format(entry.min),
           ignored_by_interaction = true,
           style = 'shm_ol_board_caption',
@@ -145,7 +150,7 @@ local AssignmentBoard = {
         }
         if inactive then
           cell[3] = {
-            type = 'sprite-button', name = ctx.props.name .. '__hit_' .. pos,
+            type = 'sprite-button', key = 'hit', name = ctx.props.name .. '__hit_' .. pos,
             style = 'universe_planet_button',
             tooltip = tooltip,
             tags = tags,
@@ -156,7 +161,7 @@ local AssignmentBoard = {
         end
       end
       children[pos] = {
-        type = 'flow', name = ctx.props.name .. '__cell_' .. pos, direction = 'horizontal',
+        type = 'flow', key = pos, name = ctx.props.name .. '__cell_' .. pos, direction = 'horizontal',
         style_mods = { horizontal_spacing = 0 },
         children = cell,
       }
@@ -167,7 +172,7 @@ local AssignmentBoard = {
       style_mods = { vertical_spacing = layout.GAP, width = ctx.props.width },
       children = {
         {
-          type = 'table', name = ctx.props.name .. '__grid', column_count = columns,
+          type = 'table', key = 'grid', name = ctx.props.name .. '__grid', column_count = columns,
           style_mods = { cell_padding = 0, horizontal_spacing = layout.SLOT_GAP, vertical_spacing = layout.SLOT_GAP },
           children = children,
         },

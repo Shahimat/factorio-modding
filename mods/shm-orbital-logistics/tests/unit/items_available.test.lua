@@ -33,4 +33,23 @@ describe('items available for a force', function()
     })
     assert_eq(items_available.filters(nil), { { filter = 'name', name = {} } })
   end)
+
+  it('retains the chooser version across reloading Lua and invalidates only the changed force', function()
+    local previous_storage = storage
+    storage = {}
+    local first, second = {name = 'first'}, {name = 'second'}
+    items_available.invalidate(first.name)
+    local version = items_available.version(first)
+    package.loaded['prototypes.items_available'] = nil
+    local restored = require('prototypes.items_available')
+    package.loaded['prototypes.items_available'] = items_available
+    assert_eq(restored.version(first), version)
+    assert_eq(restored.version(second), 0)
+    restored.invalidate(second.name)
+    assert_eq(restored.version(first), version)
+    assert_true(restored.version(second) > version)
+    restored.invalidate()
+    assert_eq(restored.version(first), restored.version(second))
+    storage = previous_storage
+  end)
 end)

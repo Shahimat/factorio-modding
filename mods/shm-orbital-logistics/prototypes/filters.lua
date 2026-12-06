@@ -1,9 +1,13 @@
+local SETTING = 'shm-orbital-logistics-enabled'
+local EMPTY = {}
 local vanilla_groups = require('prototypes.vanilla_groups')
 local pods = require('prototypes.pods')
 local item = require('prototypes.item')
+local board = require('prototypes.board')
 
 local filters = {}
 
+filters.SETTING = SETTING
 filters.PREFIX = '⚙ Orbital Logistics — v2 '
 filters.KINDS = { reserve = true, transport = true, depot = true }
 filters.SOURCES = { planet = true, platforms = true, any = true }
@@ -83,9 +87,53 @@ local function registry_entry(platform)
   return registry[platform.index]
 end
 
+local function entry_of(platform)
+  return storage.v2 and storage.v2[platform.index]
+end
+
+local function assignment(platform, id)
+  local entry = entry_of(platform)
+  return entry and entry.filters[id]
+end
+
+function filters.enabled()
+  return settings.global[SETTING].value == true
+end
+
+function filters.version(platform)
+  local entry = entry_of(platform)
+  if entry and next(entry.filters) then
+    return entry.version or 0
+  end
+end
+
 function filters.managed(platform)
-  local entry = storage.v2 and storage.v2[platform.index]
-  return entry ~= nil and next(entry.filters) ~= nil
+  return filters.version(platform) ~= nil
+end
+
+function filters.next_id(platform)
+  local entry = entry_of(platform)
+  if not entry then return 1 end
+  if entry.next_id then return entry.next_id end
+  local n = 1
+  for id in pairs(entry.filters) do
+    n = math.max(n, id + 1)
+  end
+  return n
+end
+
+function filters.each(platform)
+  local entry = entry_of(platform)
+  return pairs(entry and entry.filters or EMPTY)
+end
+
+function filters.list(platform)
+  local list = {}
+  for _, filter in filters.each(platform) do
+    list[#list + 1] = filter
+  end
+  table.sort(list, function(a, b) return a.id < b.id end)
+  return list
 end
 
 function filters.blocks_of(filter)
@@ -98,11 +146,11 @@ end
 function filters.copy_blocks(filter)
   local blocks = {}
   for index, block in ipairs(filters.blocks_of(filter)) do
-    local copy = { group = block.group, active = block.active ~= false }
+    local copy = { group = block.group, active = block.active ~= false, token = block.token or -index }
     if not block.group then
       local items = {}
       for position, entry in ipairs(block.items or {}) do
-        items[position] = { name = entry.name, quality = item.quality_of(entry), min = entry.min, pos = entry.pos }
+        items[position] = board.copy_entry(entry, entry.pos)
       end
       copy.items = items
     end
@@ -111,19 +159,43 @@ function filters.copy_blocks(filter)
   return blocks
 end
 
+function filters.block(platform, id, index, expected)
+  local filter = assignment(platform, id)
+  local block = filter and filters.blocks_of(filter)[index]
+  if not block then
+    return nil
+  end
+  if expected and (expected.group ~= (block.group or '')
+    or expected.token ~= nil and expected.token ~= (block.token or -index)) then
+    return nil
+  end
+  return block
+end
+
+function filters.block_guard(block, index)
+  return { group = block.group or '', token = block.token or -index }
+end
+
+function filters.block_items(platform, block)
+  if block.group then
+    local force = platform.force
+    if not force then
+      local hub = platform.hub
+      force = hub and hub.valid and hub.force
+    end
+    return force and vanilla_groups.read(force, block.group) or nil
+  end
+  return block.items or {}
+end
+
 function filters.resolve(platform, filter)
   local merged, by_key = {}, {}
   for _, block in ipairs(filters.blocks_of(filter)) do
-    local items = {}
+    local items
     if block.active ~= false then
-      if block.group then
-        local hub = platform.hub
-        items = hub and hub.valid and vanilla_groups.read(hub.force, block.group) or {}
-      else
-        items = block.items or {}
-      end
+      items = filters.block_items(platform, block)
     end
-    for _, entry in ipairs(items) do
+    for _, entry in ipairs(items or EMPTY) do
       local min = math.max(0, math.floor(entry.min or 0))
       local key = item.key_of(entry)
       local existing = by_key[key]
@@ -142,7 +214,7 @@ end
 local function copy_input(filter)
   local items = {}
   for _, entry in ipairs(filter.items or {}) do
-    items[#items + 1] = { name = entry.name, quality = item.quality_of(entry), min = entry.min, pos = entry.pos }
+    items[#items + 1] = board.copy_entry(entry, entry.pos)
   end
   local from, to = {}, {}
   for name in pairs(filter.from or {}) do
@@ -154,7 +226,7 @@ local function copy_input(filter)
   return {
     id = filter.id, name = filter.name, kind = filter.kind,
     from = from, to = to, source = filter.source, sink = filter.sink, proxy = filter.proxy,
-    supply = filter.supply, items = items, blocks = filters.copy_blocks(filter),
+    supply = filter.supply, items = items, blocks = filter.blocks,
   }
 end
 
@@ -190,8 +262,8 @@ function filters.foreign_of(resolved, id, items)
   for _, entry_item in ipairs(items or {}) do
     if entry_item.name then
       local key = item.key_of(entry_item)
-      local holder = filters.item_owner_of(resolved, key, id)
-      if holder and holder < id then
+      local holder = filters.item_owner_of(resolved, key)
+      if holder and holder ~= id then
         foreign[key] = holder
       end
     end
@@ -229,8 +301,7 @@ end
 
 function filters.resolve_all(platform)
   local resolved = {}
-  local entry = storage.v2 and storage.v2[platform.index]
-  for id, filter in pairs(entry and entry.filters or {}) do
+  for id, filter in filters.each(platform) do
     resolved[id] = filters.resolve(platform, filter)
   end
   return resolved
@@ -242,6 +313,45 @@ end
 
 function filters.item_owner(platform, key)
   return filters.item_owner_of(filters.resolve_all(platform), key, nil)
+end
+
+local function platform_notices(platform, create)
+  local all = storage.v2_notices
+  if create then
+    all = all or {}
+    storage.v2_notices = all
+    all[platform.force.name] = all[platform.force.name] or {}
+    local force = all[platform.force.name]
+    force[platform.index] = force[platform.index] or {}
+  end
+  local force = all and all[platform.force.name]
+  return force and force[platform.index]
+end
+
+function filters.notice(platform, id)
+  local notices = platform_notices(platform)
+  local notice = notices and notices[id]
+  if notice then
+    local holder = filters.item_owner(platform, notice.item)
+    if holder and holder ~= id then
+      return { item = notice.item, other = holder, tick = notice.tick }
+    end
+  end
+end
+
+function filters.reject_foreign(platform, id, items)
+  if not items or not next(items) then
+    return false
+  end
+  local foreign = filters.foreign_items(platform, id, items)
+  for _, entry in ipairs(items) do
+    local key = item.key_of(entry)
+    if foreign[key] then
+      platform_notices(platform, true)[id] = { item = key, other = foreign[key], tick = game.tick }
+      return true
+    end
+  end
+  return false
 end
 
 function filters.working(filter, location)
@@ -532,7 +642,6 @@ local function write_section(hub, platform_index, filter, part)
       return nil
     end
   end
-  section.active = true
   if not same_slots(part, section) then
     for slot_index = section.filters_count, 1, -1 do
       section.clear_slot(slot_index)
@@ -696,41 +805,112 @@ function filters.apply_hold(platform, filter)
   end
 end
 
-function filters.set(platform, input)
+local function store(platform, input, keep_tokens)
   if not filters.KINDS[input.kind] then
     return nil
   end
-  local filter = copy_input(input)
+  local filter = normalize(copy_input(input))
   local entry = registry_entry(platform)
-  filter.id = filter.id or entry.next_id
-  if filter.id >= entry.next_id then
-    entry.next_id = filter.id + 1
-  end
+  local next_id = filters.next_id(platform)
+  filter.id = filter.id or next_id
+  entry.next_id = math.max(next_id, filter.id + 1)
   local previous = entry.filters[filter.id]
-  entry.filters[filter.id] = normalize(filter)
-  filter = entry.filters[filter.id]
+  for index, block in ipairs(filter.blocks) do
+    local token = keep_tokens and input.blocks[index].token
+    if not token then
+      storage.v2_block_serial = (storage.v2_block_serial or 0) + 1
+      token = storage.v2_block_serial
+    end
+    block.token = token
+  end
+  entry.filters[filter.id] = filter
   filters.resync(platform, filter.id, previous)
-  return filter.id
+  return filter.id, 'platform'
+end
+
+function filters.set(platform, input)
+  return store(platform, input, false)
+end
+
+function filters.add(platform)
+  return filters.set(platform, { name = 'Assignment ' .. filters.next_id(platform), kind = 'reserve' })
+end
+
+local function patch_assignment(platform, id, patch, keep_tokens)
+  local filter = assignment(platform, id)
+  if not filter then
+    return false
+  end
+  local input = {}
+  for field, value in pairs(filter) do
+    input[field] = value
+  end
+  for field, value in pairs(patch) do
+    input[field] = value
+  end
+  input.id = id
+  input.blocks = patch.blocks or filters.copy_blocks(filter)
+  return store(platform, input, keep_tokens)
+end
+
+function filters.patch(platform, id, patch)
+  local filter = assignment(platform, id)
+  if not filter then return false end
+  if not patch.blocks then
+    local changed = false
+    for field, value in pairs(patch) do
+      if field == 'from' or field == 'to' then
+        changed = not same_map(filter[field], value)
+      elseif field ~= 'id' and field ~= 'items' then
+        changed = filter[field] ~= value
+      end
+      if changed then break end
+    end
+    if not changed then
+      return id, filters.resync(platform) and 'platform' or nil
+    end
+  end
+  return patch_assignment(platform, id, patch, patch.blocks == nil)
 end
 
 function filters.resync(platform, id, previous)
   local entry = storage.v2 and storage.v2[platform.index]
   if not entry then
-    return
+    return false
   end
   local resolved = filters.resolve_all(platform)
+  local changed = false
   for other_id, filter in pairs(entry.filters) do
     local items, duplicates = filters.own_items(resolved, other_id)
     local same = same_items(items, filter.items) and same_map(duplicates, filter.duplicates)
-    filter.items, filter.duplicates = items, duplicates
     if not same or other_id == id then
-      filter.compiled = nil
-      filters.write(platform, filter, other_id == id and previous or nil)
+      changed = true
+      local before = filter
+      if other_id == id then
+        before = previous
+      end
+      local updated = {}
+      for field, value in pairs(filter) do
+        updated[field] = value
+      end
+      updated.blocks = filters.blocks_of(filter)
+      updated.items, updated.duplicates, updated.compiled = items, duplicates, nil
+      entry.filters[other_id] = updated
+      filters.write(platform, updated, before)
     end
   end
+  return changed
 end
 
 function filters.write(platform, filter, previous)
+  local entry = entry_of(platform)
+  if entry then
+    entry.version = (entry.version or 0) + 1
+    entry.applied_location = false
+  end
+  if not filters.enabled() then
+    return
+  end
   local hub = filters.hub_of(platform)
   if not (hub and hub.valid) then
     return
@@ -754,11 +934,6 @@ function filters.write(platform, filter, previous)
   end
   filter.broken = broken
   forget_sections(platform.index, filter.id)
-  local entry = storage.v2[platform.index]
-  if entry then
-    entry.version = (entry.version or 0) + 1
-    entry.applied_location = false
-  end
   filters.apply(platform)
   if filters.changed_hook then
     filters.changed_hook(platform)
@@ -781,24 +956,221 @@ function filters.rewrite_all()
   end
 end
 
-function filters.refresh_group(force, group)
+local function visit_group(force, group, visit)
   local changed = false
   for _, platform in pairs(force.platforms) do
-    local entry = storage.v2 and storage.v2[platform.index]
-    if entry and platform.valid and platform.hub and platform.hub.valid then
-      for _, filter in pairs(entry.filters) do
-        local linked = false
+    if platform.valid then
+      local linked = false
+      for _, filter in filters.each(platform) do
         for _, block in ipairs(filters.blocks_of(filter)) do
-          linked = linked or block.group == group
+          if block.group == group then
+            linked = true
+            if visit then visit(block) end
+          end
         end
-        if linked then
-          filters.resync(platform)
-          changed = true
-        end
+      end
+      if linked then
+        filters.resync(platform)
+        changed = true
       end
     end
   end
   return changed
+end
+
+function filters.refresh_group(force, group)
+  return visit_group(force, group)
+end
+
+local function write_blocks(platform, id, blocks)
+  local stored, scope = patch_assignment(platform, id, { blocks = blocks }, true)
+  return not not stored, scope
+end
+
+function filters.block_add(platform, id)
+  local filter = assignment(platform, id)
+  if not filter then return false end
+  local blocks = filters.copy_blocks(filter)
+  blocks[#blocks + 1] = { active = true, items = {} }
+  return write_blocks(platform, id, blocks)
+end
+
+function filters.block_remove(platform, id, index)
+  if not filters.block(platform, id, index) then return false end
+  local blocks = filters.copy_blocks(assignment(platform, id))
+  table.remove(blocks, index)
+  return write_blocks(platform, id, blocks)
+end
+
+function filters.block_active(platform, id, index, active)
+  local block = filters.block(platform, id, index)
+  if not block then return false end
+  active = active == true
+  if active == (block.active ~= false) then return true end
+  if active and filters.reject_foreign(platform, id, filters.block_items(platform, block) or EMPTY) then
+    return false, 'platform'
+  end
+  local blocks = filters.copy_blocks(assignment(platform, id))
+  blocks[index].active = active
+  return write_blocks(platform, id, blocks)
+end
+
+local function write_board(platform, id, index, block, current, items)
+  if board.same(current, items) then return true end
+  local existing, seen, added = {}, {}, {}
+  for _, entry in ipairs(current) do
+    existing[item.key_of(entry)] = true
+  end
+  for _, entry in ipairs(items) do
+    if not entry.name then return false end
+    local key = item.key_of(entry)
+    if seen[key] then return false end
+    seen[key] = true
+    if not existing[key] then
+      added[#added + 1] = entry
+    end
+  end
+  if filters.reject_foreign(platform, id, added) then
+    return false, 'platform'
+  end
+  if block.group then
+    if not vanilla_groups.write(platform.hub, block.group, items) then return false end
+    filters.refresh_group(platform.force, block.group)
+    return true, 'force'
+  end
+  local blocks = filters.copy_blocks(assignment(platform, id))
+  blocks[index].items = items
+  return write_blocks(platform, id, blocks)
+end
+
+function filters.board_set(platform, id, index, items)
+  local block = filters.block(platform, id, index)
+  local current = block and filters.block_items(platform, block)
+  if not current then return false end
+  return write_board(platform, id, index, block, current, items)
+end
+
+function filters.board_pick(platform, id, index, name, quality, pos)
+  local block = filters.block(platform, id, index)
+  local current = block and filters.block_items(platform, block)
+  local items = current and board.add(current, name, quality, 0, pos)
+  if not items then return false end
+  return write_board(platform, id, index, block, current, items)
+end
+
+function filters.slot(platform, id, index, pos, name, quality, expected_block)
+  local block = filters.block(platform, id, index, expected_block)
+  local current = block and filters.block_items(platform, block)
+  local entry = current and board.at(current, pos)
+  if board.matches(entry, name, quality) then
+    return entry, block, current
+  end
+end
+
+local function edit_slot(platform, id, index, pos, name, quality, expected_block, operation, ...)
+  local entry, block, current = filters.slot(platform, id, index, pos, name, quality, expected_block)
+  if not entry then return false end
+  local updated = operation(current, pos, ...)
+  if not updated then return false end
+  return write_board(platform, id, index, block, current, updated)
+end
+
+function filters.board_move(platform, id, index, from, to, expected_name, expected_quality, expected_block)
+  return edit_slot(platform, id, index, from, expected_name, expected_quality, expected_block, board.move, to)
+end
+
+function filters.board_remove(platform, id, index, pos, expected_name, expected_quality, expected_block)
+  return edit_slot(platform, id, index, pos, expected_name, expected_quality, expected_block, board.remove)
+end
+
+function filters.board_min(platform, id, index, pos, value, expected_name, expected_quality, expected_block)
+  return edit_slot(platform, id, index, pos, expected_name, expected_quality, expected_block, board.set_min, value)
+end
+
+function filters.board_quality(platform, id, index, pos, quality, expected_name, expected_quality, expected_block)
+  return edit_slot(platform, id, index, pos, expected_name, expected_quality, expected_block, board.set_quality, quality)
+end
+
+function filters.board_swap(platform, id, index, pos, name, quality, expected_name, expected_quality, expected_block)
+  return edit_slot(platform, id, index, pos, expected_name, expected_quality, expected_block, board.replace, name, quality)
+end
+
+local function trimmed(text)
+  return type(text) == 'string' and string.match(text, '^%s*(.-)%s*$') or ''
+end
+
+function filters.block_rename(platform, id, index, text, expected)
+  local block = filters.block(platform, id, index, expected)
+  local name = trimmed(text)
+  if not block or not vanilla_groups.player_name(block.group) or not vanilla_groups.player_name(name)
+    or block.group == name then return false end
+  local old = block.group
+  if not vanilla_groups.rename(platform, old, name) then return false end
+  visit_group(platform.force, old, function(candidate) candidate.group = name end)
+  return true, 'force'
+end
+
+local function listed(names, name)
+  for _, candidate in ipairs(names) do
+    if candidate == name then return true end
+  end
+  return false
+end
+
+local function known_group(force, name, names)
+  return not names or not name or listed(names, name) == (force.get_logistic_group(name) ~= nil)
+end
+
+function filters.group_set(platform, id, index, text, whole, expected, known_names)
+  local block = filters.block(platform, id, index, expected)
+  if not block or not known_group(platform.force, block.group, known_names) then return false end
+  local name = trimmed(text)
+  if name == (block.group or '') then return true end
+  local blocks = filters.copy_blocks(assignment(platform, id))
+  local target = blocks[index]
+  local created = false
+  if name == '' then
+    target.group, target.items = nil, filters.block_items(platform, block) or {}
+  else
+    if not vanilla_groups.player_name(name) then return false end
+    local linked = vanilla_groups.read(platform.force, name)
+    if known_names and listed(known_names, name) ~= (linked ~= nil) then return false end
+    if linked then
+      if filters.reject_foreign(platform, id, linked) then return false, 'platform' end
+    elseif block.group and whole then
+      return filters.block_rename(platform, id, index, name, expected)
+    else
+      local current = filters.block_items(platform, block)
+      if not current then return false end
+      created = vanilla_groups.write(platform.hub, name, current)
+      if not created then return false end
+    end
+    target.group, target.items = name, nil
+  end
+  local stored, scope = write_blocks(platform, id, blocks)
+  if created then
+    if not stored then
+      assert(vanilla_groups.delete(platform.force, name))
+      return false
+    end
+    filters.refresh_group(platform.force, name)
+    return true, 'force'
+  end
+  return stored, scope
+end
+
+function filters.group_delete(force, name, platform, id, index, expected, known_names)
+  if not vanilla_groups.player_name(name) or known_names and not listed(known_names, name) then return false end
+  if platform then
+    local block = filters.block(platform, id, index, expected)
+    if not block or not known_group(force, block.group, known_names) then return false end
+  end
+  local items = vanilla_groups.read(force, name)
+  if not items or not vanilla_groups.delete(force, name) then return false end
+  visit_group(force, name, function(candidate)
+    candidate.group, candidate.items = nil, board.copy(items)
+  end)
+  return true, 'force'
 end
 
 function filters.on_group_changed(event)
@@ -810,7 +1182,7 @@ function filters.on_group_changed(event)
     return false
   end
   local group = section.group
-  if filters.is_service(group) or string.sub(group, 1, 3) == '⚙' then
+  if not vanilla_groups.player_name(group) then
     return false
   end
   local owner = section.owner
@@ -824,21 +1196,27 @@ function filters.remove(platform, id)
   local entry = storage.v2 and storage.v2[platform.index]
   local filter = entry and entry.filters[id]
   if not filter then
-    return
+    return false
   end
   if platform.hub and platform.hub.valid then
     remove_filter_sections(platform.hub, platform.index, filter)
   end
   forget_sections(platform.index, id)
   entry.filters[id] = nil
+  local notices = platform_notices(platform)
+  if notices then
+    notices[id] = nil
+  end
+  filters.resync(platform)
   entry.version = (entry.version or 0) + 1
   entry.applied_location = false
   if filters.changed_hook then
     filters.changed_hook(platform)
   end
+  return true, 'platform'
 end
 
-function filters.release_all()
+function filters.release_all(keep_hub_flags)
   for index, entry in pairs(managed()) do
     local platform = nil
     for _, force in pairs(game.forces) do
@@ -848,7 +1226,9 @@ function filters.release_all()
       for _, filter in pairs(entry.filters) do
         remove_filter_sections(platform.hub, index, filter)
       end
-      platform.hub.providing_to_other_platforms = true
+      if not keep_hub_flags then
+        platform.hub.providing_to_other_platforms = true
+      end
     end
   end
   for _, force in pairs(game.forces) do
@@ -936,7 +1316,8 @@ function filters.migrate()
   end
   for _, key in ipairs(order) do
     local record = found[key]
-    local entry = registry_entry({ index = record.parsed.platform_index })
+    local platform = { index = record.parsed.platform_index }
+    local entry = registry_entry(platform)
     if not entry.filters[record.parsed.id] then
       entry.filters[record.parsed.id] = normalize({
         id = record.parsed.id, name = record.parsed.name, kind = record.parsed.kind,
@@ -945,9 +1326,7 @@ function filters.migrate()
         supply = record.req and 'platform' or 'planet',
       })
     end
-    if entry.next_id < (next_ids[record.parsed.platform_index] or 0) then
-      entry.next_id = next_ids[record.parsed.platform_index]
-    end
+    entry.next_id = math.max(filters.next_id(platform), next_ids[platform.index] or 1)
   end
   for index, entry in pairs(registry) do
     if next(entry.filters) == nil then

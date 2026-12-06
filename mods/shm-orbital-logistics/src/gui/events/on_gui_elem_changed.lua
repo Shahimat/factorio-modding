@@ -1,16 +1,3 @@
-local engine_api = require('src.gui.engine')
+local dispatch = require('src.gui.events.dispatch')
 
-local function guarded(handle)
-  return function(event)
-    local ok, err = pcall(handle, event)
-    if not ok then
-      log('OL-GUI-ERROR on_gui_elem_changed: ' .. tostring(err))
-    end
-  end
-end
-
-local function handle(event)
-  engine_api.dispatch('on_gui_elem_changed', event)
-end
-
-return { handle = guarded(handle) }
+return dispatch('on_gui_elem_changed')

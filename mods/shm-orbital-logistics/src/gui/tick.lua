@@ -1,35 +1,24 @@
-local tick = {}
+local gui = require('src.gui.engine')
+local open_button = require('src.gui.btn-modal-open.button')
+local apply = require('src.gui.modal.shared.apply')
+local drag = require('src.gui.modal.shared.drag')
+local pipette = require('src.gui.modal.shared.pipette')
+local guard = require('src.gui.events.guard')
 
-tick.steps = {}
-
-function tick.add(name, run, report)
-  tick.steps[#tick.steps + 1] = { name = name, run = run, report = report }
+local function inputs(event)
+  apply.on_tick(event)
+  drag.on_tick(event)
+  pipette.on_tick(event)
 end
 
-function tick.reset()
-  tick.steps = {}
+local function run(event)
+  gui.on_tick(event)
+  open_button.on_tick(event)
+  inputs(event)
+  return 0
 end
 
-local function report_failure(step, err)
-  if step.report then
-    step.report(err)
-  elseif log then
-    log('OL-TICK-ERROR ' .. step.name .. ': ' .. tostring(err))
-  end
-end
-
-function tick.run(event)
-  local failed = 0
-  for _, step in ipairs(tick.steps) do
-    local ok, err = xpcall(step.run, function(message)
-      return message .. '\n' .. debug.traceback(message, 2)
-    end, event)
-    if not ok then
-      failed = failed + 1
-      report_failure(step, err)
-    end
-  end
-  return failed
-end
-
-return tick
+return {
+  run = guard.wrap('on_tick', run, 'OL-TICK-ERROR'),
+  sim_inputs = guard.wrap('on_sim_tick_apply', inputs, 'OL-TICK-ERROR'),
+}

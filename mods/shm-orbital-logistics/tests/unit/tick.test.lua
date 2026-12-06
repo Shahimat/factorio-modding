@@ -1,36 +1,188 @@
-local tick = require('src.gui.tick')
+local OWNER = 'shm-orbital-logistics'
+local DRIVER = 'shm-ui-test-engine'
 
-describe('the per-tick dispatcher', function()
-  it('runs every step in order and passes the event along', function()
-    tick.reset()
-    local order = {}
-    tick.add('first', function(event) order[#order + 1] = 'first:' .. tostring(event) end)
-    tick.add('second', function(event) order[#order + 1] = 'second:' .. tostring(event) end)
-    assert_eq(tick.run('e'), 0)
-    assert_eq(table.concat(order, ','), 'first:e,second:e')
-    tick.reset()
+local function sandbox(with_driver, debug_setting)
+  local runtime = { calls = {}, logs = {}, events = {}, hooks = {}, player_visits = 0 }
+  local function record(name)
+    return function() runtime.calls[#runtime.calls + 1] = name end
+  end
+  local env = setmetatable({
+    settings = { startup = { [OWNER .. '-debug'] = debug_setting } },
+    game = { tick = 0, players = { { index = 1 }, { index = 2 } } },
+    defines = { events = setmetatable({}, { __index = function(_, name) return name end }) },
+    script = {
+      mod_name = OWNER, active_mods = { [DRIVER] = with_driver and '1.0' or nil },
+      on_event = function(name, callback)
+        assert_nil(runtime.events[name], 'An event can have only one handler')
+        runtime.events[name] = callback
+      end,
+      on_nth_tick = function() end,
+      on_init = function(callback) runtime.init = callback end,
+      on_load = function(callback) runtime.load = callback end,
+      on_configuration_changed = function(callback) runtime.configure = callback end,
+    },
+    remote = {
+      interfaces = { [DRIVER] = with_driver and { register_sim_tick = true } or nil },
+      call = function(driver, method, owner, name)
+        assert_eq({ driver, method, owner }, { DRIVER, 'register_sim_tick', OWNER })
+        runtime.hooks[#runtime.hooks + 1] = name
+      end,
+      add_interface = function(name, handlers)
+        assert_eq(name, OWNER)
+        runtime.remote = handlers
+      end,
+    },
+    log = function(line) runtime.logs[#runtime.logs + 1] = line end,
+  }, { __index = _G })
+  local modules = {
+    ['mod-gui'] = {},
+    ['tests.ui.adapter'] = { register = function() end },
+    ['prototypes.controller'] = {
+      SLICE_TICKS = 10, slice = record('slice'), pass = record('pass'),
+      on_platform_changed = record('controller.state'), on_setting_changed = record('setting'),
+      on_configuration_changed = record('controller.configure'),
+    },
+    ['prototypes.filters'] = {}, ['prototypes.items_available'] = {},
+    ['src.gui.model'] = { on_platform_changed_state = record('model.state') },
+    ['src.gui.engine'] = {
+      on_tick = record('gui'), on_sim_tick = record('sim-gui'), on_init = record('init'), on_load = record('load'),
+      on_configuration_changed = record('gui.configure'), on_player_changed_force = record('changed-force'),
+      on_player_removed = record('removed'),
+    },
+    ['src.gui.modal.shared.apply'] = { on_tick = record('focus') },
+    ['src.gui.modal.shared.drag'] = { on_tick = record('drag') },
+    ['src.gui.modal.shared.pipette'] = { on_tick = record('pipette') },
+  }
+  env.require = function(name)
+    if not modules[name] then
+      local path = assert(package.searchpath(name, package.path))
+      modules[name] = assert(loadfile(path, 't', env))()
+    end
+    return modules[name]
+  end
+  env.require('control')
+  local button = modules['src.gui.btn-modal-open.button']
+  runtime.ensure_button = button.ensure
+  button.ensure = function()
+    runtime.player_visits = runtime.player_visits + 1
+  end
+  runtime.env, runtime.modules = env, modules
+  return runtime
+end
+
+describe('Orbital event registration', function()
+  it('shares one dispatcher with the no-argument E2E probe and visits players only on repair ticks', function()
+    local world = sandbox(false)
+    assert_eq(world.events.on_tick, world.remote.on_game_tick)
+    world.env.game.tick = 1
+    assert_eq(world.remote.on_game_tick(), 0)
+    assert_eq(world.calls, { 'gui', 'focus', 'drag', 'pipette' })
+    for tick = 2, 60 do
+      world.env.game.tick = tick
+      world.events.on_tick({ tick = tick })
+    end
+    assert_eq(world.player_visits, 2)
+    world.init()
+    world.configure()
+    assert_eq(world.player_visits, 6)
+    assert_eq(world.hooks, {})
   end)
 
-  it('reports a failing step through its own report and keeps the others running', function()
-    tick.reset()
-    local order, reported = {}, nil
-    tick.add('boom', function() error('boom on purpose') end, function(err) reported = err end)
-    tick.add('next', function() order[#order + 1] = 'next' end)
-    assert_eq(tick.run(), 1)
-    assert_eq(order[1], 'next')
-    assert_true(type(reported) == 'string' and string.find(reported, 'boom on purpose', 1, true) ~= nil)
-    tick.reset()
+  it('routes platform changes and player lifecycle events to their owners', function()
+    local world = sandbox(false)
+    world.events.on_space_platform_changed_state({})
+    world.events.on_player_changed_force({ player_index = 1 })
+    world.events.on_player_removed({ player_index = 2 })
+    assert_eq(world.calls, { 'controller.state', 'model.state', 'changed-force', 'removed' })
   end)
 
-  it('logs a failing step that has no report of its own', function()
-    tick.reset()
-    local logged = nil
-    local before = log
-    log = function(line) logged = line end
-    tick.add('quiet', function() error('silent step') end)
-    assert_eq(tick.run(), 1)
-    log = before
-    assert_true(type(logged) == 'string' and string.find(logged, 'OL-TICK-ERROR quiet', 1, true) ~= nil)
-    tick.reset()
+  it('refreshes the watched force after group changes, research and completed force merges', function()
+    local world = sandbox(false)
+    local forces, invalidated = {}, {}
+    world.modules['src.gui.model'].refresh_watched = function(name) forces[#forces + 1] = name end
+    world.modules['prototypes.items_available'].invalidate = function(name) invalidated[#invalidated + 1] = name end
+    local force = { valid = true, name = 'crew' }
+    local section = { valid = true, owner = { valid = true, force = force } }
+    world.modules['prototypes.filters'].on_group_changed = function()
+      section.valid, section.owner = false, nil
+      return true
+    end
+    world.events.on_entity_logistic_slot_changed({ section = section })
+    world.events.on_research_finished({ research = { force = force } })
+    world.events.on_forces_merged({ destination = force, source_name = 'old-crew' })
+    assert_eq(forces, { 'crew', 'crew', 'crew' })
+    assert_eq(invalidated, { 'crew', 'old-crew', 'crew' })
+  end)
+
+  it('repairs a drifted menu button in place and removes only its own legacy button', function()
+    local world = sandbox(false)
+    local button = world.modules['src.gui.btn-modal-open.button']
+    button.ensure = world.ensure_button
+    local style = { name = 'old-style' }
+    local open = setmetatable({}, {
+      __index = function(_, key) if key == 'style' then return style end end,
+      __newindex = function(self, key, value)
+        if key == 'style' then style.name = value else rawset(self, key, value) end
+      end,
+    })
+    local neighbor = {}
+    local flow = { [button.NAME] = open, neighbor = neighbor }
+    world.modules['mod-gui'].get_button_flow = function() return flow end
+    local top = { neighbor = neighbor }
+    top[button.NAME] = { get_mod = function() return OWNER end, destroy = function() top[button.NAME] = nil end }
+    world.env.game.players = { { index = 1, gui = { top = top } } }
+    world.env.game.tick = 60
+    world.events.on_tick({ tick = 60 })
+    assert_eq({ style.name, style.size, style.padding }, { 'shm_ol_mod_button', 37, -2 })
+    assert_nil(top[button.NAME])
+    assert_true(flow[button.NAME] == open and flow.neighbor == neighbor and top.neighbor == neighbor)
+    style.size, style.minimal_width = nil, 12
+    world.env.game.tick = 120
+    world.events.on_tick({ tick = 120 })
+    assert_eq(style.size, 37)
+  end)
+
+  it('lets production errors escape immediately and keeps their original cause', function()
+    local world = sandbox(false, { value = false })
+    local cause = {}
+    world.modules['src.gui.engine'].on_tick = function() error(cause) end
+    local ok, err = pcall(world.remote.on_game_tick)
+    assert_false(ok)
+    assert_true(err == cause)
+    assert_eq(world.logs, {})
+    assert_eq(world.calls, {})
+  end)
+
+  it('runs GUI, focus, drag and pipette through the hooks the simulation actually registers', function()
+    local world = sandbox(true, { value = false })
+    world.init()
+    assert_eq(world.hooks, { 'on_sim_tick', 'on_sim_tick_apply' })
+    for _, hook in ipairs(world.hooks) do world.remote[hook]() end
+    assert_eq(world.calls, { 'init', 'sim-gui', 'focus', 'drag', 'pipette' })
+  end)
+
+  it('logs the originating frame in simulation and debug handlers and propagates the same traceback', function()
+    local function broken_slot()
+      error('lost slot')
+    end
+    for _, world in ipairs({ sandbox(true, { value = false }), sandbox(false, { value = true }) }) do
+      world.modules['src.gui.engine'].dispatch = function() broken_slot() end
+      local ok, err = pcall(world.events.on_gui_elem_changed, {})
+      assert_false(ok)
+      assert_true(err:find('lost slot', 1, true) ~= nil)
+      assert_true(err:find("in function 'broken_slot'", 1, true) ~= nil)
+      assert_eq(world.logs, { 'OL-GUI-ERROR on_gui_elem_changed: ' .. err })
+    end
+  end)
+
+  it('skips an absent simulation method but propagates a failure in an advertised hook', function()
+    local world = sandbox(true)
+    world.env.remote.interfaces[DRIVER] = {}
+    world.init()
+    assert_eq(world.hooks, {})
+    world.env.remote.interfaces[DRIVER].register_sim_tick = true
+    world.env.remote.call = function() error('driver failed') end
+    assert_error(world.init, 'driver failed')
+    assert_true(world.logs[1]:find('OL-GUI-ERROR on_init:', 1, true) ~= nil)
   end)
 end)

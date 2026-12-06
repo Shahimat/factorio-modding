@@ -1,4 +1,5 @@
 local constants = require('src.gui.modal.shared.constants')
+local item = require('prototypes.item')
 
 local pipette = {}
 
@@ -75,15 +76,13 @@ function pipette.force(player_index, planet)
   dev_forced[player_index] = planet
 end
 
-local function put(player_index, request)
-  local player = game.get_player(player_index)
+local function put(player, request)
   local stack = player and player.cursor_stack
   if not stack then
     return false
   end
-  local hand = stack.valid_for_read and stack.name or nil
-  if hand == request.name then
-    return true
+  if stack.valid_for_read then
+    return stack.name == request.name
   end
   if not player.is_cursor_empty() then
     return false
@@ -96,7 +95,7 @@ end
 function pipette.defer(player_index, name, quality)
   local request = { name = name, quality = quality, tick = game.tick }
   pending[player_index] = request
-  put(player_index, request)
+  put(game.get_player(player_index), request)
 end
 
 function pipette.take_planet(player_index, planet)
@@ -109,8 +108,9 @@ function pipette.take_planet(player_index, planet)
 end
 
 function pipette.release(player)
+  pending[player.index] = nil
   dev_forced[player.index] = nil
-  local stack = player and player.cursor_stack
+  local stack = player.cursor_stack
   if stack and stack.valid_for_read and pipette.planet_of(stack.name, player.index) then
     stack.clear()
     return true
@@ -120,15 +120,12 @@ end
 
 function pipette.sweep(player)
   local removed = 0
-  for name in pairs(prototypes.item) do
-    if pipette.is_proxy(name) then
-      for _, kind in ipairs(PLAYER_INVENTORIES) do
-        local inventory = player.get_inventory(defines.inventory[kind])
-        if inventory then
-          local count = inventory.get_item_count(name)
-          if count > 0 then
-            removed = removed + inventory.remove({ name = name, count = count })
-          end
+  for _, kind in ipairs(PLAYER_INVENTORIES) do
+    local inventory = player.get_inventory(defines.inventory[kind])
+    if inventory then
+      for _, entry in pairs(inventory.get_contents()) do
+        if pipette.is_proxy(entry.name) and item.quality_of(entry) == item.NORMAL_QUALITY then
+          removed = removed + inventory.remove(entry)
         end
       end
     end
@@ -138,19 +135,8 @@ end
 
 function pipette.on_tick()
   for player_index, request in pairs(pending) do
-    local age = game.tick - request.tick
-    if age > KEEP_TICKS then
+    if game.tick - request.tick > KEEP_TICKS or not put(game.get_player(player_index), request) then
       pending[player_index] = nil
-    else
-      local player = game.get_player(player_index)
-      local stack = player and player.cursor_stack
-      if not stack then
-        pending[player_index] = nil
-      elseif stack.valid_for_read and stack.name ~= request.name then
-        pending[player_index] = nil
-      elseif not put(player_index, request) then
-        pending[player_index] = nil
-      end
     end
   end
 end

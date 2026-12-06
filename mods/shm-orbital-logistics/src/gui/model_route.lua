@@ -7,7 +7,7 @@ local function place_label(name)
   return prototype and prototype.localised_name or name
 end
 
-function model_route.build(platform, history, index)
+function model_route.build(platform, remembered)
   local stops = {}
   local schedule = platform.schedule
   for record_index, record in ipairs(schedule and schedule.records or {}) do
@@ -25,13 +25,11 @@ function model_route.build(platform, history, index)
     end
   end
   local records_signature = helpers.table_to_json(stops)
-  local remembered = history[index]
   local departure = remembered and remembered.records_signature == records_signature and remembered.departure or nil
   local built = route_logic.build(stops, schedule and schedule.current, location and location.name, from, to, departure)
   if location then
     departure = built.active_stop
   end
-  history[index] = { records_signature = records_signature, departure = departure }
   local resolved = {}
   for stop_index, name in ipairs(built.stops) do
     local prototype = prototypes.space_location[name]
@@ -47,7 +45,7 @@ function model_route.build(platform, history, index)
     active_stop = built.active_stop,
     active_leg = built.active_leg,
     leg = from and to and { from = place_label(from), to = place_label(to) } or nil,
-  }
+  }, { records_signature = records_signature, departure = departure }
 end
 
 return model_route

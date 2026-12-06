@@ -3,12 +3,29 @@ local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
 local pipette = require('src.gui.modal.shared.pipette')
 
+local function select_places(ctx, removed, added)
+  local selected, present = {}, false
+  if not ctx.props.single then
+    for _, name in ipairs(ctx.props.selected) do
+      if name ~= removed then
+        selected[#selected + 1] = name
+        present = present or name == added
+      end
+    end
+  end
+  if added and not present then selected[#selected + 1] = added end
+  table.sort(selected)
+  ctx:emit('changed', { field = ctx.props.field, selected = selected })
+end
+
 local PlacesPicker = {
   name = 'PlacesPicker',
   state = { bump = 0 },
   props = {
     name = 'shm_ol_places',
+    field = '',
     selected = {},
+    options = {},
     single = false,
     enabled = true,
     tooltip = '',
@@ -22,24 +39,8 @@ local PlacesPicker = {
       if not name then
         return
       end
-      local selected = {}
-      if ctx.props.single then
-        selected[1] = name
-      else
-        for _, chosen in ipairs(ctx.props.selected) do
-          selected[#selected + 1] = chosen
-        end
-        local exists = false
-        for _, chosen in ipairs(selected) do
-          exists = exists or chosen == name
-        end
-        if not exists then
-          selected[#selected + 1] = name
-          table.sort(selected)
-        end
-      end
       ctx:set('bump', ctx:get('bump') + 1)
-      ctx:emit('changed', { selected = selected })
+      select_places(ctx, nil, name)
     end,
     press = function(ctx, event)
       if event.button == defines.mouse_button_type.right then
@@ -53,16 +54,7 @@ local PlacesPicker = {
       if not prototypes.space_location[name] then
         return
       end
-      local selected, exists = {}, false
-      for _, chosen in ipairs(ctx.props.selected) do
-        selected[#selected + 1] = chosen
-        exists = exists or chosen == name
-      end
-      if not exists then
-        selected[#selected + 1] = name
-        table.sort(selected)
-      end
-      ctx:emit('changed', { selected = selected })
+      select_places(ctx, nil, name)
     end,
     remove = function(ctx, event)
       local element = event.element
@@ -73,25 +65,11 @@ local PlacesPicker = {
       local held = event.button ~= defines.mouse_button_type.right
         and pipette.planet(game.get_player(ctx.player_index)) or nil
       local replacement = held and prototypes.space_location[held] and held or nil
-      local selected, held = {}, false
-      for _, chosen in ipairs(ctx.props.selected) do
-        if chosen ~= name then
-          selected[#selected + 1] = chosen
-          held = held or chosen == replacement
-        end
-      end
-      if replacement and not held then
-        selected[#selected + 1] = replacement
-      end
-      table.sort(selected)
-      ctx:emit('changed', { selected = selected })
+      select_places(ctx, name, replacement)
     end,
   },
   render = function(ctx)
-    local names = {}
-    for _, name in ipairs(ctx.props.selected) do
-      names[#names + 1] = name
-    end
+    local names = ctx.props.selected
     local bump = ctx:get('bump')
     local size = { size = layout.PLACE }
     if ctx.props.single then
@@ -108,11 +86,11 @@ local PlacesPicker = {
     end
     local children = {}
     for _, name in ipairs(names) do
-      local prototype = prototypes.space_location[name]
+      local option = ctx.props.options[name]
       children[#children + 1] = {
-        type = 'sprite-button', name = ctx.props.name .. '__' .. name,
-        sprite = prototype and ('space-location/' .. name) or 'utility/questionmark',
-        tooltip = { '', prototype and prototype.localised_name or name, '\n', { constants.PREFIX .. '.picker-remove' } },
+        type = 'sprite-button', key = 'place-' .. name, name = ctx.props.name .. '__' .. name,
+        sprite = option and option.sprite or 'utility/questionmark',
+        tooltip = { '', option and option.label or name, '\n', { constants.PREFIX .. '.picker-remove' } },
         enabled = ctx.props.enabled,
         style = 'slot_sized_button',
         tags = { picker_remove = name },
@@ -121,7 +99,7 @@ local PlacesPicker = {
       }
     end
     children[#children + 1] = {
-      type = 'choose-elem-button', name = ctx.props.name .. '__add_' .. bump,
+      type = 'choose-elem-button', key = 'add', name = ctx.props.name .. '__add_' .. bump,
       elem_type = 'space-location',
       enabled = ctx.props.enabled,
       tooltip = ctx.props.tooltip,

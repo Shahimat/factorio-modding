@@ -239,11 +239,11 @@ describe('the assignment entity (code name filter)', function()
     assert_eq(filters.item_owner_of({ [1] = { { name = 'iron-plate', min = 1 } } }, 'iron-plate|normal', nil), 1)
   end)
 
-  it('one item — one assignment: items kept by a smaller id are foreign, a larger id gives way', function()
+  it('manual edits refuse an owned pair in either ID order', function()
     local resolved = { [2] = { { name = 'iron-plate', quality = 'normal', min = 10 } }, [4] = { { name = 'copper-plate', quality = 'normal', min = 10 } } }
     local items = { { name = 'iron-plate', min = 5 }, { name = 'copper-plate', min = 5 }, { name = 'coal', min = 1 } }
     assert_eq(filters.foreign_of(resolved, 4, items), { ['iron-plate|normal'] = 2 })
-    assert_eq(filters.foreign_of(resolved, 2, items), {})
+    assert_eq(filters.foreign_of(resolved, 2, items), { ['copper-plate|normal'] = 4 })
     assert_eq(filters.foreign_of(resolved, 9, items), { ['iron-plate|normal'] = 2, ['copper-plate|normal'] = 4 })
     assert_eq(filters.foreign_of(resolved, 4, {}), {})
     assert_eq(filters.foreign_of(resolved, 4, { { name = 'iron-plate', quality = 'rare', min = 5 } }), {})

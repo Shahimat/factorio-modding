@@ -1,16 +1,8 @@
 local engine_api = require('src.gui.engine')
-
-local function guarded(handle)
-  return function(event)
-    local ok, err = pcall(handle, event)
-    if not ok then
-      log('OL-GUI-ERROR on_confirm: ' .. tostring(err))
-    end
-  end
-end
+local guard = require('src.gui.events.guard')
 
 local function handle(event)
   engine_api.confirm_amount(event.player_index)
 end
 
-return { handle = guarded(handle) }
+return { handle = guard.wrap('on_confirm', handle) }

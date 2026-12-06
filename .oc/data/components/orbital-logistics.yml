@@ -6,6 +6,7 @@ paths:
   mods/shm-orbital-logistics/info.json: Манифест и зависимости.
   mods/shm-orbital-logistics/control.lua: События и публичный remote pass.
   mods/shm-orbital-logistics/prototypes/controller.lua: Порции платформ, пересборка индекса, выключение и миграция.
+  mods/shm-orbital-logistics/prototypes/filters.lua: Владелец реестра, команд редактирования и служебных секций назначений.
   mods/shm-orbital-logistics/src/gui/README.md: Точки входа в обзор и редактор назначений.
   mods/shm-orbital-logistics/tests/: Lua unit, нативные GUI-профили и сценарии на обычной карте.
 invariants:

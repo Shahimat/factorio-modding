@@ -5,15 +5,7 @@ local legacy_cleanup = require('prototypes.legacy_cleanup')
 
 local controller = {}
 
-controller.SETTING = 'shm-orbital-logistics-enabled'
-
-local function enabled()
-  return settings.global[controller.SETTING].value == true
-end
-
-local function dispatch(indexed, tick)
-  dispatcher.pass(indexed, tick)
-end
+controller.SETTING = filters.SETTING
 
 controller.SLICES = 6
 controller.SLICE_TICKS = 10
@@ -40,8 +32,10 @@ local function rebuild_portions(all)
   portions = { managed = managed, indexed = indexed }
 end
 
-filters.changed_hook = function(platform)
-  dispatcher.index(platform)
+function controller.on_assignment_changed(platform)
+  if filters.enabled() then
+    dispatcher.index(platform)
+  end
   portions = nil
 end
 
@@ -88,19 +82,22 @@ local function apply(platform)
 end
 
 function controller.pass()
-  local all = sweep()
   filters.migrate()
-  rebuild_portions(all)
-  if not enabled() then
+  if not filters.enabled() then
     return
   end
+  local all = sweep()
+  rebuild_portions(all)
   for _, platform in ipairs(all) do
     apply(platform)
   end
-  dispatch(portions.indexed, game.tick)
+  dispatcher.pass(portions.indexed, game.tick)
 end
 
 function controller.slice(event)
+  if not filters.enabled() then
+    return
+  end
   local slice = math.floor(event.tick / controller.SLICE_TICKS) % controller.SLICES
   if slice == 0 then
     local meter = controller.meter and controller.meter('slice-circle')
@@ -112,14 +109,12 @@ function controller.slice(event)
     rebuild_portions(platforms())
   end
   local meter = controller.meter and controller.meter('slice-managed')
-  if enabled() then
-    for _, platform in ipairs(portions.managed[slice]) do
-      apply(platform)
-    end
+  for _, platform in ipairs(portions.managed[slice]) do
+    apply(platform)
   end
   if meter then meter() end
   meter = controller.meter and controller.meter('slice-dispatch')
-  if enabled() then dispatch(portions.indexed, event.tick) end
+  dispatcher.pass(portions.indexed, event.tick)
   if meter then meter() end
 end
 
@@ -127,7 +122,7 @@ function controller.on_platform_changed(event)
   local platform = event.platform
   if platform and platform.valid and platform.hub and platform.hub.valid and platform.scheduled_for_deletion == 0 then
     filters.locate(platform)
-    if not enabled() then
+    if not filters.enabled() then
       return
     end
     apply(platform)
@@ -151,8 +146,13 @@ end
 function controller.migrate()
   legacy_cleanup.run()
   filters.migrate()
-  filters.rewrite_all()
+  if filters.enabled() then
+    filters.rewrite_all()
+  else
+    filters.release_all(true)
+  end
   dispatcher.reset()
+  portions = nil
 end
 
 function controller.on_configuration_changed()
@@ -163,7 +163,7 @@ function controller.on_setting_changed(event)
   if event.setting ~= controller.SETTING then
     return
   end
-  if settings.global[controller.SETTING].value then
+  if filters.enabled() then
     controller.migrate()
     controller.pass()
   else

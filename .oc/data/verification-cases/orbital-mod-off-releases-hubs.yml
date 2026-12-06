@@ -68,6 +68,12 @@ verified_note: >-
   игроку. Предложенный там перенос назначения чертежом хаба (K-22) проверкой
   миграции по именам служебных групп не подтверждён.
 evidence:
+  - date: "2026-12-02"
+    source: mods/shm-orbital-logistics/tests/ui/assignment-world.lua
+    result: >-
+      Factorio 2.1.25, headless --test-scenario: в случае «mod off and on»
+      изменение минимума при выключенной настройке не создало секций и не
+      сняло штатный флаг хаба. При включении секции появились вновь.
   - date: "2026-11-28"
     source: run-depot-production-EdPsUG
     result: >-

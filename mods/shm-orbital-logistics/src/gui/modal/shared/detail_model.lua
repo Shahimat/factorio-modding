@@ -1,18 +1,14 @@
-local item = require('prototypes.item')
-local filters = require('prototypes.filters')
-local vanilla_groups = require('prototypes.vanilla_groups')
-local items_available = require('prototypes.items_available')
-local constants = require('src.gui.modal.shared.constants')
-
-local detail_model = {}
-
-local V2_KIND_INDEX = { reserve = 1, transport = 2, depot = 3 }
-
 local STATUS_ICONS = {
   working = 'utility/status_working',
   held = 'utility/status_yellow',
   off = 'utility/status_blue',
 }
+
+local item = require('prototypes.item')
+local filters = require('prototypes.filters')
+local constants = require('src.gui.modal.shared.constants')
+
+local detail_model = {}
 
 local function status_of(filter, location)
   local prefix = constants.PREFIX
@@ -56,33 +52,45 @@ local function status_of(filter, location)
   return 'working', { prefix .. (filter.proxy and '.state-depot-up-proxy' or '.state-depot-up') }
 end
 
-local function sorted_names(set)
+local function include_place(options, name)
+  if not options[name] then
+    local place = prototypes.space_location[name]
+    options[name] = {
+      sprite = place and ('space-location/' .. name) or 'utility/questionmark',
+      label = place and place.localised_name or name,
+    }
+  end
+end
+
+local function place_names(set, options)
   local names = {}
   for name in pairs(set or {}) do
     names[#names + 1] = name
+    include_place(options, name)
   end
   table.sort(names)
   return names
 end
 
-function detail_model.build_v2(platform, snap)
-  local entry = storage.v2 and storage.v2[platform.index]
+function detail_model.restore_row(row, force_name)
+  row.force_name, row.place_options = force_name, {}
+  for _, name in ipairs(row.from_names or {}) do include_place(row.place_options, name) end
+  for _, name in ipairs(row.to_names or {}) do include_place(row.place_options, name) end
+  for index, block in ipairs(row.blocks or {}) do block.guard = filters.block_guard(block, index) end
+end
+
+local function assignment_rows(platform, snap)
+  local assignments = filters.list(platform)
+  local by_id = {}
   local rows = {}
-  if not entry then
-    return rows
+  for _, filter in ipairs(assignments) do
+    by_id[filter.id] = filter
   end
-  local ids = {}
-  for id in pairs(entry.filters) do
-    ids[#ids + 1] = id
-  end
-  table.sort(ids)
-  for _, id in ipairs(ids) do
-    local filter = entry.filters[id]
-    local stored, incoming = 0, 0
+  for _, filter in ipairs(assignments) do
+    local id = filter.id
+    local incoming = 0
     for _, quota in ipairs(filter.items) do
-      local key = item.key_of(quota)
-      stored = stored + (snap.contents[key] or 0)
-      incoming = incoming + (snap.incoming[key] or 0)
+      incoming = incoming + (snap.incoming[item.key_of(quota)] or 0)
     end
     local status, caption = status_of(filter, snap.location)
     local intake_open = filters.takes_from_planet(filter, snap.location) or filters.takes_pods(filter, snap.location)
@@ -91,9 +99,8 @@ function detail_model.build_v2(platform, snap)
       local name, quality = item.split(key)
       notices[#notices + 1] = { kind = 'duplicate', item = name, quality = quality, key = key, other = holder }
     end
-    local force_notices = storage.v2_notices and storage.v2_notices[platform.force.name]
-    local notice = force_notices and force_notices[platform.index] and force_notices[platform.index][id]
-    if notice and (filters.item_owner(platform, notice.item) or id) ~= id then
+    local notice = filters.notice(platform, id)
+    if notice then
       local name, quality = item.split(notice.item)
       notices[#notices + 1] = { kind = 'rejected', item = name, quality = quality, key = notice.item, other = notice.other }
     end
@@ -101,16 +108,13 @@ function detail_model.build_v2(platform, snap)
       return a.kind == b.kind and a.key < b.key or a.kind < b.kind
     end)
     for _, line in ipairs(notices) do
-      local holder = entry.filters[line.other]
+      local holder = by_id[line.other]
       line.other_caption = holder and (holder.name ~= '' and holder.name or { constants.PREFIX .. '.assignment-unnamed', line.other })
         or tostring(line.other)
     end
     local blocks = {}
     for index, block in ipairs(filters.blocks_of(filter)) do
-      local items = block.items or {}
-      if block.group then
-        items = vanilla_groups.read(platform.hub.force, block.group)
-      end
+      local items = filters.block_items(platform, block)
       local live = {}
       for _, entry in ipairs(items or {}) do
         local key = item.key_of(entry)
@@ -125,6 +129,7 @@ function detail_model.build_v2(platform, snap)
       end
       blocks[index] = {
         index = index,
+        guard = filters.block_guard(block, index),
         group = block.group,
         active = block.active ~= false,
         items = items or {},
@@ -132,24 +137,23 @@ function detail_model.build_v2(platform, snap)
         live = live,
       }
     end
+    local place_options = {}
+    local from_names = place_names(filter.from, place_options)
+    local to_names = place_names(filter.to, place_options)
     rows[#rows + 1] = {
       index = id,
-      v2 = true,
-      platform = platform.index,
+      force_name = platform.force.name,
       name = filter.name,
       caption = filter.name ~= '' and filter.name or { constants.PREFIX .. '.assignment-unnamed', id },
       group = filters.group_name(platform.index, filter, filters.HOLD),
       kind = filter.kind,
-      kind_index = V2_KIND_INDEX[filter.kind],
-      from_names = sorted_names(filter.from),
-      to_names = sorted_names(filter.to),
-      from_set = filter.from,
-      to_set = filter.to,
+      from_names = from_names,
+      to_names = to_names,
+      place_options = place_options,
       source = filter.source,
       sink = filters.sink_of(filter),
       proxy = filter.proxy,
       supply = filter.supply,
-      quota = filter.items,
       blocks = blocks,
       broken = filter.broken ~= nil,
       notices = notices,
@@ -157,20 +161,22 @@ function detail_model.build_v2(platform, snap)
       status_caption = caption,
       intake_open = intake_open == true,
       incoming = incoming,
-      stored = stored,
-      available = items_available.of(platform.hub.force),
-      available_version = items_available.version(platform.hub.force),
     }
   end
   return rows
 end
 
+function detail_model.project(rows, warnings)
+  local list, assignments = {}, {}
+  for index, row in ipairs(rows) do
+    list[index] = { index = row.index, name = row.name, caption = row.caption, group = row.group, kind = row.kind }
+    assignments[row.index] = row
+  end
+  return { list = list, assignments = assignments, warnings = warnings }
+end
+
 function detail_model.build(platform, snap)
-  return {
-    location = snap.location,
-    warnings = {},
-    assignments = detail_model.build_v2(platform, snap),
-  }
+  return detail_model.project(assignment_rows(platform, snap))
 end
 
 return detail_model

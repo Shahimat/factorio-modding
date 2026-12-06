@@ -36,6 +36,7 @@ function component.new(state, data, adapter, definitions)
   local depth = 0
   local rendering = false
   local refreshing = false
+  local refresh_again = false
   local removing = {}
   local refresh_instance
   local reconcile
@@ -82,7 +83,7 @@ function component.new(state, data, adapter, definitions)
     local ok, result = pcall(callback)
     depth = depth - 1
     if not ok then error(result, 0) end
-    if depth == 0 then engine:refresh() end
+    if depth == 0 and result ~= false then engine:refresh() end
     return result
   end
 
@@ -139,12 +140,17 @@ function component.new(state, data, adapter, definitions)
     }
     state.next_id = id + 1
     state.instances[id] = record
+    if not parent then state.roots[id] = true end
     subscriptions:add(id, definition)
     if definition.on_create then
-      local ok, message = pcall(definition.on_create, context(record, resolved_props(record, {})))
+      if refreshing then refresh_again = true end
+      local ok, message = pcall(function()
+        definition.on_create(context(record, resolved_props(record, {})))
+      end)
       if not ok then
         subscriptions:remove(id)
         state.instances[id] = nil
+        state.roots[id] = nil
         error(message, 0)
       end
     end
@@ -156,6 +162,7 @@ function component.new(state, data, adapter, definitions)
     subscriptions:remove(id)
     local definition = definitions[record.type]
     if definition and definition.on_destroy then
+      if refreshing then refresh_again = true end
       definition.on_destroy(context(record, resolved_props(record, {})))
     end
     removing[id] = true
@@ -212,7 +219,7 @@ function component.new(state, data, adapter, definitions)
       local child = old.kind == "component" and state.instances[old.id] or nil
       return child ~= nil and child.type == specification.component and child.key == specification.key
     end
-    if old.kind ~= "element" or not adapter.valid(old.element) then return false end
+    if old.kind ~= "element" then return false end
     return not adapter.recreate(old.options, creation_options(owner, specification, ctx, paths, path))
   end
 
@@ -230,7 +237,10 @@ function component.new(state, data, adapter, definitions)
         child = create_instance(specification.component, owner, host, specification.props,
           specification.key, specification.on)
       else
-        child.host = host
+        if child.host ~= host then
+          child.host = host
+          child.cache = nil
+        end
         child.props = BINDING.props(specification.props)
         child.outputs = VALUE.copy(specification.on or {})
       end
@@ -254,19 +264,22 @@ function component.new(state, data, adapter, definitions)
     assert(options.tags[CONSTANTS.TAG_NAME] == nil, "[gui-engine] reserved GUI tag")
     options.tags[CONSTANTS.TAG_NAME] = {id = owner.id}
     local mods = evaluate(specification.style_mods or {}, ctx, paths)
-    local static, static_version = nil, nil
-    if specification.static ~= nil then
-      static = evaluate(specification.static, ctx, paths)
+    local reusable = old and adapter.valid(old.element) and not adapter.recreate(old.options, options)
+    local static = specification.static
+    local static_version, write_static
+    if static ~= nil then
       static_version = evaluate(specification.static_version, ctx, paths)
+      write_static = not reusable or old.static_version ~= static_version
+      if write_static then static = evaluate(static, ctx) end
       assert(type(static) == "table" and static_version ~= nil,
         "[gui-engine] static needs a table and a static_version")
     end
-    local reusable = old and adapter.valid(old.element) and not adapter.recreate(old.options, options)
     local node = old or {kind = "element", children = {}, options = {}, style_mods = {}}
     if not reusable then
       if old then adapter.destroy(old.element) end
       node.element, node.default_style = adapter.create(host, options)
       node.options, node.style_mods = {}, {}
+      node.static_version = nil
     end
     local patch_ok, patch_message = pcall(adapter.patch, node.element, node.options, options, node.style_mods, mods, node.default_style)
     if not patch_ok then
@@ -274,10 +287,9 @@ function component.new(state, data, adapter, definitions)
       node.element = nil
       error(patch_message, 0)
     end
-    if static and (not reusable or node.static_version ~= static_version) then
+    if write_static then
       local static_ok, static_message = pcall(function()
-        local plain = VALUE.copy(static)
-        for key, item in pairs(plain) do node.element[key] = item end
+        for key, item in pairs(static) do node.element[key] = item end
       end)
       if not static_ok then
         adapter.destroy(node.element)
@@ -287,6 +299,7 @@ function component.new(state, data, adapter, definitions)
       node.static_version = static_version
     end
     node.options, node.style_mods, node.actions = options, mods, actions
+    if path == "root" then owner.view = node end
     local previous = {}
     for _, child in ipairs(node.children) do previous[child.key] = child end
     local specifications = specification.children or {}
@@ -354,18 +367,25 @@ function component.new(state, data, adapter, definitions)
     local definition = assert(definitions[record.type], "[gui-engine] component definition missing")
     local paths = {}
     local props = resolved_props(record, paths)
-    local snapshot = {
-      props = VALUE.copy(props), state = VALUE.copy(record.state),
-      sources = BINDING.sources(record.dependencies, engine.store), version = definition.version or 1,
-    }
-    if record.cache and VALUE.equal(record.cache, snapshot) and native_valid(record.view) then
-      local changed = false
+    local version = definition.version or 1
+    local cache = record.cache
+    if cache and cache.version == version and VALUE.equal(cache.state, record.state) and VALUE.equal(cache.props, props)
+      and VALUE.equal(cache.sources, BINDING.sources(record.dependencies, engine.store)) and native_valid(record.view) then
+      local changed, order_changed = false, false
       for _, id in ipairs(record.children) do
-        if state.instances[id] and refresh_instance(state.instances[id]) then changed = true end
+        local child = state.instances[id]
+        if child then
+          local previous = element_of(child.view)
+          if refresh_instance(child) then
+            changed = true
+            if element_of(child.view) ~= previous then order_changed = true end
+          end
+        end
       end
-      if changed then restore_order(record.view) end
+      if order_changed then restore_order(record.view) end
       return changed
     end
+    local snapshot = { props = props, state = VALUE.copy(record.state), version = version }
     local ctx = context(record, props)
     local description = definition.view
     if definition.render then
@@ -386,13 +406,13 @@ function component.new(state, data, adapter, definitions)
     return true
   end
 
-  local function reset_root(root)
+  local function reset_root(root, previous_view)
     for _, id in ipairs(VALUE.keys(state.instances)) do
       local instance = state.instances[id]
       if instance and instance.root == root.id and id ~= root.id then destroy_instance(id) end
     end
     local view = root.view
-    if view and view.kind == "element" and adapter.valid(view.element) then
+    if view and view == previous_view and view.kind == "element" and adapter.valid(view.element) then
       local native = adapter.children(view.element)
       for index = #native, 1, -1 do adapter.destroy(native[index]) end
       view.children = {}
@@ -405,25 +425,28 @@ function component.new(state, data, adapter, definitions)
   end
 
   function engine:refresh()
-    if depth > 0 or refreshing then return end
+    if depth > 0 then return end
+    if refreshing then
+      refresh_again = true
+      return
+    end
     refreshing = true
     local failure
     local ok, message = pcall(function()
       for _ = 1, CONSTANTS.MAX_REFRESH_PASSES do
-        local changed = false
+        refresh_again = false
         for _, id in ipairs(VALUE.keys(state.roots)) do
           local record = state.instances[id]
           if record then
+            local previous_view = record.view
             local passed, result = pcall(refresh_instance, record)
-            if passed then
-              changed = changed or result
-            else
-              reset_root(record)
+            if not passed then
+              reset_root(record, previous_view)
               failure = failure or result
             end
           end
         end
-        if failure or not changed then return end
+        if failure or not refresh_again then return end
       end
       error("[gui-engine] component updates did not converge")
     end)
@@ -448,7 +471,6 @@ function component.new(state, data, adapter, definitions)
       end
       local record = create_instance(name, nil, host, options.props, options.key)
       record.open = true
-      state.roots[record.id] = true
       return record.id
     end)
   end
@@ -495,13 +517,14 @@ function component.new(state, data, adapter, definitions)
   end
 
   function engine:find_window(key)
-    for _, id in ipairs(VALUE.keys(state.instances)) do
+    local first
+    for id in pairs(state.roots) do
       local record = state.instances[id]
-      if record.root == id and record.key == key then
-        return id
+      if record and record.key == key and (not first or id < first) then
+        first = id
       end
     end
-    return nil
+    return first
   end
 
   function engine:window_open(key)

@@ -4,21 +4,23 @@ local constants = require('src.gui.modal.shared.constants')
 local IconButton = require('src.gui.modal.components.icon_button_gui')
 local RouteBar = require('src.gui.modal.widget.route_bar_gui')
 local PlatformDetail = require('src.gui.modal.feat.platform_detail_gui')
+local model = require('src.gui.model')
 
 local PlatformRow = {
   name = 'PlatformRow',
-  state = { expanded = false },
   props = {
-    platform = {},
+    header = {},
+    force_name = '',
+    expanded = false,
     width = 0,
   },
   actions = {
     toggle = function(ctx)
-      ctx:set('expanded', not ctx:get('expanded'))
+      model.set_expanded(ctx.player_index, ctx.props.force_name, ctx.props.header.index, not ctx.props.expanded)
     end,
     open_hub = function(ctx)
       local player = game.get_player(ctx.player_index)
-      local platform = player and player.force.platforms[ctx.props.platform.index]
+      local platform = player and player.force.platforms[ctx.props.header.index]
       local hub = platform and platform.valid and platform.hub
       if player and hub and hub.valid then
         local kind = player.controller_type
@@ -43,8 +45,8 @@ local PlatformRow = {
     end,
   },
   render = function(ctx)
-    local platform = ctx.props.platform
-    local expanded = ctx:get('expanded')
+    local platform = ctx.props.header
+    local expanded = ctx.props.expanded
     local toggle_sprite = expanded and 'utility/collapse' or 'utility/expand'
     local toggle_key = expanded and 'collapse' or 'expand'
     local header = {
@@ -77,7 +79,11 @@ local PlatformRow = {
     if expanded then
       children[2] = {
         component = PlatformDetail.name, key = 'detail',
-        props = { platform = platform, width = ctx.props.width },
+        props = {
+          platform_index = platform.index, force_name = ctx.props.force_name, width = ctx.props.width,
+          rows = model.detail_ref(ctx.props.force_name, platform.index, 'list'),
+          warnings = model.detail_ref(ctx.props.force_name, platform.index, 'warnings'),
+        },
       }
     end
     return {

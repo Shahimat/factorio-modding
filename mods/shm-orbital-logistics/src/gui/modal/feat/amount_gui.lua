@@ -1,17 +1,30 @@
+local NOTCHES = 10
 local gui = require('gui-engine.init')
 local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
 local counts = require('src.gui.modal.shared.counts')
 local apply = require('src.gui.modal.shared.apply')
 
-local NOTCHES = 10
+local function change_pair(ctx, name, quality)
+  local props = ctx.props
+  local player = game.get_player(props.player)
+  local changed = name and apply.board_swap(player, props.platform, props.assignment, props.block, props.pos,
+    name, quality, props.item, props.quality, props.block_guard)
+  if not changed then
+    name, quality = props.item, props.quality
+  end
+  if not apply.open_amount(player, props.platform, props.assignment, props.block, props.pos,
+    props.anchor, name, quality, props.block_guard) then
+    apply.close_amount(props.player)
+  end
+end
 
 local Amount = {
   name = 'Amount',
   state = { value = 0, text = '0' },
   props = {
     player = 0, platform = 0, assignment = 0, block = 0, pos = 0,
-    item = '', quality = 'normal', value = 0, stack = 100, anchor = nil,
+    item = '', quality = 'normal', value = 0, stack = 100, anchor = nil, block_guard = nil,
   },
   on_create = function(ctx)
     ctx:set('value', ctx.props.value)
@@ -33,25 +46,13 @@ local Amount = {
     end,
     swap = function(ctx, event)
       local value = event.element.elem_value
-      if not (type(value) == 'table' and value.name) then
-        return
-      end
-      local props = ctx.props
-      apply.board_swap(game.get_player(props.player), props.platform, props.assignment, props.block, props.pos, value.name, value.quality)
-      apply.open_amount(game.get_player(props.player), props.platform, props.assignment, props.block, props.pos, props.anchor)
+      change_pair(ctx, value and value.name, value and value.quality)
     end,
     quality = function(ctx, event)
-      local props = ctx.props
       local chosen = event.element.elem_value
-      if chosen and chosen ~= props.quality then
-        apply.board_quality(game.get_player(props.player), props.platform, props.assignment, props.block, props.pos, chosen)
-      end
-      apply.open_amount(game.get_player(props.player), props.platform, props.assignment, props.block, props.pos, props.anchor)
+      change_pair(ctx, ctx.props.item, chosen or ctx.props.quality)
     end,
-    confirm = function(ctx)
-      apply.board_min(ctx.props.player, ctx.props.platform, ctx.props.assignment, ctx.props.block, ctx.props.pos, ctx:get('value'))
-      apply.close_amount(ctx.props.player)
-    end,
+    confirm = apply.confirm_amount,
   },
   render = function(ctx)
     local value = ctx:get('value')

@@ -3,10 +3,20 @@ local apply = require('src.gui.modal.shared.apply')
 local controller = require('prototypes.controller')
 local dispatcher = require('prototypes.dispatcher')
 local legacy_cleanup = require('prototypes.legacy_cleanup')
+local assignments = require('prototypes.filters')
+local snapshot = require('prototypes.snapshot')
+local model = require('src.gui.model')
 local tick = require('src.gui.tick')
 local drag = require('src.gui.modal.shared.drag')
 local pipette = require('src.gui.modal.shared.pipette')
 local adapter = {}
+
+local hub_reads = 0
+local read_hub = snapshot.of_hub
+snapshot.of_hub = function(hub)
+  hub_reads = hub_reads + 1
+  return read_hub(hub)
+end
 
 local hovers = {}
 local production_hover = drag.hover
@@ -87,14 +97,19 @@ function adapter.register()
         return table.concat(names, ",")
       end
       local out = { v2 = {}, platforms = platform_traces() }
-      for index, entry in pairs(storage.v2 or {}) do
-        local filters = {}
-        for id, filter in pairs(entry.filters) do
-          filters[#filters + 1] = { id = id, name = filter.name, kind = filter.kind,
-            from = from_names(filter.from), source = filter.source, sink = filter.sink, supply = filter.supply, proxy = filter.proxy,
-            items = filter.items, blocks = filter.blocks }
+      for _, force in pairs(game.forces) do
+        for index, platform in pairs(force.platforms) do
+          local filters = {}
+          for _, filter in ipairs(assignments.list(platform)) do
+            filters[#filters + 1] = { id = filter.id, name = filter.name, kind = filter.kind,
+              from = from_names(filter.from), source = filter.source, sink = filter.sink, supply = filter.supply, proxy = filter.proxy,
+              items = filter.items, blocks = filter.blocks }
+          end
+          local next_id = assignments.next_id(platform)
+          if #filters > 0 or next_id > 1 then
+            out.v2[tostring(index)] = { next_id = next_id, filters = filters }
+          end
         end
-        out.v2[tostring(index)] = { next_id = entry.next_id, filters = filters }
       end
       return helpers.table_to_json(out)
     end,
@@ -103,16 +118,7 @@ function adapter.register()
     end,
     debug_assignment_add = function(player_index, platform_index)
       local player = assert(game.get_player(player_index))
-      local entry = storage.v2 and storage.v2[platform_index]
-      local before = entry and entry.next_id or 1
-      apply.assignment_add(player, platform_index)
-      entry = assert(storage.v2[platform_index])
-      local id = 0
-      for key in pairs(entry.filters) do
-        if key > id then id = key end
-      end
-      assert(id == before or entry.filters[id] ~= nil, 'New assignment was not registered')
-      return id
+      return assert(apply.assignment_add(player, platform_index), 'New assignment was not registered')
     end,
     debug_assignment_remove = function(player_index, platform_index, id)
       apply.assignment_remove(assert(game.get_player(player_index)), platform_index, id)
@@ -150,7 +156,31 @@ function adapter.register()
       apply.board_set(assert(game.get_player(player_index)), platform_index, id, block, items)
     end,
     debug_notices = function()
-      return helpers.table_to_json(storage.v2_notices or {})
+      local notices = {}
+      for _, force in pairs(game.forces) do
+        for index, platform in pairs(force.platforms) do
+          for _, filter in ipairs(assignments.list(platform)) do
+            local notice = assignments.notice(platform, filter.id)
+            if notice then
+              notices[force.name] = notices[force.name] or {}
+              local targets = notices[force.name]
+              targets[index] = targets[index] or {}
+              targets[index][filter.id] = notice
+            end
+          end
+        end
+      end
+      return helpers.table_to_json(notices)
+    end,
+    debug_refresh_overview = function(force_name)
+      model.refresh_watched(force_name)
+    end,
+    debug_overview_counts = function(player_index)
+      local renders = 0
+      for _, record in pairs(storage.gui_engine.instances) do
+        if record.player_index == player_index then renders = renders + record.renders end
+      end
+      return { reads = hub_reads, renders = renders }
     end,
     debug_migrate = function()
       controller.migrate()

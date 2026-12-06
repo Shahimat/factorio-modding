@@ -63,7 +63,7 @@ local function assignment_row_count(root, index)
   local count = 0
   if not (root and root.valid) then return count end
   for _, child in pairs(root.children) do
-    if type(child.name) == "string" and string.match(child.name, "^shm_ol_assignment_name_" .. index .. "_%d+$") then
+    if type(child.name) == "string" and string.match(child.name, "^shm_ol_assignment_" .. index .. "_%d+$") then
       count = count + 1
     end
     count = count + assignment_row_count(child, index)
@@ -368,9 +368,30 @@ end
 scenario.actions = {
   {id = "open", locate_at = 30, click_at = 45, element = function(player)
     return assert(find(player.gui.top, "shm_ol_overview_button"), "Production overview button is missing")
+  end, after = function(player)
+    local before = remote.call("shm-orbital-ui-tests", "debug_overview_counts", player.index)
+    assert(hub.get_inventory(defines.inventory.hub_main).remove{name = "iron-plate", quality = "normal", count = 1} == 1)
+    remote.call("shm-orbital-ui-tests", "debug_refresh_overview", player.force.name)
+    local after = remote.call("shm-orbital-ui-tests", "debug_overview_counts", player.index)
+    check(interim, "a hidden balance change reads no hub inventories", 0, after.reads - before.reads)
+    check(interim, "a hidden balance change renders no components", 0, after.renders - before.renders)
   end},
   {id = "expand", locate_at = 75, click_at = 90, element = function(player)
     return assert(find(card(player, platform), "shm_ol_row_toggle"), "Production row toggle is missing")
+  end, after = function(player)
+    local row = card(player, platform)
+    local name = "shm_ol_v2_quota" .. block_id
+    local slot = board_slot(row, name, 2)
+    check(interim, "expansion reads the balance changed while hidden", "99/0", slot_counts(row, name, 2))
+    local plain_row = card(player, plain)
+    local before = remote.call("shm-orbital-ui-tests", "debug_overview_counts", player.index)
+    assert(hub.get_inventory(defines.inventory.hub_main).insert{name = "iron-plate", quality = "normal", count = 1} == 1)
+    remote.call("shm-orbital-ui-tests", "debug_refresh_overview", player.force.name)
+    local after = remote.call("shm-orbital-ui-tests", "debug_overview_counts", player.index)
+    check(interim, "an overview update reads only the expanded hub", 1, after.reads - before.reads)
+    check(interim, "the native slot and its neighbouring row survive a balance change", true,
+      slot ~= nil and slot.valid and board_slot(row, name, 2) == slot and card(player, plain) == plain_row)
+    check(interim, "the same native slot shows the new balance", "100/0", slot_counts(row, name, 2))
   end},
   {id = "select-depot", locate_at = 560, click_at = 590, element = function(player)
     return element(player, "shm_ol_assignment_name_" .. platform.index .. "_2")
@@ -403,6 +424,15 @@ scenario.actions = {
     return element(player, "shm_ol_v2_proxy_" .. platform.index .. "_2")
   end, after = function()
     check(interim, "the proxy checkbox leaves the hub providing flag off", false, hub.providing_to_other_platforms)
+    check(interim, "checking proxy records the selected value", true, registry_assignment(probe(), platform.index, 2).proxy)
+  end},
+  {id = "proxy-off", locate_at = 775, click_at = 787, element = function(player)
+    return element(player, "shm_ol_v2_proxy_" .. platform.index .. "_2")
+  end, after = function()
+    check(interim, "unchecking proxy writes false to the assignment", false, registry_assignment(probe(), platform.index, 2).proxy)
+  end},
+  {id = "proxy-on", locate_at = 800, click_at = 815, element = function(player)
+    return element(player, "shm_ol_v2_proxy_" .. platform.index .. "_2")
   end},
   {id = "edit", locate_at = 830, click_at = 850, element = function(player)
     return element(player, "shm_ol_assignment_pencil_" .. platform.index .. "_2")
@@ -410,12 +440,12 @@ scenario.actions = {
     local row = card(player, platform)
     check(interim, "the pencil shows the inline name field", true,
       (find(row, "shm_ol_assignment_edit_" .. platform.index .. "_2") or {}).visible)
-    check(interim, "the name button hides while editing", false,
-      (find(row, "shm_ol_assignment_name_" .. platform.index .. "_2") or {}).visible or false)
+    check(interim, "the name button is absent while editing", true,
+      find(row, "shm_ol_assignment_name_" .. platform.index .. "_2") == nil)
     check(interim, "the pencil is toggled while editing", true,
       (find(row, "shm_ol_assignment_pencil_" .. platform.index .. "_2") or {}).toggled)
-    check(interim, "the pencil keeps the type strip closed", false,
-      (find(row, "shm_ol_assignment_kinds_" .. platform.index .. "_2") or {}).visible or false)
+    check(interim, "the pencil keeps the type strip unmounted", true,
+      find(row, "shm_ol_assignment_kinds_" .. platform.index .. "_2") == nil)
     check(interim, "the type glyph is not toggled by the pencil", false,
       (find(row, "shm_ol_assignment_kind_" .. platform.index .. "_2") or {}).toggled or false)
   end},
@@ -425,8 +455,8 @@ scenario.actions = {
     local row = card(player, platform)
     check(interim, "the type glyph shows the type strip", true,
       (find(row, "shm_ol_assignment_kinds_" .. platform.index .. "_2") or {}).visible)
-    check(interim, "the type glyph closes the inline name field", false,
-      (find(row, "shm_ol_assignment_edit_" .. platform.index .. "_2") or {}).visible or false)
+    check(interim, "the type glyph removes the inline name field", true,
+      find(row, "shm_ol_assignment_edit_" .. platform.index .. "_2") == nil)
     check(interim, "the name button is back with the strip open", true,
       (find(row, "shm_ol_assignment_name_" .. platform.index .. "_2") or {}).visible)
     check(interim, "the pencil is not toggled by the type glyph", false,
@@ -442,8 +472,8 @@ scenario.actions = {
   {id = "kind", locate_at = 950, click_at = 970, element = function(player)
     return element(player, "shm_ol_assignment_pick_" .. platform.index .. "_2_transport")
   end, after = function(player)
-    check(interim, "the type change closes the strip", false,
-      (find(card(player, platform), "shm_ol_assignment_kinds_" .. platform.index .. "_2") or {}).visible or false)
+    check(interim, "the type change removes the strip", true,
+      find(card(player, platform), "shm_ol_assignment_kinds_" .. platform.index .. "_2") == nil)
     check(interim, "a type change removes the groups of the old type", false,
       group_exists(f2_req) or group_exists(f2_hold) or group_exists(PREFIX .. own .. "2 depot pull · Copper"))
     check(interim, "a type change moves the item section in place", '["steel-plate",50,"planet","nauvis"]',
@@ -460,6 +490,8 @@ scenario.actions = {
     return element(player, "shm_ol_assignment_add_" .. platform.index)
   end, after = function(player)
     check(interim, "the add button lists the new filter at once", 3, assignment_row_count(card(player, platform), platform.index))
+    check(interim, "adding to a nonempty list selects the newly created assignment", true,
+      element(player, "shm_ol_assignment_name_" .. platform.index .. "_3").toggled)
     check(interim, "the add button registers an empty filter without hub sections", false, group_exists(f3_req))
     local added = registry_assignment(probe(), platform.index, 3)
     check(interim, "a new filter starts with one inline block", "1/true",
@@ -491,8 +523,8 @@ scenario.actions = {
     local first, second = board_slot(row, board, 1), board_slot(row, board, 2)
     check(interim, "the first assignment's board lists the items by name", "item/copper-plate,item/iron-plate",
       (first and first.sprite or "<none>") .. "," .. (second and second.sprite or "<none>"))
-    check(interim, "a selected row leaves editing on the other row", false,
-      (find(row, "shm_ol_assignment_kinds_" .. platform.index .. "_2") or {}).visible or false)
+    check(interim, "a selected row leaves editing on the other row", true,
+      find(row, "shm_ol_assignment_kinds_" .. platform.index .. "_2") == nil)
     local picker = find(row, "shm_ol_v2_from_" .. platform.index .. "_1__add_0")
     local slot = board_slot(row, board, 3)
     local same = picker and slot
@@ -745,8 +777,8 @@ scenario.actions = {
     check(interim, "the new filter is listed at once", 1, assignment_row_count(row, plain.index))
     check(interim, "the new selected row is a toggled button", true,
       (find(row, "shm_ol_assignment_name_" .. plain.index .. "_1") or {}).toggled)
-    check(interim, "the new row is not in the editing mode", false,
-      (find(row, "shm_ol_assignment_edit_" .. plain.index .. "_1") or {}).visible or false)
+    check(interim, "the new row has no name field until editing starts", true,
+      find(row, "shm_ol_assignment_edit_" .. plain.index .. "_1") == nil)
   end},
   {id = "planet", locate_at = 2630, click_at = 2650, element = function(player)
     return assert(find(card(player, platform), "shm_ol_route_planet"), "Production route stop is missing")
@@ -921,8 +953,8 @@ function scenario.before(player)
   check(checks, "rediscovery registered the seeded filters", 2, assignment_row_count(row, platform.index))
   check(checks, "the first row is selected and toggled", true,
     (find(row, "shm_ol_assignment_name_" .. platform.index .. "_1") or {}).toggled)
-  check(checks, "no row is being edited before a click", false,
-    (find(row, "shm_ol_assignment_edit_" .. platform.index .. "_1") or {}).visible or false)
+  check(checks, "no name field is mounted before a click", true,
+    find(row, "shm_ol_assignment_edit_" .. platform.index .. "_1") == nil)
   check(checks, "the reserve pane shows the source group", true,
     find(row, "shm_ol_v2_source_" .. platform.index .. "_1") ~= nil)
   check(checks, "the reserve pane shows no delivery radio: only a transport delivers", true,
@@ -1003,7 +1035,8 @@ function scenario.checks(player, observed)
     owned = owned and event.owner == OWNER
     if event.name == "shm_ol_v2_block_active" .. block_id then
       checkbox_clicks = checkbox_clicks + 1
-    elseif event.name ~= "shm_ol_v2_quota_" .. plain.index .. "_1_1__hit_2" then
+    elseif event.name ~= "shm_ol_v2_quota_" .. plain.index .. "_1_1__hit_2"
+      and event.name ~= "shm_ol_assignment_pick_" .. platform.index .. "_2_transport" then
       names[#names + 1] = event.name
     end
   end
@@ -1012,9 +1045,10 @@ function scenario.checks(player, observed)
     "shm_ol_assignment_name_" .. platform.index .. "_2",
     "shm_ol_v2_supply_" .. platform.index .. "_2__2",
     "shm_ol_v2_proxy_" .. platform.index .. "_2",
+    "shm_ol_v2_proxy_" .. platform.index .. "_2",
+    "shm_ol_v2_proxy_" .. platform.index .. "_2",
     "shm_ol_assignment_pencil_" .. platform.index .. "_2",
     "shm_ol_assignment_kind_" .. platform.index .. "_2",
-    "shm_ol_assignment_pick_" .. platform.index .. "_2_transport",
     "shm_ol_assignment_add_" .. platform.index,
     "shm_ol_assignment_name_" .. platform.index .. "_1",
     "shm_ol_v2_source_" .. platform.index .. "_1__2",

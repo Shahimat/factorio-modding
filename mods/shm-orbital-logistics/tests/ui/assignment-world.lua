@@ -578,6 +578,9 @@ local function build()
     remote.call("shm-orbital-ui-tests", "debug_board_set", player.index, first.surface.platform.index, c.filters.second, 1,
       { {name = COPPER, min = 100}, {name = IRON, min = 50} })
     c.slots_after_pick = assignment_slots(first, c.filters.second)
+    remote.call("shm-orbital-ui-tests", "debug_board_set", player.index, first.surface.platform.index, c.filters.first, 1,
+      { {name = IRON, min = 100}, {name = COPPER, min = 50} })
+    c.earlier_after_pick = assignment_slots(first, c.filters.first)
     c.notices = remote.call("shm-orbital-ui-tests", "debug_notices")
   end
   shared.at[2000] = function(c)
@@ -591,6 +594,7 @@ local function build()
   end
   shared.verify = function(c)
     check(c.name .. ": a pick of an item kept by another assignment is not added", "copper-plate:0:-", c.slots_after_pick)
+    check(c.name .. ": an earlier assignment cannot take an item from a later one by a manual pick", "iron-plate:0:-", c.earlier_after_pick)
     check(c.name .. ": the refused pick is recorded for the pane", true, c.notices:find("iron-plate", 1, true) ~= nil)
     check(c.name .. ": an external edit leaves the item with the smaller id", "copper-plate:0:-", c.slots_while_foreign)
     check(c.name .. ": the released item returns to the other assignment", "copper-plate:0:-,iron-plate:0:-", c.slots_after_release)
@@ -654,6 +658,41 @@ local function build()
     check(c.name .. ": the short reserve got nothing", 0, count(needy))
   end
 
+  local guarded = new_case("shared group edits preserve player data")
+  local guarded_hub = hub(guarded, "reserve")
+  local guarded_id = assign(guarded, guarded_hub, {kind = "reserve", source = "platforms", items = {{IRON, 12}}})
+  guarded.at[500] = function(c)
+    player.force = c.force
+    local platform_index = guarded_hub.surface.platform.index
+    local sections = guarded_hub.get_logistic_sections()
+    local name, renamed = "Player ore", "Renamed ore"
+    local member = assert(sections.add_section(name))
+    member.set_slot(1, {value = {type = "item", name = IRON, quality = "normal", comparator = "="}, min = 12, max = 42})
+    sections.remove_section(member.index)
+    remote.call("shm-orbital-ui-tests", "debug_group", player.index, platform_index, guarded_id, 1, name, false)
+    remote.call("shm-orbital-ui-tests", "debug_board_set", player.index, platform_index, guarded_id, 1,
+      {{name = IRON, quality = "normal", pos = 1, min = 12}})
+    c.unchanged_max = c.force.get_logistic_group(name).filters[1].max
+
+    local before = sections.sections_count
+    while sections.sections_count < 100 do assert(sections.add_section("")) end
+    remote.call("shm-orbital-ui-tests", "debug_group", player.index, platform_index, guarded_id, 1, renamed, true)
+    local retained = c.force.get_logistic_group(name)
+    c.retained_max = retained and retained.filters[1].max
+    c.no_empty_group = c.force.get_logistic_group(renamed) == nil
+    while sections.sections_count > before do sections.remove_section(sections.sections_count) end
+    remote.call("shm-orbital-ui-tests", "debug_group", player.index, platform_index, guarded_id, 1, renamed, true)
+    local replacement = c.force.get_logistic_group(renamed)
+    c.renamed_max = replacement and replacement.filters[1].max
+    c.old_removed = c.force.get_logistic_group(name) == nil
+  end
+  guarded.verify = function(c)
+    check(c.name .. ": unchanged board keeps the native maximum", 42, c.unchanged_max)
+    check(c.name .. ": a full hub keeps the old group with all fields", 42, c.retained_max)
+    check(c.name .. ": failed rename leaves no empty group", true, c.no_empty_group)
+    check(c.name .. ": retry transfers the maximum before deleting the original", "42/true", tostring(c.renamed_max) .. "/" .. tostring(c.old_removed))
+  end
+
   local toggle = new_case("mod off and on")
   local switched = hub(toggle, "transport")
   assign(toggle, switched, {kind = "transport", source = "planet", from = {"nauvis"}, to = {"fulgora"}, items = {{IRON, 200}}})
@@ -664,12 +703,15 @@ local function build()
   end
   toggle.at[FINISH_AT + 310] = function(c)
     c.sections_off, c.flag_off = section_state(switched), switched.providing_to_other_platforms
+    patch(c, switched, nil, {items = {{IRON, 175}}})
+    c.edited_off, c.edited_flag = section_state(switched), switched.providing_to_other_platforms
     remote.call("shm-orbital-ui-tests", "set_enabled", true)
   end
   toggle.verify = function(c)
     check(c.name .. ": the assignment had its two sections, the request on over its source planet", "hold=false,req_nauvis=true", c.sections_before)
     check(c.name .. ": off removes the mod's sections", "", c.sections_off)
     check(c.name .. ": off restores the hub giving flag", true, c.flag_off)
+    check(c.name .. ": editing while off leaves the hub released", "/true", c.edited_off .. "/" .. tostring(c.edited_flag))
     check(c.name .. ": on writes the same sections again", c.sections_before, section_state(switched))
     check(c.name .. ": on forces the hub giving flag off again", false, switched.providing_to_other_platforms)
   end

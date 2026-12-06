@@ -2,28 +2,39 @@ local hover = {}
 
 local last = {}
 
-local function alive(entry)
-  local ok, valid = pcall(function() return entry.element.valid end)
+local function read_valid(element)
+  return element.valid
+end
+
+function hover.valid(element)
+  if not element then
+    return false
+  end
+  local ok, valid = pcall(read_valid, element)
   return ok and valid == true
 end
 
 function hover.enter(player_index, element)
-  last[player_index] = { element = element }
+  last[player_index] = element
+end
+
+function hover.clear(player_index)
+  last[player_index] = nil
 end
 
 function hover.leave(player_index, element)
-  local entry = last[player_index]
-  if entry and alive(entry) and entry.element == element then
-    last[player_index] = nil
+  local current = last[player_index]
+  if current and (not hover.valid(current) or current == element) then
+    hover.clear(player_index)
   end
 end
 
 function hover.last(player_index)
-  local entry = last[player_index]
-  if entry and alive(entry) then
-    return entry.element
+  local current = last[player_index]
+  if hover.valid(current) then
+    return current
   end
-  last[player_index] = nil
+  hover.clear(player_index)
   return nil
 end
 

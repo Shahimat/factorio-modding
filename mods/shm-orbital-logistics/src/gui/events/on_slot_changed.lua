@@ -1,22 +1,15 @@
 local filters = require('prototypes.filters')
-local apply = require('src.gui.modal.shared.apply')
-
-local function guarded(handle)
-  return function(event)
-    local ok, err = pcall(handle, event)
-    if not ok then
-      log('OL-GUI-ERROR on_slot_changed: ' .. tostring(err))
-    end
-  end
-end
+local model = require('src.gui.model')
+local guard = require('src.gui.events.guard')
 
 local function handle(event)
-  if filters.on_group_changed(event) then
-    local owner = event.section and event.section.owner
-    if owner and owner.valid and owner.force then
-      apply.refresh_force(owner.force.name)
-    end
+  local section = event.section
+  local owner = section and section.valid and section.owner
+  local force = owner and owner.valid and owner.force
+  local name = force and force.name
+  if name and filters.on_group_changed(event) then
+    model.refresh_watched(name)
   end
 end
 
-return { handle = guarded(handle) }
+return { handle = guard.wrap('on_slot_changed', handle) }

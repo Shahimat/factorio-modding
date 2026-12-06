@@ -13,20 +13,24 @@ function fake.new(player_index)
     adapter.creates = adapter.creates + 1
     local element = {
       object_name = "LuaGuiElement", valid = true, player_index = host.player_index,
-      parent = host, children = {}, style = {}, type = options.type,
+      parent = host, children = {}, style = {name = options.type}, type = options.type,
     }
     host.children[#host.children + 1] = element
     return element, options.type
   end
   function adapter.patch(element, before, after, old_mods, mods)
+    if before.style ~= after.style then
+      element.style.name = after.style or element.type
+      adapter.writes = adapter.writes + 1
+    end
     for key, item in pairs(after) do
-      if not VALUE.equal(before[key], item) then
+      if key ~= "style" and not VALUE.equal(before[key], item) then
         element[key] = VALUE.copy(item)
         adapter.writes = adapter.writes + 1
       end
     end
     for key in pairs(before) do
-      if after[key] == nil then element[key] = nil; adapter.writes = adapter.writes + 1 end
+      if key ~= "style" and after[key] == nil then element[key] = nil; adapter.writes = adapter.writes + 1 end
     end
     for key, item in pairs(mods) do
       if not VALUE.equal(old_mods[key], item) then

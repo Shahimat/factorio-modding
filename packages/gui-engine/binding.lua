@@ -26,7 +26,7 @@ function binding.resolve(item, context, model, paths)
   if type(item) ~= "table" or VALUE.is_object(item) then return item end
   if item.kind == CONSTANTS.REF_KIND then
     local current = model:get(item.path)
-    dependency(paths, item.path, current)
+    if paths then dependency(paths, item.path, current) end
     return current
   end
   if item.kind == CONSTANTS.BIND_KIND then

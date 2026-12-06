@@ -60,14 +60,19 @@ describe("gui-engine components", function()
   end)
 
   it("writes static properties at creation and again only when their version changes", function()
+    local evaluations = 0
+    local filters = BINDING.bind(STORE.ref({"available"}), function(items)
+      evaluations = evaluations + 1
+      return items
+    end)
     local Root = {
       state = {version = 1},
       render = function(ctx)
         return {type = "choose-elem-button", elem_type = "item",
-          static = {elem_filters = {"iron-plate", "copper-plate"}}, static_version = ctx:get("version")}
+          static = {elem_filters = filters}, static_version = ctx:get("version")}
       end,
     }
-    local engine, _, _, host = fixture({Root = Root})
+    local engine, _, adapter, host = fixture({Root = Root}, {available = {"iron-plate", "copper-plate"}})
     local id = engine:mount(host, "Root", {key = "static"})
     local element = engine:element(id)
     assert_eq(VALUE.copy(element.elem_filters), {"iron-plate", "copper-plate"})
@@ -78,21 +83,23 @@ describe("gui-engine components", function()
       if key == "elem_filters" then writes = writes + 1 end
       values[key] = value
     end})
-    engine:refresh()
-    engine:context(id):set("version", 1)
-    engine:refresh()
+    engine:context(id):set("unrelated", true)
+    engine.store:set({"available"}, {"stone"})
+    assert_eq(evaluations, 1)
     assert_eq(writes, 0)
     engine:context(id):set("version", 2)
     assert_true(engine:element(id) == element)
+    assert_eq(evaluations, 2)
     assert_eq(writes, 1)
-    assert_eq(VALUE.copy(element.elem_filters), {"iron-plate", "copper-plate"})
+    assert_eq(VALUE.copy(element.elem_filters), {"stone"})
     engine:refresh()
     assert_eq(writes, 1)
-    element.valid = false
+    adapter.destroy(element)
     engine:refresh()
     local recreated = engine:element(id)
     assert_false(recreated == element)
-    assert_eq(VALUE.copy(recreated.elem_filters), {"iron-plate", "copper-plate"})
+    assert_eq(evaluations, 3)
+    assert_eq(VALUE.copy(recreated.elem_filters), {"stone"})
     assert_error(function()
       local other = engine:mount(host, "Root", {key = "static-broken"})
       engine:context(other):set("version", nil)
@@ -100,7 +107,7 @@ describe("gui-engine components", function()
   end)
 
   it("renders C1 and C2 after P1 changes, retaining C3 and keyed instances on reorder", function()
-    local engine, state, _, host = fixture(composed())
+    local engine, state, adapter, host = fixture(composed())
     local root = engine:mount(host, "Root", {key = "root"})
     local c2, c3 = state.instances[root].children[1], state.instances[root].children[2]
     local original = engine:element(c3)
@@ -109,8 +116,22 @@ describe("gui-engine components", function()
     assert_eq(state.instances[c2].renders, 2)
     assert_eq(state.instances[c3].renders, 1)
     assert_true(engine:element(c3) == original)
+    local root_element, reorder = engine:element(root), adapter.reorder
+    local parent_reorders = 0
+    adapter.reorder = function(parent, elements)
+      if parent == root_element then parent_reorders = parent_reorders + 1 end
+      reorder(parent, elements)
+    end
+    local sibling, valid = engine:element(c2), adapter.valid
+    local sibling_checks = 0
+    adapter.valid = function(element)
+      if element == sibling then sibling_checks = sibling_checks + 1 end
+      return valid(element)
+    end
     engine:context(c3):set("own", 4)
     assert_eq(original.caption, "7")
+    assert_eq(parent_reorders, 0, "A child's caption change must not reorder its siblings")
+    assert_eq(sibling_checks, 1, "An ordinary render must not check the entire window twice")
     assert_eq(state.instances[root].renders, 2)
     engine:context(root):set("reverse", true)
     assert_eq(state.instances[root].children, {c3, c2})
@@ -378,12 +399,53 @@ describe("gui-engine components", function()
     assert_eq(creates, 1)
   end)
 
+  it("keeps a keyed Counter when its intermediate native flow is destroyed externally", function()
+    local created, destroyed = 0, 0
+    local Counter = counter()
+    Counter.on_create = function() created = created + 1 end
+    Counter.on_destroy = function() destroyed = destroyed + 1 end
+    Counter.events = {pulse = "increment"}
+    local engine, state, adapter, host = fixture({
+      Root = {view = {type = "frame", children = {
+        {type = "flow", key = "body", children = {{component = "Counter", key = "counter"}}},
+        {type = "label", key = "sibling"},
+      }}},
+      Counter = Counter,
+    })
+    local root = engine:mount(host, "Root", {key = "root"})
+    local frame = engine:element(root)
+    local flow, sibling = frame.children[1], frame.children[2]
+    local id = state.instances[root].children[1]
+    local button = engine:element(id)
+    assert_true(engine:dispatch("on_gui_click", {element = button, player_index = 1}))
+    engine:close(root)
+    adapter.destroy(flow)
+    local before = adapter.creates
+    assert_true(engine:dispatch("pulse", {}))
+    assert_eq(adapter.creates, before)
+
+    engine:open(root)
+    assert_eq(state.instances[root].children, {id})
+    assert_true(engine:element(root) == frame)
+    assert_true(frame.children[1] ~= flow and frame.children[2] == sibling)
+    local restored = engine:element(id)
+    assert_true(restored ~= button and frame.children[1].children[1] == restored)
+    assert_eq(restored.caption, "2")
+    assert_true(engine:dispatch("on_gui_click", {element = restored, player_index = 1}))
+    assert_eq(restored.caption, "3")
+    assert_eq(created, 1)
+    assert_eq(destroyed, 0)
+    engine:destroy(root)
+    assert_eq(destroyed, 1)
+  end)
+
   it("window api mounts per player, toggles and links the drag target", function()
     local Root = {
       view = {
         type = "frame", name = "shm_win", direction = "vertical",
         children = {
-          { type = "empty-widget", name = "shm_win_drag", style = "draggable_space_header" },
+          { type = "empty-widget", name = "shm_win_drag", style = "draggable_space_header",
+            style_mods = {height = 24} },
           { type = "label", caption = "body" },
         },
       },
@@ -396,6 +458,8 @@ describe("gui-engine components", function()
     assert_true(engine:window_open("win"))
     local frame = engine:window_element("win")
     assert_true(frame.children[1].drag_target == frame)
+    assert_eq(frame.children[1].style.name, "draggable_space_header")
+    assert_eq(frame.children[1].style.height, 24)
     engine:close_window("win")
     assert_false(engine:window_open("win"))
     engine:toggle_window(args)
@@ -441,6 +505,37 @@ describe("gui-engine components", function()
     engine:refresh()
     assert_eq(#host.children, 1)
     assert_eq(adapter.creates, 2)
+  end)
+
+  it("cleans up a new frame after a nested label patch fails so mounting the same window can retry", function()
+    local destroyed = 0
+    local Counter = counter()
+    Counter.on_destroy = function() destroyed = destroyed + 1 end
+    local engine, _, adapter, host = fixture({
+      Root = {view = {type = "frame", name = "shm_retry_frame", children = {
+        {component = "Counter", key = "counter"},
+        {type = "label", caption = "ready"},
+      }}},
+      Counter = Counter,
+    })
+    local patch = adapter.patch
+    adapter.patch = function(element, ...)
+      if element.type == "label" then error("nested label patch failed") end
+      return patch(element, ...)
+    end
+    local function mount() return engine:mount(host, "Root", {key = "window"}) end
+    assert_error(mount, "nested label patch failed")
+    assert_eq(#host.children, 0)
+    assert_eq(destroyed, 1)
+    local id = engine:find_window("window")
+    assert_nil(engine:element(id))
+
+    adapter.patch = patch
+    assert_eq(mount(), id)
+    assert_eq(#host.children, 1)
+    assert_true(engine:element(id) == host.children[1])
+    assert_eq(host.children[1].name, "shm_retry_frame")
+    assert_eq(host.children[1].children[2].caption, "ready")
   end)
 
   it("a renamed keyed child is disposed before its replacement is created", function()

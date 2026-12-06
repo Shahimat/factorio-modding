@@ -35,10 +35,10 @@ function dispatcher.holds_for_collectors(filter, location)
     and filters.working(filter, location)
 end
 
-function dispatcher.roles(entry, location)
+local function roles(assignments, location)
   local takes, gives, holds = false, false, false
   local given = { any = {}, transport = {} }
-  for _, filter in pairs(entry and entry.filters or {}) do
+  for _, filter in pairs(assignments) do
     if dispatcher.takes(filter, location) then
       takes = true
     end
@@ -57,6 +57,10 @@ function dispatcher.roles(entry, location)
     end
   end
   return takes, gives, holds, given
+end
+
+function dispatcher.roles(entry, location)
+  return roles(entry and entry.filters or {}, location)
 end
 
 function dispatcher.wants(filter, location, contents, incoming, transported)
@@ -145,8 +149,8 @@ function dispatcher.index(platform)
   if not (hub and hub.valid and platform.scheduled_for_deletion == 0) then
     return drop(platform.index)
   end
-  local entry = storage.v2 and storage.v2[platform.index]
-  if not entry or next(entry.filters) == nil then
+  local version = filters.version(platform)
+  if version == nil then
     return drop(platform.index)
   end
   local st = state()
@@ -156,18 +160,18 @@ function dispatcher.index(platform)
     return drop(platform.index)
   end
   local moved = st.where[platform.index] ~= key
-  local changed = st.version[platform.index] ~= entry.version
+  local changed = st.version[platform.index] ~= version
   if not (moved or changed) then
     return
   end
   if moved then
     drop(platform.index)
   end
-  local takes, gives, holds, given = dispatcher.roles(entry, location)
+  local takes, gives, holds, given = roles(filters.list(platform), location)
   local orbit = st.orbits[key] or { takers = {}, givers = {}, holders = {}, cursor = 0, donors = 0 }
   st.orbits[key] = orbit
   st.where[platform.index] = key
-  st.version[platform.index] = entry.version
+  st.version[platform.index] = version
   st.given[platform.index] = given
   member(orbit.takers, platform.index, takes)
   member(orbit.givers, platform.index, gives)
@@ -264,15 +268,14 @@ end
 local function serve_platform(platform, orbit, givers, by_index, reads, budget, tick)
   local st = state()
   local location = location_of(platform)
-  local entry = storage.v2[platform.index]
-  if not entry then
+  if not filters.managed(platform) then
     return
   end
   local snapshot = read(platform, reads)
   local given = st.given[platform.index]
   local demand = {}
   local dry = orbit.dry
-  for _, filter in pairs(entry.filters) do
+  for _, filter in filters.each(platform) do
     local wants = dispatcher.wants(filter, location, snapshot.contents, snapshot.incoming, given and given.transport)
     for name in pairs(dry.any) do
       wants[name] = nil
@@ -295,8 +298,7 @@ end
 local function hold_for_collectors(orbit, by_index, tick)
   for index in pairs(orbit.holders) do
     local platform = by_index[index]
-    local entry = platform and storage.v2[platform.index]
-    if entry then
+    if platform and filters.managed(platform) then
       local location = location_of(platform)
       local fresh = {}
       for taker in pairs(orbit.takers) do
@@ -307,7 +309,7 @@ local function hold_for_collectors(orbit, by_index, tick)
           end
         end
       end
-      for _, filter in pairs(entry.filters) do
+      for _, filter in filters.each(platform) do
         if dispatcher.holds_for_collectors(filter, location) then
           local collectors = false
           for _, entry_item in ipairs(filter.items) do

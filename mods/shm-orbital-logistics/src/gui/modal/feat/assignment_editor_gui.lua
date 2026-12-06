@@ -1,0 +1,101 @@
+local gui = require('gui-engine.init')
+local layout = require('src.gui.overview_layout')
+local constants = require('src.gui.modal.shared.constants')
+local apply = require('src.gui.modal.shared.apply')
+local views = require('src.gui.modal.shared.detail_views')
+local item = require('prototypes.item')
+local AssignmentSettings = require('src.gui.modal.feat.assignment_settings_gui')
+local AssignmentGroup = require('src.gui.modal.feat.assignment_group_gui')
+
+local function status(row, width)
+  local children = {
+    views.heading('pane-state'),
+    {
+      type = 'label', key = 'line', name = 'shm_ol_assignment_status', raise_hover_events = true,
+      caption = { '', row.status_icon, ' ', row.status_caption, ' · ', { constants.PREFIX .. '.state-incoming', row.incoming } },
+      style_mods = { single_line = false, maximal_width = width },
+    },
+  }
+  if row.broken then
+    children[#children + 1] = views.warning('broken', 'shm_ol_assignment_warning', { constants.PREFIX .. '.warning-no-section' }, width)
+  end
+  for index, notice in ipairs(row.notices or {}) do
+    local key = notice.kind .. '-' .. (notice.key or item.key(notice.item, notice.quality or item.NORMAL_QUALITY))
+    local name = index == 1 and 'shm_ol_assignment_notice' or 'shm_ol_assignment_notice_' .. key
+    local rich = notice.quality and notice.quality ~= item.NORMAL_QUALITY
+      and ('[item=' .. notice.item .. ',quality=' .. notice.quality .. ']') or ('[item=' .. notice.item .. ']')
+    local caption = { '', {
+      constants.PREFIX .. (notice.kind == 'duplicate' and '.warning-duplicate' or '.warning-rejected'),
+      rich, notice.other_caption,
+    } }
+    children[#children + 1] = views.warning(key, name, caption, width)
+  end
+  return views.section('status', children)
+end
+
+local function groups(props, row)
+  local children = {
+    {
+      type = 'flow', key = 'header', direction = 'horizontal', raise_hover_events = true,
+      style_mods = { width = props.width, horizontal_spacing = layout.GAP, vertical_align = 'center' },
+      children = { views.heading('pane-items') },
+    },
+  }
+  for _, block in ipairs(row.blocks or {}) do
+    children[#children + 1] = {
+      component = AssignmentGroup.name, key = block.guard and block.guard.token or block.index,
+      props = {
+        platform_index = props.platform_index, assignment_id = row.index, block = block, width = props.width,
+        intake_open = row.intake_open, force_name = row.force_name,
+      },
+    }
+  end
+  children[#children + 1] = {
+    type = 'button', key = 'add', name = 'shm_ol_v2_group_add_' .. props.platform_index .. '_' .. row.index,
+    caption = { constants.PREFIX .. '.block-add-group' }, tags = { assignment = row.index },
+    on_click = 'add_group', raise_hover_events = true, style = 'button', style_mods = { width = props.width, height = layout.SLOT },
+  }
+  return views.section('groups', children)
+end
+
+local AssignmentEditor = {
+  name = 'AssignmentEditor',
+  props = { platform_index = 0, width = 0 },
+  actions = {
+    add_group = function(ctx)
+      apply.block_add(game.get_player(ctx.player_index), ctx.props.platform_index, ctx.props.row.index)
+    end,
+  },
+  render = function(ctx)
+    local props = ctx.props
+    local row = props.row
+    local children
+    if row then
+      children = {
+        {
+          component = AssignmentSettings.name, key = 'settings',
+          props = {
+            platform_index = props.platform_index, assignment_id = row.index, width = props.width, kind = row.kind,
+            from_names = row.from_names, to_names = row.to_names, place_options = row.place_options,
+            source = row.source, sink = row.sink, supply = row.supply, proxy = row.proxy,
+          },
+        },
+        groups(props, row),
+        status(row, props.width),
+      }
+    else
+      children = {{
+        type = 'label', key = 'empty', caption = { constants.PREFIX .. '.assignments-empty' }, raise_hover_events = true,
+        style_mods = { single_line = false, maximal_width = props.width },
+      }}
+    end
+    return {
+      type = 'flow', name = 'shm_ol_assignment_config_' .. props.platform_index, direction = 'vertical', raise_hover_events = true,
+      style_mods = { vertical_spacing = layout.SECTION_GAP, width = props.width },
+      children = children,
+    }
+  end,
+}
+
+gui.define(AssignmentEditor.name, AssignmentEditor)
+return AssignmentEditor

@@ -1,23 +1,18 @@
-local apply = require('src.gui.modal.shared.apply')
+local model = require('src.gui.model')
 local items_available = require('prototypes.items_available')
-
-local function guarded(handle)
-  return function(event)
-    local ok, err = pcall(handle, event)
-    if not ok then
-      log('OL-GUI-ERROR on_research: ' .. tostring(err))
-    end
-  end
-end
+local guard = require('src.gui.events.guard')
 
 local function handle(event)
-  local force = event.force or (event.research and event.research.force) or event.dest
+  local force = event.force or (event.research and event.research.force) or event.destination
+  if event.source_name then
+    items_available.invalidate(event.source_name)
+  end
   if force and force.valid then
     items_available.invalidate(force.name)
-    apply.refresh_force(force.name)
+    model.refresh_watched(force.name)
   else
     items_available.invalidate()
   end
 end
 
-return { handle = guarded(handle) }
+return { handle = guard.wrap('on_research', handle) }

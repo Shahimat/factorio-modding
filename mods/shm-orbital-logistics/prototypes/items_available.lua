@@ -1,8 +1,6 @@
 local items_available = {}
 
 local lists = {}
-local versions = {}
-local generation = 0
 
 function items_available.available(items, recipes)
   local opener, unlocked = {}, {}
@@ -29,21 +27,22 @@ function items_available.filters(names)
 end
 
 function items_available.invalidate(force_name)
-  generation = generation + 1
+  local versions = storage.item_catalog_versions or { sequence = 0, all = 0, forces = {} }
+  storage.item_catalog_versions = versions
+  versions.sequence = versions.sequence + 1
   if force_name == nil then
-    lists, versions = {}, {}
+    lists = {}
+    versions.forces = {}
+    versions.all = versions.sequence
   else
     lists[force_name] = nil
-    versions[force_name] = generation
+    versions.forces[force_name] = versions.sequence
   end
 end
 
 function items_available.version(force)
-  local name = force.name
-  if versions[name] == nil then
-    versions[name] = generation
-  end
-  return versions[name]
+  local versions = storage.item_catalog_versions
+  return versions and (versions.forces[force.name] or versions.all) or 0
 end
 
 function items_available.of(force)

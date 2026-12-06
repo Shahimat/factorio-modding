@@ -7,7 +7,7 @@ local Group = {
   name = 'Group',
   state = { text = '' },
   props = {
-    player = 0, platform = 0, assignment = 0, block = 0, name = '', groups = {}, anchor = nil,
+    player = 0, platform = 0, assignment = 0, block = 0, name = '', groups = {}, anchor = nil, block_guard = nil,
   },
   on_create = function(ctx)
     ctx:set('text', ctx.props.name or '')
@@ -21,12 +21,13 @@ local Group = {
       ctx:set('text', index and index > 1 and ctx.props.groups[index - 1] or '')
     end,
     confirmed = function(ctx, event)
-      apply.group_set(game.get_player(ctx.props.player), ctx.props.platform, ctx.props.assignment, ctx.props.block,
-        ctx:get('text'), event.control == true)
-      apply.close_amount(ctx.props.player)
+      local props = ctx.props
+      apply.group_set(game.get_player(props.player), props.platform, props.assignment, props.block,
+        ctx:get('text'), event.control == true, props.block_guard or { group = props.name }, props.groups)
+      apply.close_amount(props.player)
     end,
     remove_group = function(ctx)
-      apply.group_delete(game.get_player(ctx.props.player), ctx:get('text'))
+      apply.group_delete(game.get_player(ctx.props.player), ctx:get('text'), ctx.props)
       apply.close_amount(ctx.props.player)
     end,
     close = function(ctx)
