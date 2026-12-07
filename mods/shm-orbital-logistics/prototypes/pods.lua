@@ -67,12 +67,9 @@ function pods.capacity(entity, name, quality)
   return math.min(space, inv.get_insertable_count{ name = name, quality = quality })
 end
 
-function pods.send(source, destination, name, quality, amount, budget)
+function pods.send(source, destination, name, quality, amount)
   quality = quality or item.NORMAL_QUALITY
   if amount < 1 or not (source.valid and destination.valid) then
-    return 0
-  end
-  if budget and budget.left <= 0 then
     return 0
   end
   local size = prototypes.item[name].stack_size
@@ -124,9 +121,6 @@ function pods.send(source, destination, name, quality, amount, budget)
     end
     log('Orbital Logistics: cargo destination rejected: ' .. tostring(message))
     return 0
-  end
-  if budget then
-    budget.left = budget.left - 1
   end
   return moved
 end

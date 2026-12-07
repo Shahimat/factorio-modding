@@ -2,6 +2,7 @@ local options = require("run-options")
 local OWNER = "shm-orbital-logistics"
 local PREFIX = "⚙ Orbital Logistics — v2 "
 local IRON, COPPER = "iron-plate", "copper-plate"
+local MIX = { IRON, COPPER, "steel-plate", "stone-brick", "coal", "battery", "plastic-bar" }
 local FINISH_AT, RESULT_AT = 12000, 12700
 local cases, by_silo, by_force = {}, {}, {}
 local checks = {}
@@ -438,6 +439,51 @@ local function build()
     check(c.name .. ": without the proxy collectors get nothing", 0, c.collector_before)
     check(c.name .. ": with the proxy the collector got its quota by a pod", "1/100", number .. "/" .. amount)
     check(c.name .. ": the depot gave exactly the shortage", 100, c.stock_before - count(station))
+  end
+
+  local fed = new_case("depot feeds a transport collector")
+  local supplied = hub(fed, "donor")
+  assign(fed, supplied, {kind = "depot", supply = "platform", from = {"nauvis"}, items = {{IRON, 200}}})
+  seed(fed, supplied, IRON, 400)
+  local hauler = hub(fed, "collector")
+  assign(fed, hauler, {kind = "transport", source = "platforms", from = {"nauvis"}, to = {"aquilo"}, sink = "any",
+    items = {{IRON, 100}}})
+  cell(fed, nil)
+  demand(fed, 100, false)
+  fed.at[4500] = function(c)
+    c.pods_before, c.stock_before = #c.routes, count(supplied)
+    patch(c, supplied, nil, {proxy = true})
+  end
+  fed.verify = function(c)
+    local number, amount = pods_to(c, "collector")
+    check(c.name .. ": without the proxy the transport got nothing and the depot kept its stock", "0/400",
+      c.pods_before .. "/" .. c.stock_before)
+    check(c.name .. ": with the proxy the transport got its shortage by one pod", "1/100", number .. "/" .. amount)
+    check(c.name .. ": the depot gave exactly the shortage", 100, c.stock_before - count(supplied))
+    check(c.name .. ": the transport keeps the delivered quota", 100, count(hauler))
+    check(c.name .. ": the pad never received", 0, count(c.pad))
+  end
+
+  local bulk = new_case("depot feeds a transport collector with many items")
+  local assortment = {}
+  for index, name in ipairs(MIX) do assortment[index] = {name, 10} end
+  local packed = hub(bulk, "donor")
+  assign(bulk, packed, {kind = "depot", supply = "platform", proxy = true, from = {"nauvis"}, items = assortment})
+  for _, name in ipairs(MIX) do seed(bulk, packed, name, 10) end
+  local loader = hub(bulk, "collector")
+  assign(bulk, loader, {kind = "transport", source = "platforms", from = {"nauvis"}, to = {"aquilo"}, sink = "any",
+    items = assortment})
+  bulk.verify = function(c)
+    local number = pods_to(c, "collector")
+    local left, got = {}, {}
+    for _, name in ipairs(MIX) do
+      left[#left + 1] = count(packed, name)
+      got[#got + 1] = count(loader, name)
+    end
+    check(c.name .. ": one pod per item", #MIX, number)
+    check(c.name .. ": no pod to any other destination", 0, #c.routes - number)
+    check(c.name .. ": the depot gave everything away", "0/0/0/0/0/0/0", table.concat(left, "/"))
+    check(c.name .. ": the transport got ten of each item", "10/10/10/10/10/10/10", table.concat(got, "/"))
   end
 
   local exchange = new_case("exchange on one orbit")

@@ -46,7 +46,7 @@ check: |
   платформы без хаба — unit-тест прохода на фейковом мире
   (tests/unit/dispatcher_pass.test.lua). У perf нет режима --negative.
 verified: true
-verified_at: "2026-11-28"
+verified_at: "2026-12-07"
 verified_note: >-
   Замер 2026-11-28, Factorio 2.1.25 Linux x64, набор perf: PASS —
   run-perf-Kfeb4T (20 проверок). Насыщенное окно (3600 тиков): мод — 0,19 мс
@@ -85,6 +85,12 @@ verified_note: >-
   (диспетчер молча не отправлял капсулы) — стенд perf и затем проход на
   фейковом мире; с ним игровая ошибка видна за секунды.
 evidence:
+  - date: "2026-12-07"
+    source: run-perf-3tJes5
+    result: "PASS: 20 проверок после исправления бюджета прохода; насыщенное окно 0,1328 мс за тик, порции дороже 4 мс — 2,5 %."
+  - date: "2026-12-07"
+    source: run-perf-cEIpv7
+    result: "Стартов за насыщенное окно 590 при потолке 360 × 6 + 1 = 2161, за холостое — 0; замер с временной строкой лога в tests/ui/perf-world.lua (файл возвращён)."
   - date: "2026-12-02"
     source: mods/shm-orbital-logistics/src/gui/model.lua
     result: >-

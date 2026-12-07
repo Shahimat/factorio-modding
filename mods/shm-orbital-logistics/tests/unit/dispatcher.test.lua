@@ -49,6 +49,13 @@ describe('the pod dispatcher policy', function()
     assert_true(takes and gives and holds)
     assert_true(given.any['iron-plate|normal'])
     assert_nil(given.transport['iron-plate|normal'])
+    local supplied = { filters = { { kind = 'depot', proxy = true, supply = 'platform', from = { nauvis = true },
+      items = { { name = 'iron-plate', min = 200 } } } } }
+    takes, gives, holds, given = dispatcher.roles(supplied, 'nauvis')
+    assert_true(takes and gives)
+    assert_false(holds)
+    assert_true(given.any['iron-plate|normal'])
+    assert_nil(given.transport['iron-plate|normal'])
   end)
 
   it('wants is the shortage with the cargo in transit, without the items the hub gives here as a transport', function()
@@ -64,6 +71,11 @@ describe('the pod dispatcher policy', function()
     assert_eq(wants[COPPER], 100)
     local planets = { kind = 'reserve', source = 'planet', from = {}, to = {}, items = { { name = 'iron-plate', min = 200 } } }
     assert_nil(next(dispatcher.wants(planets, 'nauvis', {}, {}, nil)))
+    local collector = { kind = 'transport', source = 'platforms', from = { nauvis = true }, to = { aquilo = true },
+      items = { { name = 'iron-plate', min = 200 } } }
+    assert_eq(dispatcher.wants(collector, 'nauvis', {}, {}, nil)[IRON], 200)
+    collector.to = { nauvis = true }
+    assert_nil(next(dispatcher.wants(collector, 'nauvis', {}, {}, { [IRON] = true })))
     local rare = { kind = 'reserve', source = 'platforms', from = {}, to = {}, items = { { name = 'iron-plate', quality = 'rare', min = 50 } } }
     assert_eq(dispatcher.wants(rare, 'nauvis', { [IRON] = 500 }, {}, nil)['iron-plate|rare'], 50)
     assert_nil(dispatcher.wants(rare, 'nauvis', { ['iron-plate|rare'] = 50 }, {}, nil)['iron-plate|rare'])

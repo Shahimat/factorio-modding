@@ -253,7 +253,7 @@ local function serve(recipient, filter, wants, orbit, givers, by_index, reads, b
     local donor_hub = donor and filters.hub_of(donor)
     if donor_hub and donor_hub.valid then
       local name, quality = item.split(send.item)
-      local moved = pods.send(donor_hub, filters.hub_of(recipient), name, quality, send.amount, budget)
+      local moved = pods.send(donor_hub, filters.hub_of(recipient), name, quality, send.amount)
       if moved > 0 then
         sent = sent + moved
         local donor_read = read(donor, reads)

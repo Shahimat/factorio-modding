@@ -407,6 +407,12 @@
   `prototypes/filters.lua` (`filters.remove` вызывает
   `filters.changed_hook`) и `prototypes/controller.lua` (пересбор порций),
   см. [orbital-assignment-pod-exchange]; сообщить как дефект.
+- Склад с «Прокси» не кормит транспорт-заборщик → проверьте, что планета
+  склада есть в «Откуда» транспорта, источник — «Платформы» или «Любой
+  источник», а в «Куда» её нет (иначе транспорт отдаёт предмет здесь и
+  капсулу его не получает), и что на складе лежит предмет недостачи; затем
+  `prototypes/dispatcher.lua` (`plan`, `serve`) и `prototypes/pods.lua`
+  (`send`); см. [orbital-assignment-pod-exchange]; сообщить как дефект.
 - При закрытой модалке время script растёт с числом платформ →
   `src/gui/model.lua` (`model.refresh_all` — только силы с открытой
   модалкой) и `prototypes/controller.lua` (`controller.slice`), сценарий

@@ -73,6 +73,11 @@ describe('the assignment entity (code name filter)', function()
       items = { { name = 'coal', min = 20 } },
     }, PLANETS)
     assert_eq(roles_of(pods), { hold = true })
+    local collector = filters.compile({
+      id = 2, kind = 'transport', source = 'platforms', name = '', from = { nauvis = true }, to = { aquilo = true },
+      items = { { name = 'coal', min = 20 } },
+    }, PLANETS)
+    assert_eq(roles_of(collector), { hold = true })
   end)
 
   it('compiles depot by direction: the planet fills it, or it never orders from the planet', function()
@@ -130,6 +135,11 @@ describe('the assignment entity (code name filter)', function()
     assert_eq('any', filters.sink_of({ kind = 'transport' }))
     assert_eq('any', filters.sink_of({ kind = 'transport', sink = 'star' }))
     assert_true(filters.takes_from_planet(free, 'nauvis'))
+
+    local collector = { kind = 'transport', source = 'platforms', from = { nauvis = true }, to = { aquilo = true } }
+    assert_true(filters.takes_pods(collector, 'nauvis'))
+    assert_false(filters.takes_pods(collector, 'fulgora'))
+    assert_false(filters.takes_pods(collector, nil))
 
     local down = { kind = 'depot', supply = 'planet', from = { nauvis = true } }
     assert_true(filters.working(down, 'nauvis'))

@@ -5,7 +5,10 @@ defines.inventory.hub_main = 2
 defines.inventory.cargo_unit = 3
 defines.logistic_member_index = { space_platform_hub_requester = 1 }
 defines.cargo_destination = { station = 'station' }
-prototypes = { item = { ['iron-plate'] = { stack_size = 100 } }, space_location = {} }
+local MANY = { 'battery', 'coal', 'copper-plate', 'iron-plate', 'plastic-bar', 'steel-plate', 'stone-brick' }
+local stack_sizes = {}
+for _, name in ipairs(MANY) do stack_sizes[name] = { stack_size = 100 } end
+prototypes = { item = stack_sizes, space_location = {} }
 
 local IRON = 'iron-plate'
 local created = {}
@@ -150,8 +153,18 @@ local function depot(name)
     items = { { name = IRON, min = 100 } } }
 end
 
+local function stock(hub_value, name)
+  return hub_value.get_inventory(defines.inventory.hub_main).get_item_count{ name = name, quality = 'normal' }
+end
+
 local function iron(hub_value)
-  return hub_value.get_inventory(defines.inventory.hub_main).get_item_count{ name = IRON, quality = 'normal' }
+  return stock(hub_value, IRON)
+end
+
+local function levels(hub_value)
+  local parts = {}
+  for _, name in ipairs(MANY) do parts[#parts + 1] = tostring(stock(hub_value, name)) end
+  return table.concat(parts, ',')
 end
 
 local function cargo_of(pod)
@@ -186,14 +199,14 @@ describe('the pod dispatcher pass on a fake world', function()
     assign(taker, reserve('in', 200))
     local list = indexed(giver, taker)
     dispatcher.pass(list, 100)
-    assert_eq(1, #created)
-    assert_eq(taker_hub, created[1].cargo_pod_destination.station)
-    assert_eq(200, cargo_of(created[1]))
-    assert_eq(200, iron(giver_hub))
-    assert_eq(0, iron(taker_hub))
-    assert_eq(200, storage.dispatch.seen[2].items[IRON .. '|normal'])
+    assert_eq(#created, 1)
+    assert_eq(created[1].cargo_pod_destination.station, taker_hub)
+    assert_eq(cargo_of(created[1]), 200)
+    assert_eq(iron(giver_hub), 200)
+    assert_eq(iron(taker_hub), 0)
+    assert_eq(storage.dispatch.seen[2].items[IRON .. '|normal'], 200)
     dispatcher.pass(list, 110)
-    assert_eq(1, #created)
+    assert_eq(#created, 1)
   end)
 
   it('counts the cargo in transit and reads only the donors the plan reached', function()
@@ -208,17 +221,17 @@ describe('the pod dispatcher pass on a fake world', function()
     assign(taker, reserve('in', 200))
     local list = indexed(first, second, taker)
     dispatcher.pass(list, 100)
-    assert_eq(0, #created)
-    assert_eq(0, first_hub.reads)
-    assert_eq(0, second_hub.reads)
+    assert_eq(#created, 0)
+    assert_eq(first_hub.reads, 0)
+    assert_eq(second_hub.reads, 0)
     taker_hub.in_transit[1].count = 50
     dispatcher.pass(list, 110)
-    assert_eq(1, #created)
-    assert_eq(150, cargo_of(created[1]))
-    assert_eq(250, iron(first_hub))
-    assert_eq(400, iron(second_hub))
-    assert_eq(1, first_hub.reads)
-    assert_eq(0, second_hub.reads)
+    assert_eq(#created, 1)
+    assert_eq(cargo_of(created[1]), 150)
+    assert_eq(iron(first_hub), 250)
+    assert_eq(iron(second_hub), 400)
+    assert_eq(first_hub.reads, 1)
+    assert_eq(second_hub.reads, 0)
   end)
 
   it('skips a platform destroyed or left without a hub since the circle cache', function()
@@ -231,16 +244,16 @@ describe('the pod dispatcher pass on a fake world', function()
     local list = indexed(giver, taker)
     taker.valid = false
     dispatcher.pass(list, 100)
-    assert_eq(0, #created)
+    assert_eq(#created, 0)
     taker.valid = true
     taker_hub.valid = false
     dispatcher.pass(list, 110)
-    assert_eq(0, #created)
-    assert_eq(0, taker_hub.reads)
+    assert_eq(#created, 0)
+    assert_eq(taker_hub.reads, 0)
     taker_hub.valid = true
     dispatcher.pass(list, 120)
-    assert_eq(1, #created)
-    assert_eq(2, taker_hub.reads)
+    assert_eq(#created, 1)
+    assert_eq(taker_hub.reads, 2)
   end)
 
   it('stops serving a hub that lost its last assignment', function()
@@ -253,8 +266,8 @@ describe('the pod dispatcher pass on a fake world', function()
     storage.v2[1].filters = {}
     dispatcher.index(giver)
     dispatcher.pass(indexed(giver, taker), 100)
-    assert_eq(0, #created)
-    assert_eq(400, iron(giver_hub))
+    assert_eq(#created, 0)
+    assert_eq(iron(giver_hub), 400)
     assert_nil(storage.dispatch.where[1])
     assert_nil(storage.dispatch.given[1])
   end)
@@ -269,11 +282,109 @@ describe('the pod dispatcher pass on a fake world', function()
     assign(store, depot('store'))
     assign(reserve_platform, reserve('reserve', 100))
     dispatcher.pass(indexed(depot_platform, store, reserve_platform), 100)
-    assert_eq(0, iron(depot_hub))
-    assert_eq(1, #created)
-    assert_eq(reserve_hub, created[1].cargo_pod_destination.station)
-    assert_eq(100, cargo_of(created[1]))
-    assert_eq(0, iron(store_hub))
+    assert_eq(iron(depot_hub), 0)
+    assert_eq(#created, 1)
+    assert_eq(created[1].cargo_pod_destination.station, reserve_hub)
+    assert_eq(cargo_of(created[1]), 100)
+    assert_eq(iron(store_hub), 0)
+  end)
+
+  it('moves the shortage from a proxy depot supplied by the planet to a transport collector by one pod', function()
+    fresh()
+    local depot_hub, carrier_hub = hub({ [IRON] = 400 }), hub({})
+    local depot_platform = platform(1, depot_hub, 'nauvis')
+    local carrier = platform(2, carrier_hub, 'nauvis')
+    assign(depot_platform, { name = 'depot', kind = 'depot', supply = 'platform', proxy = true,
+      from = { nauvis = true }, items = { { name = IRON, min = 200 } } })
+    assign(carrier, { name = 'carrier', kind = 'transport', source = 'platforms', from = { nauvis = true },
+      to = { aquilo = true }, sink = 'any', items = { { name = IRON, min = 200 } } })
+    local list = indexed(depot_platform, carrier)
+    dispatcher.pass(list, 100)
+    assert_eq(#created, 1)
+    assert_eq(created[1].cargo_pod_destination.station, carrier_hub)
+    assert_eq(cargo_of(created[1]), 200)
+    assert_eq(iron(depot_hub), 200)
+    assert_eq(iron(carrier_hub), 0)
+    dispatcher.pass(list, 110)
+    assert_eq(#created, 1)
+  end)
+
+  it('moves the shortage from a proxy depot supplied by platforms to a transport collector by one pod', function()
+    fresh()
+    local depot_hub, carrier_hub = hub({ [IRON] = 400 }), hub({})
+    local depot_platform = platform(1, depot_hub, 'nauvis')
+    local carrier = platform(2, carrier_hub, 'nauvis')
+    assign(depot_platform, depot('depot'))
+    assign(carrier, { name = 'carrier', kind = 'transport', source = 'platforms', from = { nauvis = true },
+      to = { aquilo = true }, sink = 'any', items = { { name = IRON, min = 200 } } })
+    local list = indexed(depot_platform, carrier)
+    dispatcher.pass(list, 100)
+    assert_eq(#created, 1)
+    assert_eq(created[1].cargo_pod_destination.station, carrier_hub)
+    assert_eq(cargo_of(created[1]), 200)
+    assert_eq(iron(depot_hub), 200)
+    assert_eq(iron(carrier_hub), 0)
+    dispatcher.pass(list, 110)
+    assert_eq(#created, 1)
+  end)
+
+  it('launches a pod for each shortage up to the pass budget from one depot', function()
+    fresh()
+    local counts, request = {}, {}
+    for index, name in ipairs(MANY) do
+      counts[name], request[index] = 100, { name = name, min = 10 }
+    end
+    local depot_hub, carrier_hub = hub(counts), hub({})
+    local depot_platform = platform(1, depot_hub, 'nauvis')
+    local carrier = platform(2, carrier_hub, 'nauvis')
+    assign(depot_platform, { name = 'depot', kind = 'depot', supply = 'platform', proxy = true,
+      from = { nauvis = true }, items = request })
+    assign(carrier, { name = 'carrier', kind = 'transport', source = 'platforms', from = { nauvis = true },
+      to = { aquilo = true }, items = request })
+    local list = indexed(depot_platform, carrier)
+    dispatcher.pass(list, 100)
+    assert_eq(#created, dispatcher.MAX_PODS)
+    assert_eq(levels(depot_hub), '90,90,90,90,90,90,100')
+    dispatcher.pass(list, 110)
+    assert_eq(#created, #MANY)
+    assert_eq(levels(depot_hub), '90,90,90,90,90,90,90')
+    dispatcher.pass(list, 120)
+    assert_eq(#created, #MANY)
+    assert_eq(levels(depot_hub), '90,90,90,90,90,90,90')
+    for _, pod in ipairs(created) do
+      assert_eq(pod.cargo_pod_destination.station, carrier_hub)
+      assert_eq(cargo_of(pod), 10)
+    end
+  end)
+
+  it('keeps a depot supplied by the planet from feeding a transport collector without the proxy', function()
+    fresh()
+    local depot_hub, carrier_hub = hub({ [IRON] = 400 }), hub({})
+    local depot_platform = platform(1, depot_hub, 'nauvis')
+    local carrier = platform(2, carrier_hub, 'nauvis')
+    assign(depot_platform, { name = 'depot', kind = 'depot', supply = 'platform',
+      from = { nauvis = true }, items = { { name = IRON, min = 200 } } })
+    assign(carrier, { name = 'carrier', kind = 'transport', source = 'platforms', from = { nauvis = true },
+      to = { aquilo = true }, sink = 'any', items = { { name = IRON, min = 200 } } })
+    dispatcher.pass(indexed(depot_platform, carrier), 100)
+    assert_eq(#created, 0)
+    assert_eq(iron(depot_hub), 400)
+    assert_eq(iron(carrier_hub), 0)
+  end)
+
+  it('sends nothing to a transport that gives the item on this orbit', function()
+    fresh()
+    local depot_hub, carrier_hub = hub({ [IRON] = 400 }), hub({})
+    local depot_platform = platform(1, depot_hub, 'nauvis')
+    local carrier = platform(2, carrier_hub, 'nauvis')
+    assign(depot_platform, { name = 'depot', kind = 'depot', supply = 'platform', proxy = true,
+      from = { nauvis = true }, items = { { name = IRON, min = 200 } } })
+    assign(carrier, { name = 'carrier', kind = 'transport', source = 'platforms', from = { nauvis = true },
+      to = { nauvis = true }, sink = 'any', items = { { name = IRON, min = 200 } } })
+    dispatcher.pass(indexed(depot_platform, carrier), 100)
+    assert_eq(#created, 0)
+    assert_eq(iron(depot_hub), 400)
+    assert_eq(iron(carrier_hub), 0)
   end)
 end)
 
