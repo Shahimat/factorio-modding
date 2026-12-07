@@ -35,15 +35,72 @@ function isHashFieldValue(line: string, offset: number): boolean {
   return false;
 }
 
-/** Публичный commit pin только указанного upstream, не URL целиком. */
-function isPublicCommit(line: string, offset: number, value: string): boolean {
-  if (value.length !== 40) return false;
-  const urls = /(?<![\w/?=&:%.-])https:\/\/raw\.githubusercontent\.com\/Shahimat\/ai-prompts\/([a-fA-F0-9]{40})\/[^\s<>"'`]+/g;
-  for (const url of line.matchAll(urls)) {
-    const commitOffset = url.index + url[0].indexOf('/ai-prompts/') + '/ai-prompts/'.length;
-    if (offset === commitOffset) return true;
+const COMMIT_LENGTH = 40;
+const SHA256_LENGTH = 64;
+
+/**
+ * Публичные upstream, чей commit в URL — идентификатор, не секрет. Host,
+ * владелец и репозиторий зафиксированы; commit — хвост совпадения, путь
+ * после него проверяет lookahead.
+ */
+const PUBLIC_COMMIT_URLS = [
+  /(?<![\w/?=&:%.-])https:\/\/raw\.githubusercontent\.com\/Shahimat\/ai-prompts\/([a-fA-F0-9]{40})(?=\/[^\s<>"'`]+)/g,
+  /(?<![\w/?=&:%.-])https:\/\/github\.com\/vercel-labs\/skills\/blob\/([a-fA-F0-9]{40})(?=\/[^\s<>"'`]+)/g,
+];
+
+/** Значение-commit после метки `SHA:` в той же строке, с жирной разметкой или без. */
+const SHA_LABEL_COMMIT =
+  /\bSHA["']?\s*[:=]\s*\*{0,2}\s*["'`]?([a-fA-F0-9]{40})(?=["'`\s.,;)|]|$)/gi;
+
+/** Конфиг, куда `ai opencode roles sync` пишет своих агентов. */
+const OPENCODE_ROLES_CONFIG = '.opencode/opencode.jsonc';
+
+/** Маркер владения ролью в начале `system`: `<!-- ai-presets:v1:<id>:<sha256> -->`. */
+const PRESET_AGENT_MARKER =
+  /<!-- ai-presets:v1:(?:orchestrator|[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*):([a-f0-9]{64})(?= -->)/g;
+
+/** Смещение внутри значения-хвоста совпадения: в шаблонах выше группа стоит последней. */
+function endsWithValueAt(
+  match: RegExpExecArray,
+  offset: number,
+  length: number,
+): boolean {
+  const start = match.index + match[0].length - length;
+  return offset >= start && offset < start + length;
+}
+
+function matchesValueAt(
+  line: string,
+  pattern: RegExp,
+  offset: number,
+  length: number,
+): boolean {
+  for (const match of line.matchAll(pattern)) {
+    if (endsWithValueAt(match, offset, length)) return true;
   }
   return false;
+}
+
+/** Публичный commit pin только названных upstream, не URL целиком. */
+function isPublicCommit(line: string, offset: number, value: string): boolean {
+  if (value.length !== COMMIT_LENGTH) return false;
+  return PUBLIC_COMMIT_URLS.some((pattern) =>
+    matchesValueAt(line, pattern, offset, COMMIT_LENGTH),
+  );
+}
+
+function isShaLabelCommit(file: string, line: string, offset: number): boolean {
+  if (extname(file).toLowerCase() !== '.md') return false;
+  return matchesValueAt(line, SHA_LABEL_COMMIT, offset, COMMIT_LENGTH);
+}
+
+function isPresetAgentMarker(
+  file: string,
+  line: string,
+  offset: number,
+): boolean {
+  if (file !== OPENCODE_ROLES_CONFIG) return false;
+  return matchesValueAt(line, PRESET_AGENT_MARKER, offset, SHA256_LENGTH);
 }
 
 /** Колонка checksum в Markdown; label сам по себе ничего не исключает. */
@@ -106,10 +163,16 @@ export function scanLine(
 
   if (!isHashValueLine) {
     const checksum = checksumOffset(file, line, checksumContext);
+    // Исключение даёт положение значения, а не алфавит строки: поле хеша,
+    // публичный commit, метка SHA в Markdown или маркер роли.
+    const isExemptToken = (match: RegExpExecArray): boolean =>
+      isHashFieldValue(line, match.index) ||
+      (match.index === checksum && match[0].length === 64) ||
+      isPublicCommit(line, match.index, match[0]) ||
+      isShaLabelCommit(file, line, match.index) ||
+      isPresetAgentMarker(file, line, match.index);
     for (const match of line.matchAll(LONG_HEX_PATTERN)) {
-      if (isHashFieldValue(line, match.index) ||
-          (match.index === checksum && match[0].length === 64) ||
-          isPublicCommit(line, match.index, match[0])) continue;
+      if (isExemptToken(match)) continue;
       problems.push(
         error(
           file,
@@ -119,9 +182,7 @@ export function scanLine(
       );
     }
     for (const match of line.matchAll(LONG_BASE64_PATTERN)) {
-      if (isHashFieldValue(line, match.index) ||
-          (match.index === checksum && match[0].length === 64) ||
-          isPublicCommit(line, match.index, match[0])) continue;
+      if (isExemptToken(match)) continue;
       if (!looksLikeToken(match[0])) continue;
       problems.push(
         error(

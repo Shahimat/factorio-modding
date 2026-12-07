@@ -39,7 +39,7 @@
     "orbital-art": "node tools/orbital-art.ts"
   },
   "devDependencies": {
-    "@shahimat/cli": "0.1.6",
+    "@shahimat/cli": "0.1.7",
     "@types/node": "^24.9.2",
     "@types/pngjs": "^6.0.5",
     "factorio-test-cli": "^2.0.1",

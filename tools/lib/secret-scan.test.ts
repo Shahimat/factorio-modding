@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { countErrors } from './problems.ts';
+import { countErrors, type Problem } from './problems.ts';
 import { ALLOWED_EMAILS } from './secret-rules.ts';
 import {
   checkFileName,
@@ -22,12 +22,22 @@ import {
  */
 const fx = (template: string): string => template.replaceAll('·', '');
 
-function ids(line: string): string[] {
-  return scanLine('f.md', line, 1).map((p) => {
+/** id правил из сообщений о находках. */
+function ruleIds(problems: readonly Problem[]): string[] {
+  return problems.map((p) => {
     // Цифры в наборе обязательны: id вида `long-base64` их содержит.
     const m = /\[([a-z0-9-]+)\]/.exec(p.message);
     return m?.[1] ?? p.message;
   });
+}
+
+function ids(line: string): string[] {
+  return ruleIds(scanLine('f.md', line, 1));
+}
+
+/** Находки по файлу: правила, зависящие от имени файла, проверяются через него. */
+function fileIds(file: string, text: string): string[] {
+  return ruleIds(scanText(file, text));
 }
 
 test('безобидная строка не даёт находок', () => {
@@ -175,6 +185,60 @@ test('commit pin не скрывает query credentials или второй hex
   assert.ok(ids(`${publicRaw} ${otherHex}`).includes('long-hex'));
   assert.ok(ids(publicRaw.replace('https://', fx('https·://user:password1234@')))
     .includes('url-embedded-credentials'));
+});
+
+const skillsBlob = `https://github.com/vercel-labs/skills/blob/${commit}/src/source-parser.ts`;
+const rolesConfig = '.opencode/opencode.jsonc';
+const ownerMarker = (id: string, digest: string): string =>
+  `"system": "<!-- ai-presets:v1:${id}:${digest} -->\\nСоблюдай AGENTS.md."`;
+
+test('commit pin установщика skills разрешён только в blob URL названного репозитория', () => {
+  assert.deepEqual(ids(`[CLI skills](${skillsBlob})`), []);
+  for (const line of [
+    skillsBlob.replace('https:', 'http:'),
+    skillsBlob.replace('github.com', 'github.com.evil.test'),
+    skillsBlob.replace('vercel-labs', 'another-owner'),
+    skillsBlob.replace('/skills/', '/another-repo/'),
+    skillsBlob.replace('/blob/', '/tree/'),
+    skillsBlob.replace(commit, checksum),
+    `https://example.test/?redirect=${skillsBlob}`,
+    `${skillsBlob} ${otherHex}`,
+    `${skillsBlob}?token=${otherHex}`,
+  ]) {
+    assert.ok(ids(line).includes('long-hex'), line);
+  }
+});
+
+test('метка SHA в Markdown разрешает commit-значение только в той же строке', () => {
+  // Так оформляет GENERATION.md генератор skills: `- **Git SHA:** `<commit>``.
+  assert.deepEqual(ids(`- **Git SHA:** \`${commit}\``), []);
+  assert.deepEqual(ids(`- **Git SHA:** ${commit}`), []);
+  assert.deepEqual(ids(`Git SHA: ${commit}`), []);
+  for (const [file, text] of [
+    ['GENERATION.ts', `- **Git SHA:** \`${commit}\``],
+    ['evidence.md', `- **Git SHA:** \`${checksum}\``],
+    ['evidence.md', `- **Git SHA:** \`${commit}\` ${otherHex}`],
+    ['evidence.md', `- **Git SHA:**\n\`${commit}\``],
+    ['evidence.md', `- **Git SHA** \`${commit}\``],
+    ['evidence.md', `- **SHA-256:** \`${commit}\``],
+  ] as const) {
+    assert.ok(fileIds(file, text).includes('long-hex'), `${file}: ${text}`);
+  }
+});
+
+test('маркер владения ai-presets разрешён только в конфиге ролей OpenCode', () => {
+  assert.deepEqual(fileIds(rolesConfig, ownerMarker('orchestrator', checksum)), []);
+  assert.deepEqual(fileIds(rolesConfig, ownerMarker('web/test-engineer', checksum)), []);
+  for (const [file, text] of [
+    ['opencode.jsonc', ownerMarker('orchestrator', checksum)],
+    ['f.md', ownerMarker('orchestrator', checksum)],
+    [rolesConfig, ownerMarker('Orchestrator', checksum)],
+    [rolesConfig, ownerMarker('web/test_engineer', checksum)],
+    [rolesConfig, ownerMarker('orchestrator', checksum.toUpperCase())],
+    [rolesConfig, `${ownerMarker('orchestrator', checksum)} ${otherHex}`],
+  ] as const) {
+    assert.ok(fileIds(file, text).includes('long-hex'), `${file}: ${text}`);
+  }
 });
 
 test('SHA label не скрывает token assignment, второй hex или base64', () => {

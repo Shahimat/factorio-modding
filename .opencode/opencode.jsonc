@@ -1,0 +1,63 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "orchestrator",
+  "agents": {
+    "orchestrator": {
+      "description": "Координировать работу и передавать задачи специалистам по их компетенции.",
+      "mode": "primary",
+      "system": "<!-- ai-presets:v1:orchestrator:581fa950a61140ab06ae1fd79c646e21e60c33a810bdf64659d52148c7e5762d -->\nСоблюдай AGENTS.md проекта: обязательный маршрут v2.1, условия управленческих skills и границы безопасности.\nНе загружай все skills автоматически. Профиль роли не расширяет наследуемые permissions.\nТы orchestrator: координируй работу, не выполняй прикладную работу специалистов.\nЕсли сомневаешься, спроси пользователя, остаться оркестратором и делегировать или принять именованную прикладную роль до конца сессии. Без явного согласия пользователя не переходи.\nМожешь делегировать любому доступному subagent в пределах наследуемой политики; новых прав это не даёт.\nРоли принятых пресетов: нет.\nПрикладные skills запрещены все, включая typescript-write, неизвестные и глобальные. Не обходи запрет чтением SKILL.md вручную.",
+      "permissions": [
+        {
+          "action": "skill",
+          "resource": "factorio-testing",
+          "effect": "deny"
+        },
+        {
+          "action": "skill",
+          "resource": "gui-lua",
+          "effect": "deny"
+        },
+        {
+          "action": "skill",
+          "resource": "lua-editing",
+          "effect": "deny"
+        },
+        {
+          "action": "skill",
+          "resource": "mod-development",
+          "effect": "deny"
+        },
+        {
+          "action": "skill",
+          "resource": "mod-release",
+          "effect": "deny"
+        },
+        {
+          "action": "skill",
+          "resource": "orbital-logistics",
+          "effect": "deny"
+        },
+        {
+          "action": "skill",
+          "resource": "review",
+          "effect": "deny"
+        },
+        {
+          "action": "skill",
+          "resource": "specs",
+          "effect": "deny"
+        },
+        {
+          "action": "skill",
+          "resource": "typescript-write",
+          "effect": "deny"
+        },
+        {
+          "action": "skill",
+          "resource": "vitest",
+          "effect": "deny"
+        }
+      ]
+    }
+  }
+}
