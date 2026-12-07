@@ -29,6 +29,7 @@ invariants:
     source: mods/shm-orbital-logistics/prototypes/pods.lua
 verification_cases:
   - orbital-v2-detail-edits
+  - orbital-assignment-save-load
   - orbital-assignment-planet-exchange
   - orbital-assignment-pod-exchange
   - orbital-one-item-one-assignment

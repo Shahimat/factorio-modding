@@ -24,5 +24,5 @@
     "forceConsistentCasingInFileNames": true,
     "noEmit": true
   },
-  "include": ["tools/**/*.ts", "packages/ui-test-engine/src/**/*.ts", "packages/ui-test-engine/tests/**/*.ts"]
+  "include": ["tools/**/*.ts", "packages/ui-test-engine/src/**/*.ts", "packages/ui-test-engine/tests/**/*.ts", "mods/shm-orbital-logistics/tests/ui/depot-run.ts"]
 }

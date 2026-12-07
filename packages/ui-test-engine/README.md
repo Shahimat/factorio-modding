@@ -1,8 +1,8 @@
 # UI test engine
 
 Движок проверяет GUI нативным вводом в `LuaSimulation`. В отдельных профилях
-работают счётчик, примеры gui-engine и модалка Orbital Logistics. Обмен грузом
-и бюджет тика Orbital проверяются [на обычной карте](#обычная-карта-orbital).
+работают счётчик, примеры gui-engine и модалка Orbital Logistics. Обмен грузом,
+бюджет тика и сохранность назначений Orbital проверяются [на обычной карте](#обычная-карта-orbital).
 
 Из корня репозитория, с установленными npm-зависимостями и графической Factorio:
 
@@ -44,12 +44,14 @@ main, Orbital — по таймерам. Для Orbital сверяются от�
 ## Обычная карта Orbital
 
 [`depot-run.ts`](../../mods/shm-orbital-logistics/tests/ui/depot-run.ts) запускает
-два набора с рабочим модом:
+наборы с рабочим модом:
 
 ```sh
 node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite assignments
 node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite assignments --negative
 node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite perf
+npm run test:ui:orbital-save-load
+npm run test:ui:orbital-save-load -- --negative
 ```
 
 `assignments` сверяет [обмен с планетой](../../.oc/data/verification-cases/orbital-assignment-planet-exchange.yml)
@@ -62,6 +64,14 @@ node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite perf
 холостом режимах; у замера нет отрицательного контроля. В обоих наборах от PNG
 требуется только успешное декодирование — оценка вида GUI остаётся за нативными
 профилями. `--self-test` проверяет сам запускатор без игры.
+
+[`save-load`](../../.oc/data/verification-cases/orbital-assignment-save-load.yml) настраивает
+назначения в редакторе одиночной игры, записывает ручной сейв через меню игры и отдельно
+автосейв через `game.auto_save`. Каждый ZIP читает новый `--test-save` с тем же набором модов.
+Нужны Linux, графическая Factorio со Space Age, `xdotool` и `Xvfb` либо `Xwayland` в сеансе
+Wayland. Стенд сам создаёт отдельный дисплей. В каталоге прогона остаются `report.json`,
+два ZIP в `saves/` и журналы `manual-{write,load}.log`, `autosave-{write,load}.log`.
+В `--negative` перед записью меняется «Куда» одного назначения; обе загрузки должны дать `FAIL`.
 
 ## Lua E2E API
 

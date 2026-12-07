@@ -44,6 +44,7 @@ export interface ProcessOptions {
   readonly binary: string;
   readonly args: readonly string[];
   readonly cwd: string;
+  readonly env?: NodeJS.ProcessEnv;
   readonly timeoutMs: number;
   readonly killGraceMs?: number;
   readonly onLine: (line: string) => 'complete' | 'native-error' | undefined;
@@ -53,7 +54,7 @@ export interface ProcessOptions {
 export async function runProcess(options: ProcessOptions): Promise<ProcessResult> {
   const grouped = process.platform !== 'win32';
   const child = spawn(options.binary, [...options.args], {
-    cwd: options.cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: grouped,
+    cwd: options.cwd, env: options.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'], detached: grouped,
   });
   let reason: StopReason | undefined;
   let killer: ReturnType<typeof setTimeout> | undefined;

@@ -25,6 +25,7 @@
     "test:ui:poc": "node packages/ui-test-engine/src/cli.ts",
     "test:ui:orbital": "node packages/ui-test-engine/src/cli.ts --scenario orbital --timeout 180",
     "test:ui:orbital-v2": "node packages/ui-test-engine/src/cli.ts --scenario orbital-v2 --timeout 300",
+    "test:ui:orbital-save-load": "node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite save-load",
     "check-docs": "ai data check && node tools/check-docs.ts",
     "check-lua": "node tools/check-lua.ts",
     "check-lua:comments": "node tools/check-lua.ts --comments",

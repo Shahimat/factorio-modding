@@ -9,6 +9,7 @@ local model = require('src.gui.model')
 local tick = require('src.gui.tick')
 local drag = require('src.gui.modal.shared.drag')
 local pipette = require('src.gui.modal.shared.pipette')
+local save_fixture = require('tests.ui.save-fixture')
 local adapter = {}
 
 local hub_reads = 0
@@ -85,6 +86,8 @@ end
 
 function adapter.register()
   remote.add_interface('shm-orbital-ui-tests', {
+    persistence_setup = save_fixture.setup,
+    persistence_check = save_fixture.check,
     prepare_player = function(player_index)
       local player = assert(game.get_player(player_index))
       return open_button.ensure(player).get_mod()

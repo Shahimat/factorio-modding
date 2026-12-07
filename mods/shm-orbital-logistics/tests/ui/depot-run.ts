@@ -16,7 +16,7 @@ type NativeEvent = import('../../../../packages/ui-test-engine/src/protocol.ts')
 
 const root = resolve(__dirname, '../../../..');
 const sources = __dirname;
-const suites = ['assignments', 'perf'] as const;
+const suites = ['assignments', 'perf', 'save-load'] as const;
 type Suite = typeof suites[number];
 interface Options {
   readonly suite: Suite;
@@ -38,8 +38,8 @@ const PERF_SLICE_BUDGET_MS = 4;
 const PERF_SLICE_SLOW_SHARE = 0.05;
 
 const usage = `Usage: node mods/shm-orbital-logistics/tests/ui/depot-run.ts [options]
-  --suite assignments|perf       Scope (default: assignments)
-  --negative                     assignments only: remove donor iron; keep positive expectations
+  --suite assignments|perf|save-load  Scope (default: assignments)
+  --negative                     Remove donor iron (assignments) or change To before saving (save-load)
   --timeout <seconds>             Watchdog (30–900, default: 240)
   --self-test                    Test launcher contracts without discovering/running Factorio
   --help                         Show this help without discovering/running Factorio
@@ -48,8 +48,10 @@ const usage = `Usage: node mods/shm-orbital-logistics/tests/ui/depot-run.ts [opt
               assignment-world.lua checks the production mod against .oc/data/specs/orbital-assignment-logic.yml,
               including the physical balance of iron on the ordinary map.
  perf:        perf-world.lua measures the production handlers on 300 platforms on one orbit.
-              Saturated and idle windows: mean mod time ≤ 1 ms/tick, mean slice ≤ 2 ms,
-              ≤ 5% of slices over 4 ms. Pod launches are counted over each window.
+               Saturated and idle windows: mean mod time ≤ 1 ms/tick, mean slice ≤ 2 ms,
+               ≤ 5% of slices over 4 ms. Pod launches are counted over each window.
+ save-load:   Single-player Save game dialog and autosave; cold-load each ZIP and check registry and editor.
+              Requires Linux, xdotool and Xvfb (or Xwayland in a Wayland session).
 PNG decoding is an artifact gate, NOT a visual GUI acceptance oracle.`;
 
 function parseOptions(args: readonly string[]): Options {
@@ -214,14 +216,16 @@ async function runAcceptance(options: Options): Promise<number> {
   if (!/Version: 2\.1\./.test(version)) throw new Error('Depot acceptance requires Factorio 2.1');
   const parent = join(root, '.work', 'ui-test-engine');
   await mkdir(parent, { recursive: true });
-  const output = await mkdtemp(join(parent, options.suite === 'assignments' ? 'run-assignments-' : 'run-perf-'));
+  const output = await mkdtemp(join(parent, `run-${options.suite}-`));
   const runId = basename(output);
   const mods = join(output, 'mods');
   const driver = join(mods, 'shm-ui-test-engine');
   await mkdir(mods);
   await cp(join(root, 'packages', 'ui-test-engine', 'runtime'), driver, { recursive: true });
-  await cp(join(root, 'mods', 'shm-orbital-logistics'), join(mods, 'shm-orbital-logistics'), { recursive: true });
-  await cp(join(sources, options.suite === 'assignments' ? 'assignment-world.lua' : 'perf-world.lua'), join(driver, 'control.lua'));
+  const orbital = join(mods, 'shm-orbital-logistics');
+  await cp(join(root, 'mods', 'shm-orbital-logistics'), orbital, { recursive: true });
+  const world = options.suite === 'assignments' ? 'assignment' : options.suite;
+  await cp(join(sources, `${world}-world.lua`), join(driver, 'control.lua'));
   await writeFile(join(driver, 'scenarios', 'host', 'control.lua'), '');
   await writeFile(join(driver, 'run-options.lua'), worldOptions(runId, options));
   await writeFile(join(mods, 'mod-list.json'), `${JSON.stringify(await acceptanceMods(), null, 2)}\n`);
@@ -233,6 +237,12 @@ async function runAcceptance(options: Options): Promise<number> {
 [interface]\nui-scale-mode=manual-pixels\ncustom-ui-scale=1\n`);
   console.log(`Production assignment acceptance; ${options.suite}${options.negative ? ' (negative control)' : ''}; ${version.split('\n')[0]}`);
   console.log(`Artifacts: ${relative(root, output)}`);
+  if (options.suite === 'save-load') {
+    const { copyLuaLibraries } = await import('../../../../tools/lib/lua-library.ts');
+    await copyLuaLibraries(root, orbital, ['gui-engine']);
+    const { runSaveLoad } = await import('./save-load.mts');
+    return runSaveLoad(binary, output, options.timeoutMs, options.negative, version);
+  }
   const events: NativeEvent[] = [];
   const perf: PerfSample[] = [];
   const result = await runProcess({
