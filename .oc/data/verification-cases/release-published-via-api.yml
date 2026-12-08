@@ -85,3 +85,7 @@ verified_note: >-
   Без повторной загрузки `/api/mods/shm-orbital-logistics/full` подтвердил
   1.0.2 для Factorio 2.1, обязательную зависимость `space-age` и совпадение
   SHA-1 с локальным архивом (`179104bc…`).
+evidence:
+  - date: "2026-12-08"
+    source: https://mods.factorio.com/api/mods/shm-orbital-logistics/full
+    result: "PASS: релиз 1.0.3 через `npm run publish:mod` с первого отправления; версия подтверждена коротким API без задержки, SHA-1 `fb17c423…` совпал с локальным архивом."

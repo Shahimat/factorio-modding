@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.0.3
+Date: 2026-12-08
+  Bugfixes:
+    - A platform asking for six or more items gets its cargo pods again: the dispatcher spent its per-pass pod budget twice per pod, so a depot with «Proxy» did not supply a transport with a long item group.
+    - Edits in the assignment window reach the hub as made: the «Proxy» checkbox of a depot can be cleared, an item held by another assignment is refused whichever assignment came first, and an open amount window writes nothing once its slot or group has changed.
+    - Confirming the amount window with the same number keeps the settings of your own logistic groups; renaming a whole group with Ctrl is refused when the hub has no free section.
+  Optimizations:
+    - The Orbital Logistics window reads only the hubs of the platforms whose rows are expanded.
+
+---------------------------------------------------------------------------------------------------
 Version: 1.0.2
 Date: 2026-12-01
   Compatibility:

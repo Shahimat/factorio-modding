@@ -76,3 +76,7 @@ verified_note: >-
   (2026-12-01, 344 244 байта) содержит тот же набор файлов, что и 1.0.1;
   при побайтовом сравнении файлов поменялись только `info.json` и
   `changelog.txt`. Проверка загрузки — `.oc/data/verification-cases/mod-loads-in-target-factorio.yml`.
+evidence:
+  - date: "2026-12-08"
+    source: dist/shm-orbital-logistics_1.0.3.zip
+    result: "PASS: 290 372 байт, SHA-1 `fb17c423…` (совпал на портале), одна папка, 109 файлов, 85 Lua, без tests, fixtures и package.json; отличия от 1.0.2 — 78 изменённых и 11 добавленных файлов рантайма."
