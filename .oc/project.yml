@@ -37,21 +37,21 @@ external:
 
 sync:
   index_source: https://raw.githubusercontent.com/Shahimat/ai-prompts/main/prompts/index.yml
-  index_sha: fadecd9b1c4cd3289138c08293ed38e7c32a1aad6fb47ff85f9182149b01ec7b
+  index_sha: f0a0dccde235a7375f457591510e2029d77c599825c24fbc6b3b56e80d778c4e
   contract:
     key: agent-operational-contract-v2-1
-    synced_sha: ca022249ea0ff9aad4ccd60a7534999f8cb59ac66a6f52250ade9d6aa5d908fd
-    synced_at: "2026-12-07"
+    synced_sha: 2e86e8b2109f3ae4aeba170343f5bbb4422c4b401f20b832898b89731fa4ee7c
+    synced_at: "2026-12-08"
     parts:
       skills:
-        flow: ca140d10fa2cb8819042269898916342c70d916154aff242b85e40f527ba8c2c
+        flow: a995d022789b3ce51a57a41159805ed1b3e445eccee5ad3d789276f1737e9c11
         project-docs: c3f9a995d0711c952e59d370ea7d18e49c58f25b1be6c9f3d9bb412272d8446d
         data-structures: 1a32e10c7fa82d0ee72f0930e4f7649ca747a47ed0c54083b605ff1011e7ff40
         goals: 4a56305b1a7aaaf26f2ca34889700b6f86b62b3d3a1a12d23d6ba9295ebe4ef8
         manuals: fd52e4cdb1e11058ee82f043667741ab55696807263ef3b716b24866781c72f8
         contract-setup: d34bd4d850066023580c10325654dfd157fd61c528b0485f1fd9ffff689e9cc7
-        source-sync: 6a65fa51426940540389a04910073900462e296b71c92f25a45ffbf7c28b276d
-        skill-builder: bc12b2c4c0a4a210e4fcdb2770519bf366928ce75271ac2709d946de6b890d9d
+        source-sync: c4cbb12b5e04318207fe0ab69a642a37e21c7ada11b27a966e6ccfd34ffda46f
+        skill-builder: 868855f9a536c9f42da7d67dc134198bad88d896ef4dd28a0bfae0e36e3153f4
   external_skills:
     typescript-write: https://github.com/metabase/metabase
     vitest: https://github.com/antfu/skills

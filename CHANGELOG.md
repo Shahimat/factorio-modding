@@ -2,6 +2,8 @@
 
 Формат: «когда» и «почему». Текущее состояние — в коде и [данных проекта](.oc/index.yml).
 
+- 2026-12-08 · Комплект контракта v2.1 сверен с источником `bc68bfe` и обновлён через `skills add` с `skills-lock.json`: `flow`, `skill-builder` и `source-sync` на новой ревизии, `AGENTS.md` дополнен правилом «skills правит только оркестратор» и формулировкой обёртки с базой; внешние skills, `@shahimat/cli` 0.1.7 и роли OpenCode без изменений · проектные роли `.oc/roles.yml` не приняты: опубликованный CLI их ещё не читает, а обёрток и пресетов в проекте нет.
+
 - 2026-12-08 · Опубликован патч [Orbital Logistics](.oc/data/components/orbital-logistics.yml) 1.0.3 · исправления диспетчера капсул и правок назначений; SHA-1 совпал, версия подтверждена API без задержки.
 
 - 2026-12-07 · Бюджет капсул прохода [Orbital Logistics](.oc/data/components/orbital-logistics.yml) принадлежит только плану диспетчера: второе списание при отправке оставляло запросы от шести предметов без капсул · [orbital-assignment-pod-exchange](.oc/data/verification-cases/orbital-assignment-pod-exchange.yml).

@@ -21,11 +21,11 @@
     },
     "flow": {
       "source": "Shahimat/ai-prompts",
-      "ref": "438ac5eefaa1b2b02f29610b89ff4270869fac20",
-      "commit": "438ac5eefaa1b2b02f29610b89ff4270869fac20",
+      "ref": "bc68bfec043501586d812e6f47a915483b91438a",
+      "commit": "bc68bfec043501586d812e6f47a915483b91438a",
       "sourceType": "github",
       "skillPath": "skills/flow/SKILL.md",
-      "computedHash": "330a5ae176e28b5b188b1bae0c6ced44a300c3035ee80f643089c23005369bae",
+      "computedHash": "a58684e05ef94dd63f6f415c9eebb25636ed9a7f0b1e324d2d900a1e3394c705",
       "installMode": "copy"
     },
     "goals": {
@@ -57,20 +57,20 @@
     },
     "skill-builder": {
       "source": "Shahimat/ai-prompts",
-      "ref": "438ac5eefaa1b2b02f29610b89ff4270869fac20",
-      "commit": "438ac5eefaa1b2b02f29610b89ff4270869fac20",
+      "ref": "bc68bfec043501586d812e6f47a915483b91438a",
+      "commit": "bc68bfec043501586d812e6f47a915483b91438a",
       "sourceType": "github",
       "skillPath": "skills/skill-builder/SKILL.md",
-      "computedHash": "a0a1dd7304554260289cd55f1bfca564aa9f4a08e4da15daf95d9adccac94420",
+      "computedHash": "f6577642b20c95d6668a898dd0e47df01d0a68e8eb2b9f06db797b70758835b0",
       "installMode": "copy"
     },
     "source-sync": {
       "source": "Shahimat/ai-prompts",
-      "ref": "438ac5eefaa1b2b02f29610b89ff4270869fac20",
-      "commit": "438ac5eefaa1b2b02f29610b89ff4270869fac20",
+      "ref": "bc68bfec043501586d812e6f47a915483b91438a",
+      "commit": "bc68bfec043501586d812e6f47a915483b91438a",
       "sourceType": "github",
       "skillPath": "skills/source-sync/SKILL.md",
-      "computedHash": "039491769d51337e1b07a47b0e8f8fcef60134d30563d7882609e4d692439a80",
+      "computedHash": "bb2d5e646598f34dbbda7fbf8a42aa39376bb7d84e08f7e109cbbf8728941ee6",
       "installMode": "copy"
     },
     "typescript-write": {
