@@ -57,11 +57,11 @@
     },
     "skill-builder": {
       "source": "Shahimat/ai-prompts",
-      "ref": "bc68bfec043501586d812e6f47a915483b91438a",
-      "commit": "bc68bfec043501586d812e6f47a915483b91438a",
+      "ref": "e9bd310cfd9816a402ae1b3dd464dd7970c76ef8",
+      "commit": "e9bd310cfd9816a402ae1b3dd464dd7970c76ef8",
       "sourceType": "github",
       "skillPath": "skills/skill-builder/SKILL.md",
-      "computedHash": "f6577642b20c95d6668a898dd0e47df01d0a68e8eb2b9f06db797b70758835b0",
+      "computedHash": "34c32746dcb4ce6fd15095d1e4d6b4f2fae5289744ec903a16f5eb0cda363bf3",
       "installMode": "copy"
     },
     "source-sync": {

@@ -37,7 +37,7 @@ external:
 
 sync:
   index_source: https://raw.githubusercontent.com/Shahimat/ai-prompts/main/prompts/index.yml
-  index_sha: f0a0dccde235a7375f457591510e2029d77c599825c24fbc6b3b56e80d778c4e
+  index_sha: 455c6c65304b71e906ca4919fa30150fafaf0e52a64155f3672e2dee215176d4
   contract:
     key: agent-operational-contract-v2-1
     synced_sha: 2e86e8b2109f3ae4aeba170343f5bbb4422c4b401f20b832898b89731fa4ee7c
@@ -51,7 +51,7 @@ sync:
         manuals: fd52e4cdb1e11058ee82f043667741ab55696807263ef3b716b24866781c72f8
         contract-setup: d34bd4d850066023580c10325654dfd157fd61c528b0485f1fd9ffff689e9cc7
         source-sync: c4cbb12b5e04318207fe0ab69a642a37e21c7ada11b27a966e6ccfd34ffda46f
-        skill-builder: 868855f9a536c9f42da7d67dc134198bad88d896ef4dd28a0bfae0e36e3153f4
+        skill-builder: f10aacad9007916160b919528e3045750450a3cca90204bee8bf848cdc79b198
   external_skills:
     typescript-write: https://github.com/metabase/metabase
     vitest: https://github.com/antfu/skills
