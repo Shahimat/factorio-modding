@@ -13,7 +13,7 @@ invariants:
   - statement: Ссылки на категорию заменяются у предметов и топок по структуре прототипа, без списка имён. Сама категория остаётся для других модов; без ссылок на неё мод ничего не меняет.
     source: mods/K2-fuels-fork/logic/fuel-merge.lua
 manuals: [test-mod-locally, publish-new-mod, release-mod]
-skills: [mod-development, mod-release]
+skills: [mod-development, mod-release, lua-editing]
 verification_cases:
   - k2-fuels-burn-as-chemical
   - vehicles-run-on-chemical-fuel

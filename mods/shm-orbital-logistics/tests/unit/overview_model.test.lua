@@ -3,7 +3,7 @@ local ITEM_KEY = 'iron-plate|normal'
 local FORCE = 'player'
 
 local gui = require('gui-engine.init')
-local fake = require('gui-engine.tests.unit.support.fake_gui')
+local fake = require('gui-engine.tests.unit.support.fake_adapter')
 local stubs = require('stubs.factorio')
 local model = require('src.gui.model')
 local facade = require('src.gui.engine')

@@ -13,6 +13,7 @@ import { prepareProfileFiles } from './profile-files.ts';
 import { gameVersion, parseOptions, USAGE, type Options } from './options.ts';
 import { runProcess } from './process.ts';
 import { profileFor, runOptions, type Profile } from './profiles.ts';
+import { runConfigIniText } from './run-config.ts';
 import { checkDepotImages, depotTargets } from './depot-visual.ts';
 import { checkTrace, parseEvent, type Check, type NativeEvent } from './protocol.ts';
 import { checkImages, checkRingImages, checkWindowImages, crop, type Bounds, type FrameProof, type Raster, type WindowProof } from './visual.ts';
@@ -86,7 +87,7 @@ async function runPreparedPoc(options: Options, profile: Profile, binary: string
   const mods = await prepareProfileFiles(REPO_ROOT, profile, output, runOptions(profile, runId, options.negative, options.displayScale));
   await writeFile(join(output, 'steam_appid.txt'), `${STEAM_APP_ID}\n`);
   const config = join(output, 'config.ini');
-  await writeFile(config, `[path]\nread-data=${readData}\nwrite-data=${output}\n\n[general]\nlocale=en\n\n[other]\ncheck-updates=false\nenable-blueprint-storage-cloud-sync=false\n\n[interface]\nui-scale-mode=manual-pixels\ncustom-ui-scale=${options.displayScale}\n`);
+  await writeFile(config, runConfigIniText(readData, output, options.displayScale));
   console.log(`Factorio ${version}; ${profile.name}; GUI scale ${options.displayScale}${options.negative ? ' (negative case)' : ''}`);
   console.log(`Артефакты: ${relative(REPO_ROOT, output)}`);
 

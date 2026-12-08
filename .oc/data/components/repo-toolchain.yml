@@ -28,7 +28,7 @@ goals:
   - .oc/goals/goal--toolchain.yaml
   - .oc/goals/goal--lb-ingame-stand.yaml
 manuals: [setup-dev-environment, test-mod-locally]
-skills: [factorio-testing, mod-development, mod-release]
+skills: [factorio-testing, mod-development, mod-release, lua-editing]
 features_enabled: [npm-workspaces, strict-typescript-tooling, native-node-ts-execution]
 verification_cases:
   - toolchain-builds-under-strict-ts

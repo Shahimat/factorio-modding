@@ -17,7 +17,7 @@ components: [repo-toolchain]
 engine_facts: [engine-inserters]
 goals: [.oc/goals/program--logistic-buildings.yaml]
 manuals: [test-mod-locally, publish-new-mod, release-mod, migrate-mod-to-2-1]
-skills: [mod-development, mod-release, factorio-testing]
+skills: [mod-development, mod-release, factorio-testing, lua-editing]
 features_enabled: [demand-driven-production, batch-order-cycle, hidden-logistic-chests, request-proxy-consumables, robot-capacity-override, blueprint-settings-transfer]
 verification_cases:
   - logistic-mode-available-on-any-building

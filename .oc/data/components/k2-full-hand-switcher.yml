@@ -16,7 +16,7 @@ invariants:
     source: mods/shm-k2-superior-inserters-full-hand-switcher/LICENSE
 engine_facts: [engine-inserters, engine-ghosts]
 manuals: [test-mod-locally, publish-new-mod, release-mod]
-skills: [mod-development, mod-release, factorio-testing]
+skills: [mod-development, mod-release, factorio-testing, lua-editing]
 verification_cases:
   - superior-inserters-wait-for-full-hand
   - full-hand-switch-keeps-inserter-settings

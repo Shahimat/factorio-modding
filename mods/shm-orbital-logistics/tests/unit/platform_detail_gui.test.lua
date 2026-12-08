@@ -1,5 +1,5 @@
 local gui = require('gui-engine.init')
-local fake = require('gui-engine.tests.unit.support.fake_gui')
+local fake = require('gui-engine.tests.unit.support.fake_adapter')
 local model = require('src.gui.model')
 local detail_model = require('src.gui.modal.shared.detail_model')
 local apply = require('src.gui.modal.shared.apply')

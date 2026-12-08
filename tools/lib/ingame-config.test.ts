@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  CONFIG_VERSION_LINE,
   binaryCandidates,
   configIniText,
   extractConfigArgument,
@@ -68,6 +69,12 @@ test('конфиг содержит подобранный read-data и зада
   assert.equal(readDataOf(text), '__PATH__executable__/../data');
   assert.match(text, /^write-data=\/repo\/\.work\/x$/m);
   assert.match(text, /^locale=en$/m);
+});
+
+test('регрессия: конфиг начинается с маркера версии — без него Factorio 2.1.25 сбрасывает конфиг', () => {
+  assert.equal(CONFIG_VERSION_LINE, '; version=13');
+  const text = configIniText('__PATH__executable__/../data', '/repo/.work/x');
+  assert.equal(text.split('\n')[0], CONFIG_VERSION_LINE);
 });
 
 test('read-data читается из существующего конфига', () => {

@@ -48,7 +48,18 @@
    напишет ошибку в лог.
 
 5. Проверь английский `LICENSE` в ZIP и права на включённые материалы.
-   Получи `MOD_LICENSE` по [правилам лицензирования](../../.agents/skills/mod-release/references/licensing.md).
+   Получи `MOD_LICENSE` — значение `license.mod_portal_enum` из
+   [реквизитов проекта](../project.yml):
+
+   ```bash
+   MOD_LICENSE=$(node --input-type=module -e '
+     import { readFileSync } from "node:fs";
+     import { parse } from "yaml";
+     console.log(parse(readFileSync(".oc/project.yml", "utf8")).license.mod_portal_enum);')
+   echo "$MOD_LICENSE"
+   ```
+
+   Ожидаемо: то же значение, что и `license.mod_portal_enum` в `.oc/project.yml`.
    Подготовь `CATEGORY` из [справки Publish API](https://mods.factorio.com/creators/mod-publish-api)
    и `SOURCE_URL` публичного репозитория. Покажи владельцу эти поля и
    описание из `mods/$MOD/README.md` вместе с артефактом.

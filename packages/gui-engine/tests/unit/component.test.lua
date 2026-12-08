@@ -2,7 +2,7 @@ local COMPONENT = require("gui-engine.component")
 local BINDING = require("gui-engine.binding")
 local VALUE = require("gui-engine.value")
 local STORE = require("gui-engine.store")
-local FAKE = require("gui-engine.tests.unit.support.fake_gui")
+local FAKE = require("gui-engine.tests.unit.support.fake_adapter")
 
 local function fixture(definitions, data)
   local registry = {}

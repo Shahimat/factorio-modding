@@ -26,7 +26,7 @@ invariants:
 components: [mod-package, mod-portal]
 engine_facts: [engine-loaders, engine-ghosts, engine-data-stage]
 manuals: [test-mod-locally, publish-new-mod]
-skills: [mod-development, mod-release, factorio-testing]
+skills: [mod-development, mod-release, factorio-testing, lua-editing]
 verification_cases:
   - advanced-belt-tiers-follow-settings
   - disabled-tier-is-bridged

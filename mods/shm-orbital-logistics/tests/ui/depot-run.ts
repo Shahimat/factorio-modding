@@ -211,6 +211,7 @@ async function runAcceptance(options: Options): Promise<number> {
   const { STEAM_APP_ID } = await import('../../../../tools/lib/ingame-config.ts');
   const { runProcess } = await import('../../../../packages/ui-test-engine/src/process.ts');
   const { checkTrace, parseEvent } = await import('../../../../packages/ui-test-engine/src/protocol.ts');
+  const { runConfigIniText } = await import('../../../../packages/ui-test-engine/src/run-config.ts');
   const binary = findGameBinary();
   const version = execFileSync(binary, ['--version'], { encoding: 'utf8', timeout: 10_000 }).trim();
   if (!/Version: 2\.1\./.test(version)) throw new Error('Depot acceptance requires Factorio 2.1');
@@ -231,10 +232,7 @@ async function runAcceptance(options: Options): Promise<number> {
   await writeFile(join(mods, 'mod-list.json'), `${JSON.stringify(await acceptanceMods(), null, 2)}\n`);
   await writeFile(join(output, 'steam_appid.txt'), `${STEAM_APP_ID}\n`);
   const config = join(output, 'config.ini');
-  await writeFile(config, `[path]\nread-data=${gameReadData(binary)}\nwrite-data=${output}\n
-[general]\nlocale=en\n
-[other]\ncheck-updates=false\nenable-blueprint-storage-cloud-sync=false\n
-[interface]\nui-scale-mode=manual-pixels\ncustom-ui-scale=1\n`);
+  await writeFile(config, runConfigIniText(gameReadData(binary), output, 1));
   console.log(`Production assignment acceptance; ${options.suite}${options.negative ? ' (negative control)' : ''}; ${version.split('\n')[0]}`);
   console.log(`Artifacts: ${relative(root, output)}`);
   if (options.suite === 'save-load') {

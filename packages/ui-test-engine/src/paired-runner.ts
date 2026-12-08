@@ -8,6 +8,7 @@ import type { Options } from './options.ts';
 import { prepareProfileFiles } from './profile-files.ts';
 import { runProcess, type ProcessResult } from './process.ts';
 import { runOptions, type Profile } from './profiles.ts';
+import { runConfigIniText } from './run-config.ts';
 import { checkTerminalTrace, parseEvent, type Check, type NativeEvent } from './protocol.ts';
 import { openCaptureBridge } from './udp-bridge.ts';
 import type { CaptureRole } from './capture-state.ts';
@@ -32,7 +33,7 @@ async function phase(repository: string, profile: Profile, options: Options, bin
       runOptions(profile, runId, options.negative, options.displayScale, {role, nodePort: bridge.nodePort}), role);
     await writeFile(join(output, 'steam_appid.txt'), `${STEAM_APP_ID}\n`);
     const config = join(output, 'config.ini');
-    await writeFile(config, `[path]\nread-data=${readData}\nwrite-data=${output}\n\n[general]\nlocale=en\n\n[other]\ncheck-updates=false\nenable-blueprint-storage-cloud-sync=false\n\n[interface]\nui-scale-mode=manual-pixels\ncustom-ui-scale=${options.displayScale}\n`);
+    await writeFile(config, runConfigIniText(readData, output, options.displayScale));
     const events: NativeEvent[] = [];
     const result = await runProcess({
       binary,

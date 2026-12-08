@@ -42,9 +42,20 @@ export function resolveReadData(
   return undefined;
 }
 
+/**
+ * Первая строка `config.ini` — маркер версии конфига. Без него Factorio 2.1.25
+ * сбрасывает конфиг и пишет в лог `Resetting config`. Номер версии значения
+ * не имеет: пробы `; version=12` и `; version=99` тоже идут без сброса;
+ * неизвестные ключи сброса не вызывают. Основание — безоконная проба
+ * `--create` на Factorio 2.1.25 linux64 и выписанный игрой `config.ini`,
+ * который начинается с этой строки.
+ */
+export const CONFIG_VERSION_LINE = '; version=13';
+
 /** Содержимое `config.ini`. `write-data` CLI потом поправит под себя сам. */
 export function configIniText(readData: string, dataDir: string): string {
-  return `; Сгенерирован npm run test:ingame — tools/ingame-test.ts.
+  return `${CONFIG_VERSION_LINE}
+; Сгенерирован npm run test:ingame — tools/ingame-test.ts.
 ; read-data подобран под раскладку установленной игры, см. tools/lib/ingame-config.ts.
 
 [path]
