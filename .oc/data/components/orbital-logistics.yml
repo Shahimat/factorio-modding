@@ -33,6 +33,14 @@ invariants:
       у получателя за проход набиралось шесть и больше пар с недостачей. Отказ хаба без
       свободного люка списанную единицу не возвращает — остаток уходит следующим проходом.
     source: mods/shm-orbital-logistics/prototypes/dispatcher.lua
+  - statement: >-
+      GUI старых версий хранится в сейве вместе с GUI игрока и переживает снятый
+      код. Очистка в `legacy_cleanup.lua` уничтожает свои корни старого экрана
+      (их перечень — в коде модуля, владелец проверяется через `get_mod()`) у всех
+      `game.players` один раз на первом тике после каждой загрузки: локальный
+      флаг пересоздаётся вместе с кодом мода, а в течение игры мод старые корни не
+      проверяет. Условие снятия — мажорная версия мода 2.0.
+    source: mods/shm-orbital-logistics/src/gui/legacy_cleanup.lua
 verification_cases:
   - orbital-v2-detail-edits
   - orbital-assignment-save-load
@@ -41,6 +49,7 @@ verification_cases:
   - orbital-one-item-one-assignment
   - orbital-dispatcher-fits-tick-budget
   - orbital-mod-off-releases-hubs
+  - orbital-legacy-gui-cleanup
   - orbital-route-stop-opens-remote-view
   - orbital-platform-name-opens-hub
   - orbital-hub-chooser-stays-open
@@ -49,7 +58,7 @@ verification_cases:
   - orbital-overview-layout-stays-stable
   - orbital-route-shows-schedule-loop
   - mod-loads-in-target-factorio
-engine_facts: [engine-space-platforms, engine-ui-simulations, engine-data-stage]
+engine_facts: [engine-space-platforms, engine-ui-simulations, engine-data-stage, engine-save-lifecycle]
 components: [gui-engine, ui-test-engine]
 manuals: [test-mod-locally, test-orbital-manually]
 goals:

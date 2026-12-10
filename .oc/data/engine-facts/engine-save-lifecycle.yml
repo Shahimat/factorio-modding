@@ -1,0 +1,52 @@
+id: engine-save-lifecycle
+title: Загрузка сейва — Lua-состояние мода, первый тик и сохранённое GUI игроков
+
+facts:
+  - claim: |
+      Lua-состояние мода создаётся заново при каждом создании или загрузке
+      сейва: `control.lua` исполняется в собственном состоянии мода на первом
+      шаге control-стадии, в том числе на клиенте, подключающемся к работающему
+      multiplayer. Локальные переменные уровня мода, включая одноразовые флаги,
+      начинают каждую загрузку с исходного значения — сохранять их в `storage`
+      не нужно.
+    checked_on: "2.1.25, 2026-12-10 — справка Data lifecycle (ветка stable), раздел «[1] control.lua» и абзац о скачивании сейва для multiplayer; игровым прогоном не проверялось — набор save-load читает ZIP новым процессом и не отличает повторное исполнение control.lua в том же процессе"
+  - claim: |
+      В `control.lua` и в `on_load` объект `game` недоступен. Первый `on_tick`
+      после загрузки — самый ранний момент с доступом к API, общий для всякой
+      загрузки. При смене конфигурации раньше тика проходят миграции и
+      `on_configuration_changed` с полным доступом к `game`; без смены
+      конфигурации их нет. При загрузке сейва в одиночной игре
+      `on_player_joined_game` не вызывается.
+    checked_on: "2.1.25, 2026-12-10 — справка Data lifecycle (шаги [3] миграции, [4] on_load, [5] on_configuration_changed и абзац о доступе ко всем API в обработчиках), LuaBootstrap::on_load и событие on_player_joined_game; в игре проверен только первый тик после загрузки без смены конфигурации — очистка GUI прошла без ошибок в обеих холодных загрузках run-save-load-0yzPbP и run-save-load-EzwQpv; миграции и on_configuration_changed при загрузке прогоном не проверялись"
+  - claim: |
+      GUI-деревья игроков сохраняются в сейве и восстанавливаются при холодной
+      загрузке новым процессом вместе с владельцем: рамка, созданная кодом мода
+      в `gui.relative` с якорем `space_platform_hub_gui`, читается на первом тике
+      после загрузки, и `get_mod()` по-прежнему называет этот мод. Элемент
+      переживает код создавшего его мода — после снятия кода он остаётся в
+      сохранениях. Мультиплеер, позднее подключение и якорь
+      `cargo_landing_pad_gui` прогоном не проверялись.
+    checked_on: "2.1.25 Linux x64, 2026-12-10 — набор save-load Orbital Logistics, обе холодные загрузки run-save-load-0yzPbP (повтор, зонд прочитан с владельцем shm-orbital-logistics), первый прогон run-save-load-iM942K (зонд прочитан без проверки владельца) и независимый прогон run-save-load-EzwQpv; оставшаяся в двух сохранениях владельца панель под окном хаба — его наблюдение, отдельной проверкой не подтверждено"
+  - claim: |
+      Порядок обработчиков `on_tick` разных модов в одном тике справка задаёт
+      глубиной цепочки зависимостей, затем натуральной сортировкой имён модов.
+      В наборе `shm-orbital-logistics` и `shm-ui-test-engine` обработчик Orbital
+      отработал раньше обработчика test-engine: на первом тике читателя панель
+      уже была удалена, когда выполнялся сценарий test-engine. Глубины
+      зависимостей этих модов не сверялись, для другой пары модов порядок не
+      утверждается. Сценарий читателя поэтому не зависит от порядка: отсутствие
+      элемента проверяется на следующем тике.
+    checked_on: "2.1.25 Linux x64, 2026-12-10 — run-save-load-0yzPbP, run-save-load-iM942K и независимый run-save-load-EzwQpv, обе загрузки в каждом — маркер `first tick: legacy panel already removed`; правило порядка — первый абзац справки Data lifecycle"
+
+sources:
+  lifecycle: https://lua-api.factorio.com/stable/auxiliary/data-lifecycle.html
+  bootstrap: https://lua-api.factorio.com/stable/classes/LuaBootstrap.html
+  gui_element: https://lua-api.factorio.com/stable/classes/LuaGuiElement.html
+  api: https://lua-api.factorio.com/stable/runtime-api.json
+  note: >-
+    Первые два утверждения пересказывают официальную справку 2.1.25 (ветка
+    stable) и помечены как справка. Наблюдения дал набор save-load Orbital
+    Logistics, его сценарий ведёт кейс orbital-legacy-gui-cleanup.
+paths:
+  mods/shm-orbital-logistics/tests/ui/save-fixture.lua: Сеет перед записью сейва три старых корня мода и зонд в gui.relative с якорем окна хаба.
+  mods/shm-orbital-logistics/tests/ui/save-load-world.lua: Утверждения писателя (корни и зонд на месте, владелец зонда) и читателя (зонд восстановлен, корни удалены) и маркер первого тика.

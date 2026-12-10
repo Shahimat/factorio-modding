@@ -1,8 +1,6 @@
 local layout = {
-  VERSION = 1,
   FRAME_PADDING = 8,
   SCROLLBAR = 12,
-  BLOCK_PADDING = 8,
   GAP = 4,
   SECTION_GAP = 8,
   CARD_PADDING = 8,
@@ -11,12 +9,8 @@ local layout = {
   HEADER_BUTTON = 28,
   BLOCK_CHECK = 20,
   BLOCK_PENCIL = 24,
-  DIVIDER = 1,
   TOGGLE = 24,
-  PURPOSE = 116,
-  SUPPLY_BUTTON = 140,
   PLACE = 40,
-  ROW_PLACE = 28,
   ITEM = 32,
   SLOT = 40,
   SLOT_GAP = 2,
@@ -54,29 +48,7 @@ function layout.place_columns(width)
 end
 
 function layout.widths(window)
-  local cards = window - 2 * layout.FRAME_PADDING - layout.SCROLLBAR
-  local content = cards - 2 * layout.CARD_PADDING
-  local columns = content - 2 * layout.DIVIDER - 4 * layout.GAP
-  local sections = math.floor(columns * 0.42)
-  local now = math.floor(columns * 0.33)
-  return { cards = cards, content = content, sections = sections, now = now, lines = columns - sections - now }
-end
-
-function layout.section_row(width)
-  local below = width < 260
-  local name = below and (width - layout.TOGGLE - layout.GAP)
-    or math.min(180, width - layout.TOGGLE - layout.PURPOSE - 2 * layout.ROW_PLACE - 3 * layout.GAP)
-  local remaining = below and (width - layout.PURPOSE - layout.GAP)
-    or (width - layout.TOGGLE - name - layout.PURPOSE - 3 * layout.GAP)
-  local places = math.max(1, math.floor(remaining / layout.ROW_PLACE))
-  return { below = below, name = name, places = places, picker = places * layout.ROW_PLACE }
-end
-
-function layout.exceptions(width, max_items)
-  local columns = math.max(1, math.min(8, math.floor((width * 0.45 + layout.GAP) / (layout.ITEM + layout.GAP))))
-  local used = math.min(columns, max_items)
-  local icons = used * layout.ITEM + (used - 1) * layout.GAP
-  return { columns = columns, icons = icons, status = width - icons - layout.GAP }
+  return { cards = window - 2 * layout.FRAME_PADDING - layout.SCROLLBAR }
 end
 
 function layout.route(card)

@@ -1,27 +1,11 @@
 local layout = require('src.gui.overview_layout')
 
 describe('overview window geometry', function()
-  it('card width accounts for the frame and the reserved gutter, columns for dividers and spacing', function()
+  it('card width accounts for the frame and the reserved gutter', function()
+    assert_eq(layout.widths(1000).cards, 972)
     for window = 560, 1200 do
-      local w = layout.widths(window)
-      assert(w.cards + 2 * layout.FRAME_PADDING + layout.SCROLLBAR == window)
-      assert(w.content + 2 * layout.CARD_PADDING == w.cards)
-      assert(w.sections + w.now + w.lines + 2 * layout.DIVIDER + 4 * layout.GAP == w.content)
-      assert(w.sections > 2 * layout.BLOCK_PADDING and w.now > 2 * layout.BLOCK_PADDING and w.lines > 2 * layout.BLOCK_PADDING)
-    end
-  end)
-
-  it('name, purpose and place picker fit even at minimal and shifted width', function()
-    for window = 560, 1200 do
-      local width = layout.widths(window).sections - 2 * layout.BLOCK_PADDING
-      local row = layout.section_row(width)
-      assert(row.name > 0 and row.places >= 2)
-      if row.below then
-        assert(layout.TOGGLE + layout.GAP + row.name <= width)
-        assert(layout.PURPOSE + layout.GAP + row.picker <= width)
-      else
-        assert(layout.TOGGLE + row.name + layout.PURPOSE + row.picker + 3 * layout.GAP <= width)
-      end
+      local cards = layout.widths(window).cards
+      assert(cards + 2 * layout.FRAME_PADDING + layout.SCROLLBAR == window)
     end
   end)
 
@@ -35,25 +19,14 @@ describe('overview window geometry', function()
     assert_eq(layout.place_columns(10), 1)
   end)
 
-  it('exception rows with different icon counts share one column budget', function()
-    for window = 560, 1200 do
-      local width = layout.widths(window).now - 2 * layout.BLOCK_PADDING
-      local columns = layout.exceptions(width, 10)
-      assert(columns.icons + layout.GAP + columns.status == width)
-      assert(columns.status > 0)
-      for _, count in ipairs({ 1, 4, 10 }) do
-        local used = math.min(count, columns.columns)
-        assert(used * layout.ITEM + (used - 1) * layout.GAP <= columns.icons)
-      end
-    end
-  end)
-
   it('full loops wrap within the header remainder and never widen the card', function()
     for window = 560, 1200 do
-      local route = layout.route(layout.widths(window).cards)
+      local cards = layout.widths(window).cards
+      local route = layout.route(cards)
       assert(route.columns >= 1)
       assert(route.cell * route.columns + layout.GAP * (route.columns - 1) <= route.width)
-      assert(layout.TOGGLE + layout.CARD_ICON + layout.NAME + 3 * layout.HEADER_GAP + route.width == layout.widths(window).content)
+      local content = cards - 2 * layout.CARD_PADDING
+      assert(layout.TOGGLE + layout.CARD_ICON + layout.NAME + 3 * layout.HEADER_GAP + route.width == content)
     end
   end)
 
@@ -72,15 +45,6 @@ describe('overview window geometry', function()
     local normal = layout.detail_columns(732)
     assert(normal.below == nil and normal.list + layout.SECTION_GAP + normal.pane == 732)
     assert(normal.list >= 240 and normal.list <= layout.DETAIL_LIST)
-  end)
-
-  it('a supply button fits its longest caption at every detail width', function()
-    for width = 532, 1200 do
-      local columns = layout.detail_columns(width)
-      local inner = columns.pane - 2 * layout.CARD_PADDING
-      local button = math.floor((inner - layout.PURPOSE - layout.SECTION_GAP) / 2)
-      assert(button >= layout.SUPPLY_BUTTON, 'supply button too narrow at detail width ' .. width)
-    end
   end)
 
   it('a filter row keeps room for its name beside the three square buttons', function()

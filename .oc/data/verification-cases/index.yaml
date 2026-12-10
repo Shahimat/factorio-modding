@@ -132,12 +132,15 @@ records:
   - id: orbital-mod-off-releases-hubs
     file: orbital-mod-off-releases-hubs.yml
     summary: Снятие и восстановление секций хаба при выключении мода, одноразовая очистка следов снятых схем при обновлении сохранения.
+  - id: orbital-legacy-gui-cleanup
+    file: orbital-legacy-gui-cleanup.yml
+    summary: Старые панель и окно линий удаляются из GUI игроков один раз после загрузки сохранения; чужие и живые элементы целы.
   - id: orbital-overview-button-matches-mod-gui
     file: orbital-overview-button-matches-mod-gui.yml
     summary: Кнопка Orbital в общей рамке mod-gui, перенос старой кнопки и сохранность соседних кнопок.
   - id: orbital-overview-layout-stays-stable
     file: orbital-overview-layout-stays-stable.yml
-    summary: Обычное раскрытие меняет высоту карточки, но не положение окна, ширину viewport и колонок; лишних рамок, padding и горизонтального scroll нет.
+    summary: Обычное раскрытие меняет высоту карточки, но не положение окна и заголовка строки; лишних рамок, padding и горизонтального scroll нет.
   - id: orbital-route-shows-schedule-loop
     file: orbital-route-shows-schedule-loop.yml
     summary: Остановки и плечи цикла, подсветка, окно длинного маршрута и пипетка; динамика перелётов после перехода на модалку не перепроверена.

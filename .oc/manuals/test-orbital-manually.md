@@ -18,7 +18,8 @@
 Нужна живая карта Space Age с летающими платформами, ракетным силосом на
 Наувисе и хотя бы одной платформой без назначений, но с собственными
 группами запросов. Для шага 29 — сохранение, сделанное на 1.0.0 или 0.1.x,
-где мод работал по меткам в именах групп (если оно есть). Для шагов 30–43
+где мод работал по меткам в именах групп (если оно есть); для старой панели в
+том же шаге — сохранение 0.1.x, в котором открывалось окно хаба. Для шагов 30–43
 нужны две-три достижимые
 планеты: Наувис с ракетным силосом и запасом плит в сети, вторая с
 работающим силосом (шаги 34, 37), грузовые площадки с запросами на них;
@@ -248,8 +249,11 @@
     осталась снятой), служебные секции `⚙ Orbital Logistics — auto #N` и
     `— depot #N` исчезли из окна хаба и из списка групп силы, группы игрока
     со старыми метками остались с прежними именами и работают как обычные
-    секции — метки больше не читаются; в логе нет строк `OL-…-ERROR`. См.
-    [orbital-mod-off-releases-hubs].
+    секции — метки больше не читаются; под окном хаба ничего постороннего
+    нет — ни старой панели Orbital Logistics (в том числе с «Unknown key» в
+    заголовке), ни на экране окна «Линии снабжения»; в логе нет строк
+    `OL-…-ERROR`. См. [orbital-mod-off-releases-hubs],
+    [orbital-legacy-gui-cleanup].
 
 Обмен по назначениям — [правила автора](../data/specs/orbital-assignment-logic.yml)
 и сценарии [orbital-assignment-planet-exchange],
@@ -474,6 +478,12 @@
   включилась либо служебные секции `auto #` / `depot #` остались на хабе
   или в списке групп → `prototypes/legacy_cleanup.lua`, см.
   [orbital-mod-off-releases-hubs]; приложите строки лога за время загрузки.
+- После загрузки старого сохранения под окном хаба осталась панель Orbital
+  Logistics (с «Unknown key» в заголовке) или на экране — окно
+  «Линии снабжения» → `src/gui/legacy_cleanup.lua` и флаг `legacy_cleaned` в
+  `src/gui/tick.lua`: очистка выполняется один раз на первом тике после
+  загрузки; приложите строки `OL-…-ERROR` из лога за время загрузки; см.
+  [orbital-legacy-gui-cleanup].
 - Клик по имени платформы открывает её хаб, но взгляд остаётся на прежней
   поверхности (или хаб не открывается из удалённого вида другой
   платформы) → `feat/platform_row_gui.lua` (`open_hub`), см.
@@ -514,6 +524,7 @@
 [orbital-assignment-pod-exchange]: ../data/verification-cases/orbital-assignment-pod-exchange.yml
 [orbital-dispatcher-fits-tick-budget]: ../data/verification-cases/orbital-dispatcher-fits-tick-budget.yml
 [orbital-hub-chooser-stays-open]: ../data/verification-cases/orbital-hub-chooser-stays-open.yml
+[orbital-legacy-gui-cleanup]: ../data/verification-cases/orbital-legacy-gui-cleanup.yml
 [orbital-mod-off-releases-hubs]: ../data/verification-cases/orbital-mod-off-releases-hubs.yml
 [orbital-one-item-one-assignment]: ../data/verification-cases/orbital-one-item-one-assignment.yml
 [orbital-v2-detail-edits]: ../data/verification-cases/orbital-v2-detail-edits.yml

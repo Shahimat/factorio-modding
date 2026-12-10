@@ -107,25 +107,25 @@ facts:
       уже есть, секция берёт её фильтры, а свои теряет.
       `on_entity_logistic_slot_changed` несёт поля `entity`, `section`,
       `slot_index`, `player_index` — индекса секции отдельным полем нет.
-    checked_on: 2.1.23, 2026-10-27 — мод orbital-logistics, тесты в игре `tests/ingame/groups.lua` и кеш фильтров контроллера
+    checked_on: 2.1.23, 2026-10-27 — мод orbital-logistics, тесты в игре `7aa003863b66:mods/shm-orbital-logistics/tests/ingame/groups.lua` (удалён в 2d62a1a671da; ревизия прогона не зафиксирована — приведено первое сохранение файла, 2026-10-30) и кеш фильтров контроллера
   - claim: |
       Чтение фильтров хаба — дорогая часть скрипта: `section.filters` на 6400
       фильтров (40 хабов × 4 секции × 40) стоит ~6 мс, разбор их полей
       (`import_from` и качество — объекты API) — ещё ~9 мс. `get_contents`
       хаба и `targeted_items_deliver` на тех же 40 хабах — меньше 0,05 мс.
-    checked_on: 2.1.23, 2026-10-27 — мод orbital-logistics, замер V-10 `tests/ingame/perf.lua`
+    checked_on: 2.1.23, 2026-10-27 — мод orbital-logistics, замер V-10 `021df56fdc43:mods/shm-orbital-logistics/tests/ingame/perf.lua` (тот же файл от первого сохранения 7aa003863b66 до удаления в 2d62a1a671da; ревизия прогона не зафиксирована)
   - claim: |
       Окно хаба платформы скрипт открывает (`player.opened = hub`), только
       когда игрок на поверхности платформы или в удалённом виде на ней:
       `player.set_controller{type = defines.controllers.remote, surface,
       position}`. Иначе `player.opened` остаётся пустым без ошибки.
-    checked_on: 2.1.23, 2026-10-27 — мод orbital-logistics, тест с графикой `tests/ingame/gui.lua`
+    checked_on: 2.1.23, 2026-10-27 — мод orbital-logistics, тест с графикой `7aa003863b66:mods/shm-orbital-logistics/tests/ingame/gui.lua` (удалён в 358f076f7415; ревизия прогона не зафиксирована — приведено первое сохранение файла, 2026-10-30)
   - claim: |
       LuaForce::delete_logistic_group удаляет группу, даже если у неё есть
       живые секции-члены: секции остаются ручными, сохраняют фильтры и
       множитель, но теряют имя группы (group = '') и исчезают из
       get_logistic_groups.
-    checked_on: '2.1.24, 2026-11-04 — тикет ol-lines-safety, тест в игре `tests/ingame/lines.lua` («ванниль: delete_logistic_group…»: две платформы с секциями общей группы, состояние до/после)'
+    checked_on: '2.1.24, 2026-11-04 — тикет ol-lines-safety, тест в игре `bdb9574ab51e:mods/shm-orbital-logistics/tests/ingame/lines.lua` (этот коммит добавил опыт; файл удалён в 358f076f7415): «ванниль: delete_logistic_group…» — две платформы с секциями общей группы, состояние до/после'
 
   - claim: |
       В проверенной автоматической ракетной цепочке infinity-chest с
@@ -161,7 +161,7 @@ facts:
       при прямых — distance начинался около 0, last_visited был Наувисом.
       Поэтому from/to прототипа связи нельзя принимать за направление рейса,
       а индекс назначения — за доказанный источник после ручного пропуска.
-    checked_on: "2.1.24 mac-arm64, 2026-11-14 — tests/ingame/gui.lua, настоящие повторные рейсы и записи OL-ROUTE-PROOF"
+    checked_on: "2.1.24 mac-arm64, 2026-11-14 — c268ba290acf:mods/shm-orbital-logistics/tests/ingame/gui.lua (в этом коммите появились записи OL-ROUTE-PROOF; файл удалён в 358f076f7415), настоящие повторные рейсы"
 
   - claim: |
       Конечные остатки при конкуренции платформы и площадки нельзя использовать

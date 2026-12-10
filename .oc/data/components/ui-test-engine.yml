@@ -29,6 +29,7 @@ skills: [factorio-testing, gui-lua, lua-editing]
 features_enabled: [native-simulation-input, outer-game-screenshots, isolated-profile, json-report, semantic-png-checks, real-mod-gui, native-sprite-targets, title-image-oracle, ordinary-world-acceptance]
 verification_cases:
   - orbital-assignment-save-load
+  - orbital-legacy-gui-cleanup
   - ui-test-engine-native-poc
   - native-e2e-spec-api
   - ui-artifacts-cleanup

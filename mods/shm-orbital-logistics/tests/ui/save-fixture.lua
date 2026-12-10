@@ -11,6 +11,9 @@ local RELAY = {
 }
 local ASSIGNMENTS = { FREIGHT, RELAY }
 local EDIT_EVENTS = { text = 'on_gui_text_changed', elem_value = 'on_gui_elem_changed', state = 'on_gui_checked_state_changed' }
+local LEGACY_PANEL = 'shm_ol_panel'
+local LEGACY_LINES = 'shm_ol_lines'
+local SAVE_PROBE = 'shm_ol_save_probe'
 local filters = require('prototypes.filters')
 local gui = require('src.gui.engine')
 local fixture = {}
@@ -83,9 +86,28 @@ local function configure(player, row, index, spec)
   end
 end
 
+local function seed_legacy_roots(player)
+  local relative, screen = player.gui.relative, player.gui.screen
+  local anchor = { gui = defines.relative_gui_type.space_platform_hub_gui, position = defines.relative_gui_position.bottom }
+  local seeded = {
+    relative.add({ type = 'frame', name = LEGACY_PANEL, caption = 'Legacy hub panel', anchor = anchor }),
+    relative.add({ type = 'frame', name = SAVE_PROBE, caption = 'Save probe', anchor = anchor }),
+  }
+  local corner = { x = 0, y = 0 }
+  for _, name in ipairs({ LEGACY_PANEL, LEGACY_LINES }) do
+    local frame = screen.add({ type = 'frame', name = name, direction = 'vertical' })
+    frame.location = corner
+    seeded[#seeded + 1] = frame
+  end
+  for _, frame in ipairs(seeded) do
+    equal('owner of the seeded element ' .. frame.name, frame.get_mod(), script.mod_name)
+  end
+end
+
 function fixture.setup(player_index)
   local player = assert(game.get_player(player_index), 'Missing fixture player')
   assert(not player.force.get_logistic_group(RELAY.group), 'Fixture group already exists: ' .. RELAY.group)
+  seed_legacy_roots(player)
   player.force.research_all_technologies()
   local platform = assert(player.force.create_space_platform{
     name = PLATFORM_NAME, planet = 'nauvis', starter_pack = 'space-platform-starter-pack',

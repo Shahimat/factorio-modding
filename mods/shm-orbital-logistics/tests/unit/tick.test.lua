@@ -1,14 +1,21 @@
 local OWNER = 'shm-orbital-logistics'
 local DRIVER = 'shm-ui-test-engine'
 
+local function blank_gui()
+  return { relative = {}, screen = {} }
+end
+
 local function sandbox(with_driver, debug_setting)
-  local runtime = { calls = {}, logs = {}, events = {}, hooks = {}, player_visits = 0 }
+  local runtime = { calls = {}, logs = {}, events = {}, nth = {}, hooks = {}, player_visits = 0, cleanups = 0 }
   local function record(name)
     return function() runtime.calls[#runtime.calls + 1] = name end
   end
   local env = setmetatable({
     settings = { startup = { [OWNER .. '-debug'] = debug_setting } },
-    game = { tick = 0, players = { { index = 1 }, { index = 2 } } },
+    game = {
+      tick = 0,
+      players = { [2] = { index = 2, gui = blank_gui() }, [4] = { index = 4, gui = blank_gui() } },
+    },
     defines = { events = setmetatable({}, { __index = function(_, name) return name end }) },
     script = {
       mod_name = OWNER, active_mods = { [DRIVER] = with_driver and '1.0' or nil },
@@ -16,7 +23,7 @@ local function sandbox(with_driver, debug_setting)
         assert_nil(runtime.events[name], 'An event can have only one handler')
         runtime.events[name] = callback
       end,
-      on_nth_tick = function() end,
+      on_nth_tick = function(tick, callback) runtime.nth[#runtime.nth + 1] = callback end,
       on_init = function(callback) runtime.init = callback end,
       on_load = function(callback) runtime.load = callback end,
       on_configuration_changed = function(callback) runtime.configure = callback end,
@@ -66,8 +73,48 @@ local function sandbox(with_driver, debug_setting)
   button.ensure = function()
     runtime.player_visits = runtime.player_visits + 1
   end
+  local cleanup = modules['src.gui.legacy_cleanup']
+  runtime.remove_legacy = cleanup.remove_all
+  cleanup.remove_all = function()
+    runtime.cleanups = runtime.cleanups + 1
+    runtime.remove_legacy()
+  end
   runtime.env, runtime.modules = env, modules
   return runtime
+end
+
+local function fake_element(owner)
+  local element = { destroyed = 0 }
+  function element.get_mod()
+    return owner
+  end
+  function element.destroy()
+    element.destroyed = element.destroyed + 1
+  end
+  return element
+end
+
+local function fake_gui(owner)
+  local button = fake_element(owner)
+  local gui = {
+    relative = { shm_ol_panel = fake_element(owner) },
+    screen = {
+      shm_ol_panel = fake_element(owner), shm_ol_lines = fake_element(owner),
+      shm_ol_overview = fake_element(owner), shm_ol_amount_1 = fake_element(owner),
+    },
+    top = { mod_gui_top_frame = { mod_gui_inner_frame = { shm_ol_overview_button = button } } },
+  }
+  return gui,
+    { gui.relative.shm_ol_panel, gui.screen.shm_ol_panel, gui.screen.shm_ol_lines },
+    { gui.screen.shm_ol_overview, gui.screen.shm_ol_amount_1, button }
+end
+
+local function destruction(elements)
+  local counts = {}
+  for index, element in ipairs(elements) do
+    counts[index] = element.destroyed
+  end
+  return counts
 end
 
 describe('Orbital event registration', function()
@@ -82,9 +129,11 @@ describe('Orbital event registration', function()
       world.events.on_tick({ tick = tick })
     end
     assert_eq(world.player_visits, 2)
+    assert_eq(world.cleanups, 1)
     world.init()
     world.configure()
     assert_eq(world.player_visits, 6)
+    assert_eq(world.cleanups, 1)
     assert_eq(world.hooks, {})
   end)
 
@@ -130,7 +179,7 @@ describe('Orbital event registration', function()
     world.modules['mod-gui'].get_button_flow = function() return flow end
     local top = { neighbor = neighbor }
     top[button.NAME] = { get_mod = function() return OWNER end, destroy = function() top[button.NAME] = nil end }
-    world.env.game.players = { { index = 1, gui = { top = top } } }
+    world.env.game.players = { { index = 1, gui = { top = top, relative = {}, screen = {} } } }
     world.env.game.tick = 60
     world.events.on_tick({ tick = 60 })
     assert_eq({ style.name, style.size, style.padding }, { 'shm_ol_mod_button', 37, -2 })
@@ -140,6 +189,112 @@ describe('Orbital event registration', function()
     world.env.game.tick = 120
     world.events.on_tick({ tick = 120 })
     assert_eq(style.size, 37)
+  end)
+
+  it('removes the roots left by old versions once on the first tick after the mod code was loaded', function()
+    local world = sandbox(false)
+    local first, roots, kept = fake_gui(OWNER)
+    local second, foreign = fake_gui('other-mod')
+    world.env.game.players = { [2] = { index = 2, gui = first }, [5] = { index = 5, gui = second } }
+    world.env.game.tick = 7
+    world.events.on_tick({ tick = 7 })
+    assert_eq(world.cleanups, 1)
+    assert_eq(destruction(roots), { 1, 1, 1 })
+    assert_eq(destruction(kept), { 0, 0, 0 })
+    assert_eq(destruction(foreign), { 0, 0, 0 })
+    assert_eq(world.calls, { 'gui', 'focus', 'drag', 'pipette' })
+  end)
+
+  it('never reads the old roots again after the first tick', function()
+    local world = sandbox(false)
+    local player = { index = 3, gui = (fake_gui(OWNER)) }
+    world.env.game.players = { [3] = player }
+    world.env.game.tick = 1
+    world.events.on_tick({ tick = 1 })
+    assert_eq(world.cleanups, 1)
+    player.gui = setmetatable({}, { __index = function()
+      error('the old roots were read after the first tick')
+    end })
+    for tick = 2, 101 do
+      world.env.game.tick = tick
+      world.events.on_tick({ tick = tick })
+    end
+    assert_eq(world.cleanups, 1)
+    assert_eq(world.player_visits, 1)
+  end)
+
+  it('cleans again once the mod code is loaded afresh, as it is on every save load', function()
+    local earlier = sandbox(false)
+    earlier.env.game.tick = 1
+    earlier.events.on_tick({ tick = 1 })
+    assert_eq(earlier.cleanups, 1)
+    local reloaded = sandbox(false)
+    local gui, roots = fake_gui(OWNER)
+    reloaded.env.game.players = { [2] = { index = 2, gui = gui } }
+    reloaded.env.game.tick = 4001
+    reloaded.events.on_tick({ tick = 4001 })
+    assert_eq(reloaded.cleanups, 1)
+    assert_eq(destruction(roots), { 1, 1, 1 })
+    assert_eq(earlier.cleanups, 1)
+  end)
+
+  it('cleans once on the first tick of a new map and keeps the init wiring intact', function()
+    local world = sandbox(false)
+    local gui, roots = fake_gui(OWNER)
+    world.env.game.players = { [6] = { index = 6, gui = gui } }
+    world.init()
+    assert_eq(world.cleanups, 0)
+    assert_eq(world.calls, { 'init' })
+    world.env.game.tick = 0
+    world.events.on_tick({ tick = 0 })
+    assert_eq(world.cleanups, 1)
+    assert_eq(destruction(roots), { 1, 1, 1 })
+    assert_eq(world.calls, { 'init', 'gui', 'focus', 'drag', 'pipette' })
+    world.env.game.tick = 1
+    world.events.on_tick({ tick = 1 })
+    assert_eq(world.cleanups, 1)
+  end)
+
+  it('cleans before the other passes of the first tick', function()
+    local world = sandbox(false)
+    world.modules['src.gui.engine'].on_tick = function()
+      error('overview pass failed')
+    end
+    world.env.game.tick = 1
+    assert_error(function() world.events.on_tick({ tick = 1 }) end, 'overview pass failed')
+    assert_eq(world.cleanups, 1)
+  end)
+
+  it('does not retry a cleanup that failed', function()
+    local world = sandbox(false)
+    world.remove_legacy = function()
+      error('cleanup failed')
+    end
+    world.env.game.tick = 1
+    assert_error(function() world.events.on_tick({ tick = 1 }) end, 'cleanup failed')
+    world.env.game.tick = 2
+    world.events.on_tick({ tick = 2 })
+    assert_eq(world.cleanups, 1)
+    assert_eq(world.calls, { 'gui', 'focus', 'drag', 'pipette' })
+  end)
+
+  it('reaches the cleanup only through the tick dispatcher', function()
+    local world = sandbox(false)
+    local gui, roots = fake_gui(OWNER)
+    world.env.game.players = { [3] = { index = 3, gui = gui } }
+    local event = { tick = 1, player_index = 3 }
+    for name, handler in pairs(world.events) do
+      if name ~= 'on_tick' then pcall(handler, event) end
+    end
+    for _, handler in ipairs(world.nth) do pcall(handler, event) end
+    for name, handler in pairs(world.remote) do
+      if name ~= 'on_game_tick' then pcall(handler, event) end
+    end
+    pcall(world.load)
+    world.init()
+    world.configure()
+    assert_eq(destruction(roots), { 0, 0, 0 })
+    assert_eq(world.cleanups, 0)
   end)
 
   it('lets production errors escape immediately and keeps their original cause', function()
@@ -159,6 +314,7 @@ describe('Orbital event registration', function()
     assert_eq(world.hooks, { 'on_sim_tick', 'on_sim_tick_apply' })
     for _, hook in ipairs(world.hooks) do world.remote[hook]() end
     assert_eq(world.calls, { 'init', 'sim-gui', 'focus', 'drag', 'pipette' })
+    assert_eq(world.cleanups, 0)
   end)
 
   it('logs the originating frame in simulation and debug handlers and propagates the same traceback', function()

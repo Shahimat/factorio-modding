@@ -16,6 +16,9 @@ records:
   - id: engine-loaders
     file: engine-loaders.yml
     summary: Ожидание полной стопки у лоадеров, fast_replace и события для AAI Loaders.
+  - id: engine-save-lifecycle
+    file: engine-save-lifecycle.yml
+    summary: Lua-состояние мода при каждой загрузке сейва, первый тик после on_load, сохранённое GUI игроков с владельцем и порядок обработчиков разных модов.
   - id: engine-space-platforms
     file: engine-space-platforms.yml
     summary: Логистика платформ, каденсы люков, стоимость чтений Lua и капсул, планетные запросы и статические секции.
