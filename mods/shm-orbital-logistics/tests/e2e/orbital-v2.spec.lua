@@ -59,6 +59,36 @@ local pipette_close_taken
 local pipette_close_cleared
 local pipette_close_hidden
 local pipette_reopened
+local pipette_own_inserted
+local pipette_own_before
+local pipette_own_taken
+local pipette_own_back
+local pipette_missing
+local pipette_missing_stock
+local pipette_missing_cleared
+local pipette_missing_after
+local drag_character_hand
+local drag_character_released
+local drag_character_moved
+local drag_back_hand
+local drag_character_back
+local drag_character_hand_end
+local drag_character_stock
+local drag_cancel_view
+local drag_window_kept
+local drag_window_slot
+local drag_window_expired
+local drag_window_stock
+local remote_drag_hand
+local remote_drag_released
+local remote_drag_stock
+local remote_cancel_view
+local remote_cancel_stock
+local remote_window_kept
+local remote_window_slot
+local remote_window_expired
+local pipette_item_stock_before
+local pipette_item_stock_after
 local LOCATOR = require("locator")
 local aim = {}
 
@@ -107,6 +137,18 @@ end
 
 local function card(player, value)
   return assert(find(player.gui.screen.shm_ol_overview, "shm_ol_row_" .. value.index), "Production platform row is missing")
+end
+
+local function title_label(player)
+  local bar = assert(find(player.gui.screen.shm_ol_overview, "shm_ol_title_bar"), "Title bar is missing")
+  for _, child in pairs(bar.children) do
+    if child.type == "label" then return child end
+  end
+  return assert(nil, "Title label is missing")
+end
+
+local function block_label(player, value)
+  return assert(find(card(player, value), "shm_ol_v2_block_name_" .. value.index .. "_1_1"), "Block label is missing")
 end
 
 local function add_group(player, value)
@@ -375,16 +417,132 @@ local function slot_view(player, row)
   return slot.type .. "/" .. sprite .. "/" .. tostring(slot.tags.board_item) .. "|" .. tostring(slot.tags.board_quality)
 end
 
+local function first_slot_view(player, row)
+  local slot = board_slot(card(player, platform), "shm_ol_v2_quota" .. block_id, row)
+  if not slot then return "<missing>" end
+  local sprite = slot.type == "sprite-button" and tostring(slot.sprite) or "<" .. slot.type .. ">"
+  return slot.type .. "/" .. sprite .. "/" .. tostring(slot.tags.board_item) .. "|" .. tostring(slot.tags.board_quality)
+end
+
 local character_pipette = {
+  [1122] = function(player)
+    pipette_own_inserted = tostring(player.character.get_main_inventory().insert{ name = "iron-plate", quality = "normal", count = 30 })
+    pipette_own_before = stock(player, "iron-plate")
+  end,
   [1126] = function(player) hover(board_slot(card(player, platform), "shm_ol_v2_quota" .. block_id, 2)) end,
   [1129] = press_q,
-  [1131] = function(player) pipette_character = hand(player) end,
+  [1131] = function(player)
+    pipette_character = hand(player)
+    pipette_own_taken = stock(player, "iron-plate")
+  end,
   [1133] = function(player) hover(add_group(player, platform)) end,
   [1136] = press_q,
-  [1138] = function(player) pipette_character_cleared = hand(player) end,
+  [1138] = function(player)
+    pipette_character_cleared = hand(player)
+    pipette_own_back = stock(player, "iron-plate")
+  end,
   [1140] = function(player)
     unhover()
     pipette_item_stocked = tostring(player.character.get_main_inventory().insert{ name = "iron-plate", quality = "epic", count = 10 })
+  end,
+  [1143] = function(player) hover(board_slot(card(player, platform), "shm_ol_v2_quota" .. block_id, 1)) end,
+  [1146] = press_q,
+  [1148] = function(player)
+    pipette_missing = hand(player)
+    pipette_missing_stock = stock(player, "copper-plate")
+  end,
+  [1150] = function(player) hover(add_group(player, platform)) end,
+  [1153] = press_q,
+  [1155] = function(player)
+    pipette_missing_cleared = hand(player)
+    pipette_missing_after = stock(player, "copper-plate")
+  end,
+  [1157] = function(player) hover(board_slot(card(player, platform), "shm_ol_v2_quota" .. block_id, 1)) end,
+  [1161] = function() game.simulation.mouse_down() end,
+  [1163] = function(player) drag_character_hand = hand(player) end,
+  [1164] = function(player) hover(board_slot(card(player, platform), "shm_ol_v2_quota" .. block_id, 3)) end,
+  [1170] = function() game.simulation.mouse_up() end,
+  [1172] = function(player)
+    drag_character_released = hand(player)
+    drag_character_moved = first_slot_view(player, 3)
+  end,
+  [1174] = function(player) hover(board_slot(card(player, platform), "shm_ol_v2_quota" .. block_id, 3)) end,
+  [1178] = function() game.simulation.mouse_down() end,
+  [1180] = function(player) drag_back_hand = hand(player) end,
+  [1181] = function(player) hover(board_slot(card(player, platform), "shm_ol_v2_quota" .. block_id, 1)) end,
+  [1187] = function() game.simulation.mouse_up() end,
+  [1189] = function(player)
+    unhover()
+    drag_character_back = first_slot_view(player, 1) .. "/" .. first_slot_view(player, 2) .. "/" .. first_slot_view(player, 3)
+    drag_character_hand_end = hand(player)
+    drag_character_stock = stock(player, "copper-plate")
+  end,
+}
+
+local character_drag_cancel = {
+  [1218] = function(player) hover(board_slot(card(player, platform), "shm_ol_v2_quota" .. block_id, 1)) end,
+  [1224] = function() game.simulation.mouse_down() end,
+  [1226] = function(player) drag_cancel_view = hand(player) end,
+  [1228] = function(player) hover(block_label(player, platform)) end,
+  [1238] = function() game.simulation.mouse_up() end,
+  [1240] = function(player)
+    unhover()
+    drag_cancel_view = drag_cancel_view .. "/" .. hand(player) .. "/" .. first_slot_view(player, 1)
+  end,
+}
+
+local character_drag_window = {
+  [1666] = function(player) hover(board_slot(card(player, platform), "shm_ol_v2_quota" .. block_id, 1)) end,
+  [1667] = function() game.simulation.mouse_down() end,
+  [1672] = function(player) hover(title_label(player)) end,
+  [1680] = function() game.simulation.mouse_up() end,
+  [1682] = function(player)
+    drag_window_kept = hand(player)
+    drag_window_slot = first_slot_view(player, 1)
+  end,
+  [1730] = function(player)
+    unhover()
+    drag_window_expired = hand(player)
+    drag_window_stock = stock(player, "iron-plate")
+  end,
+}
+
+local remote_drag = {
+  [3102] = function(player) remote_drag_hand = hand(player) end,
+  [3114] = function(player) remote_drag_released = hand(player) end,
+  [3116] = function(player) remote_drag_stock = stock(player, "copper-plate") end,
+}
+
+local remote_drag_cancel = {
+  [3122] = function(player) hover(board_slot(card(player, plain), "shm_ol_v2_quota_" .. plain.index .. "_1_1", 3)) end,
+  [3126] = function() game.simulation.mouse_down() end,
+  [3128] = function(player) remote_cancel_view = hand(player) end,
+  [3130] = function(player) hover(block_label(player, plain)) end,
+  [3138] = function() game.simulation.mouse_up() end,
+  [3140] = function(player)
+    unhover()
+    remote_cancel_view = remote_cancel_view .. "/" .. hand(player) .. "/" .. slot_view(player, 3)
+    remote_cancel_stock = stock(player, "copper-plate")
+  end,
+}
+
+local remote_drag_window = {
+  [3286] = function(player) hover(board_slot(card(player, plain), "shm_ol_v2_quota_" .. plain.index .. "_1_1", 3)) end,
+  [3287] = function() game.simulation.mouse_down() end,
+  [3292] = function(player) hover(title_label(player)) end,
+  [3300] = function() game.simulation.mouse_up() end,
+  [3302] = function(player)
+    remote_window_kept = hand(player)
+    remote_window_slot = slot_view(player, 3)
+  end,
+  [3350] = function(player)
+    unhover()
+    remote_window_expired = hand(player)
+  end,
+  [3368] = function(player) pipette_item_stock_before = stock(player, "iron-plate") end,
+  [3372] = function(player)
+    pipette_item_early = hand(player)
+    pipette_item_stock = stock(player, "iron-plate")
   end,
 }
 
@@ -421,7 +579,10 @@ local ghost_placement = {
   [3860] = function(player) remote.call("shm-orbital-ui-tests", "debug_close_amount", player.index) end,
   [3862] = function(player) hover(add_group(player, plain)) end,
   [3865] = press_q,
-  [3867] = function(player) pipette_item_cleared = hand(player) end,
+  [3867] = function(player)
+    pipette_item_cleared = hand(player)
+    pipette_item_stock_after = stock(player, "iron-plate")
+  end,
   [3871] = function(player)
     hover(assert(board_slot(card(player, plain), "shm_ol_v2_quota_" .. plain.index .. "_1_1", 2), "Slot of the epic plate is missing"))
   end,
@@ -717,7 +878,7 @@ scenario.actions = {
     remote.call("shm-orbital-ui-tests", "debug_assignment", player.index, platform.index,
       {id = 1, from = {fulgora = true, nauvis = true}})
   end},
-  {id = "remove-fulgora", locate_at = 1190, click_at = 1210, element = function(player)
+  {id = "remove-fulgora", locate_at = 1190, click_at = 1210, hooks = character_drag_cancel, element = function(player)
     return element(player, "shm_ol_v2_from_" .. platform.index .. "_1__fulgora")
   end, after = function(player)
     local picker = find(card(player, platform), "shm_ol_v2_from_" .. platform.index .. "_1")
@@ -777,7 +938,7 @@ scenario.actions = {
         .. "/" .. field.text .. "/" .. tostring(slider.slider_value) .. "/" .. tostring(slider.get_slider_maximum())) or "<missing>")
     amount_location = window and window.location and (window.location.x .. "," .. window.location.y) or "<missing>"
   end},
-  {id = "confirm", locate_at = 1640, click_at = 1660, element = function(player)
+  {id = "confirm", locate_at = 1640, click_at = 1660, hooks = character_drag_window, element = function(player)
     return assert(find(player.gui.screen.shm_ol_amount, "shm_ol_amount_confirm"), "Amount confirm button is missing")
   end, after = function(player)
     local row = card(player, platform)
@@ -984,7 +1145,7 @@ scenario.actions = {
     inactive_closed = tostring(player.gui.screen.shm_ol_amount == nil) .. "/" .. tostring(slot and slot.enabled) .. "/"
       .. tostring(slot and slot.toggled)
   end},
-  {id = "drag", locate_at = 3080, click_at = 3100, element = function(player)
+  {id = "drag", locate_at = 3080, click_at = 3100, hooks = remote_drag, element = function(player)
     local board = "shm_ol_v2_quota_" .. plain.index .. "_1_1"
     return assert(board_slot(card(player, plain), board, 1), "Picked slot is missing before the drag")
   end, drag_to = function(player)
@@ -1005,7 +1166,7 @@ scenario.actions = {
     items[#items + 1] = { name = "iron-plate", quality = "normal", min = 10, pos = 4 }
     remote.call("shm-orbital-ui-tests", "debug_board_set", player.index, plain.index, 1, 1, items)
   end},
-  {id = "quality", locate_at = 3170, click_at = 3190, element = function(player)
+  {id = "quality", locate_at = 3170, click_at = 3190, hooks = remote_drag_cancel, element = function(player)
     local row = card(player, plain)
     local board = "shm_ol_v2_quota_" .. plain.index .. "_1_1"
     local slot = board_slot(row, board, 2)
@@ -1038,14 +1199,9 @@ scenario.actions = {
     quality_changed = tostring(epic) .. "/" .. tostring(normal) .. "/" .. tostring(slot and slot.quality and slot.quality.name) .. "/"
       .. hub_slot_quality(plain, "req_vulcanus", "iron-plate")
   end},
-  {id = "pipette-item", locate_at = 3350, click_at = 3370, control = "pipette", element = function(player)
+  {id = "pipette-item", locate_at = 3350, click_at = 3370, control = "pipette", hooks = remote_drag_window, element = function(player)
     return assert(board_slot(card(player, plain), "shm_ol_v2_quota_" .. plain.index .. "_1_1", 2), "Slot of the epic plate is missing")
-  end, hooks = {
-    [3372] = function(player)
-      pipette_item_early = hand(player)
-      pipette_item_stock = stock(player, "iron-plate")
-    end,
-  }, after = function(player) pipette_item_view = hand(player) end},
+  end, after = function(player) pipette_item_view = hand(player) end},
   {id = "pipette-planet", locate_at = 3440, click_at = 3460, control = "pipette", element = function(player)
     return assert(find(card(player, platform), "shm_ol_route_planet"), "Route stop is missing")
   end, before = function(player) pipette_item_kept = hand(player) end, after = function(player)
@@ -1246,14 +1402,48 @@ function scenario.checks(player, observed)
   check(checks, "a click on a chosen planet under the planet pipette replaces it", "nauvis/true", pipette_replace or "<missing>")
   check(checks, "the pipette key away from the planets releases the hand", "", pipette_released or "<missing>")
   check(checks, "a name that is no space location never reaches the picker", "nauvis", pipette_unknown or "<missing>")
-  check(checks, "Q over a filled slot in the character view puts one real piece of the pair into the hand",
-    "stack:iron-plate|normal|1", pipette_character or "<missing>")
+  check(checks, "thirty normal plates are put into the character's inventory before the pipette key", "30",
+    pipette_own_inserted or "<missing>")
+  check(checks, "thirty normal plates lie in the character's inventory before the pipette key", "normal=30",
+    pipette_own_before or "<missing>")
+  check(checks, "Q over a filled slot in the character view takes the player's own stack of the pair into the hand",
+    "stack:iron-plate|normal|30", pipette_character or "<missing>")
+  check(checks, "the taken stack left the character's inventory", "", pipette_own_taken or "<missing>")
   check(checks, "Q away from the slots empties the hand in the character view", "", pipette_character_cleared or "<missing>")
+  check(checks, "the own stack is back in the character's inventory after the hand is returned", "normal=30",
+    pipette_own_back or "<missing>")
+  check(checks, "Q over a filled slot whose pair is not in the inventory gives a ghost of the pair in the character view",
+    "ghost:copper-plate|normal", pipette_missing or "<missing>")
+  check(checks, "the ghost takes no plate: the inventory of the pair stays empty", "", pipette_missing_stock or "<missing>")
+  check(checks, "Q away empties the hand after the ghost in the character view", "", pipette_missing_cleared or "<missing>")
+  check(checks, "no plate appears in the inventory after the ghost is gone", "", pipette_missing_after or "<missing>")
   check(checks, "ten epic plates are put into the character's inventory before the remote view", "10",
     pipette_item_stocked or "<missing>")
+  check(checks, "a press on a filled slot puts a ghost of the pair into the hand in the character view",
+    "ghost:copper-plate|normal", drag_character_hand or "<missing>")
+  check(checks, "the release over another slot empties the hand", "", drag_character_released or "<missing>")
+  check(checks, "the dragged pair stands on the third slot", "sprite-button/item/copper-plate/copper-plate|normal",
+    drag_character_moved or "<missing>")
+  check(checks, "a second press on the moved pair puts its ghost into the hand again", "ghost:copper-plate|normal",
+    drag_back_hand or "<missing>")
+  check(checks, "a second drag puts the pair back and leaves the first row as it was",
+    "sprite-button/item/copper-plate/copper-plate|normal/sprite-button/item/iron-plate/iron-plate|normal/choose-elem-button/<choose-elem-button>/nil|nil",
+    drag_character_back or "<missing>")
+  check(checks, "the second drag ends with an empty hand", "", drag_character_hand_end or "<missing>")
+  check(checks, "the drags in the character view create no plate in the inventory", "", drag_character_stock or "<missing>")
+  check(checks, "a drag cancelled over the block label shows the ghost, then empties the hand and keeps the pair on its slot",
+    "ghost:copper-plate|normal//sprite-button/item/copper-plate/copper-plate|normal", drag_cancel_view or "<missing>")
+  check(checks, "a drag released off the board keeps the ghost of the pair in the hand",
+    "ghost:iron-plate|normal", drag_window_kept or "<missing>")
+  check(checks, "the off-board release moves no pair", "sprite-button/item/iron-plate/iron-plate|normal",
+    drag_window_slot or "<missing>")
+  check(checks, "the hand is empty three ticks after the sixty-tick window", "", drag_window_expired or "<missing>")
+  check(checks, "the off-board release changes no stock of the plates", "epic=10,normal=30", drag_window_stock or "<missing>")
+  check(checks, "the stock of the plates before the pipette key in the remote view", "epic=10,normal=30",
+    pipette_item_stock_before or "<missing>")
   check(checks, "Q over a filled slot in the remote view puts a ghost of the pair into the hand at once",
     "ghost:iron-plate|epic", pipette_item_early or "<missing>")
-  check(checks, "the plates stay in the character's inventory: the ghost took no real stack", "epic=10,normal=1",
+  check(checks, "the plates stay in the character's inventory: the ghost took no real stack", "epic=10,normal=30",
     pipette_item_stock or "<missing>")
   check(checks, "the ghost of the pair is read from the hand five ticks after Q in the remote view",
     "ghost:iron-plate|epic", pipette_item_view or "<missing>")
@@ -1268,6 +1458,21 @@ function scenario.checks(player, observed)
   check(checks, "the placement opens the amount window under the clicked slot", "true", pipette_item_window or "<missing>")
   check(checks, "the placement keeps the ghost in the hand", "ghost:steel-plate|normal", pipette_item_hand or "<missing>")
   check(checks, "Q away from the slots empties the hand in the remote view", "", pipette_item_cleared or "<missing>")
+  check(checks, "the stock of the plates is the same after the hand is returned in the remote view", "epic=10,normal=30",
+    pipette_item_stock_after or "<missing>")
+  check(checks, "the press-and-hold drag in the remote view shows a ghost of the pair in the hand",
+    "ghost:copper-plate|normal", remote_drag_hand or "<missing>")
+  check(checks, "the hand is empty after the drag over another slot in the remote view", "", remote_drag_released or "<missing>")
+  check(checks, "the drag over another slot creates no plate in the remote view", "", remote_drag_stock or "<missing>")
+  check(checks, "a drag cancelled over the block label in the remote view shows the ghost, then empties the hand",
+    "ghost:copper-plate|normal//sprite-button/item/copper-plate/copper-plate|normal", remote_cancel_view or "<missing>")
+  check(checks, "the cancelled drag in the remote view creates no plate", "", remote_cancel_stock or "<missing>")
+  check(checks, "a drag released off the board in the remote view keeps the ghost of the pair in the hand",
+    "ghost:copper-plate|normal", remote_window_kept or "<missing>")
+  check(checks, "the off-board release in the remote view moves no pair", "sprite-button/item/copper-plate/copper-plate|normal",
+    remote_window_slot or "<missing>")
+  check(checks, "the hand is empty three ticks after the sixty-tick window in the remote view", "",
+    remote_window_expired or "<missing>")
   check(checks, "Q over a filled slot takes the ghost again before the window is closed", "ghost:iron-plate|epic",
     pipette_close_taken or "<missing>")
   check(checks, "closing the window with the ghost in the hand empties the hand", "", pipette_close_cleared or "<missing>")

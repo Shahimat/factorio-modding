@@ -2,6 +2,7 @@ local apply = require('src.gui.modal.shared.apply')
 local constants = require('src.gui.modal.shared.constants')
 local hover = require('src.gui.modal.shared.hover')
 local item = require('prototypes.item')
+local pipette = require('src.gui.modal.shared.pipette')
 
 local DRAG_TICKS = 60
 local MOVED_TICKS = 2
@@ -15,10 +16,15 @@ local function tags_of(element)
   return hover.valid(element) and element.tags or nil
 end
 
-local function holds_ghost(stack, current)
-  return stack and stack.valid_for_read and stack.count == 1
-    and stack.name == current.item and stack.quality.name == current.quality
-    and stack.item_number == current.item_number
+local function holds_pair(player, current)
+  local stack = player.cursor_stack
+  local name, quality
+  if stack and stack.valid_for_read then
+    name, quality = stack.name, stack.quality.name
+  else
+    name, quality = pipette.ghost_of(player)
+  end
+  return name == current.item and quality == current.quality
 end
 
 local function expired(current)
@@ -32,12 +38,9 @@ function drag.cancel(player_index)
     return
   end
   armed[player_index] = nil
-  if current.ghost then
-    local player = game.get_player(player_index)
-    local stack = player and player.cursor_stack
-    if holds_ghost(stack, current) then
-      stack.clear()
-    end
+  local player = game.get_player(player_index)
+  if current.ghost and player then
+    pipette.take_back(player, current.item, current.quality, current.converted or current.view ~= player.controller_type)
   end
   local visual = current.visual
   if not hover.valid(visual) then
@@ -58,8 +61,13 @@ end
 
 function drag.cursor_changed(player)
   local current = armed[player.index]
-  if current and current.ghost and (game.tick ~= current.tick or not holds_ghost(player.cursor_stack, current)) then
+  if not current or not current.ghost then
+    return
+  end
+  if not holds_pair(player, current) then
     current.ghost = nil
+  elseif player.cursor_stack.valid_for_read or player.controller_type ~= current.view then
+    current.converted = true
   end
 end
 
@@ -87,11 +95,12 @@ function drag.press(player_index, element)
   visual.toggled = true
   visual.tooltip = { DRAG_TOOLTIP }
   local player = game.get_player(player_index)
-  local stack = player and player.cursor_stack or nil
-  if stack and player.is_cursor_empty()
-    and stack.set_stack({ name = current.item, quality = current.quality, count = 1 }) and stack.valid_for_read then
-    current.ghost = true
-    current.item_number = stack.item_number
+  if not player then
+    return
+  end
+  current.view = player.controller_type
+  if player.is_cursor_empty() then
+    current.ghost = pipette.set_ghost(player, current.item, current.quality)
   end
 end
 

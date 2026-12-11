@@ -7,7 +7,7 @@ local KEEP_TICKS = 10
 local PLAYER_INVENTORIES = { 'character_main', 'character_trash', 'character_guns', 'character_armor' }
 
 local pending = {}
-local held = {}
+local owned = {}
 local bound = {}
 local dev_forced = {}
 
@@ -28,6 +28,17 @@ local function ghost_pair(ghost)
     return nil
   end
   return name, id_name(ghost.quality) or item.NORMAL_QUALITY
+end
+
+local function stack_pair(stack)
+  if not (stack and stack.valid_for_read) then
+    return nil
+  end
+  return stack.name, stack.quality.name
+end
+
+function pipette.ghost_of(player)
+  return ghost_pair(player and player.cursor_ghost or nil)
 end
 
 function pipette.is_proxy(name)
@@ -88,43 +99,95 @@ function pipette.planet(player)
   return forced or (stack and stack.valid_for_read and pipette.planet_of(stack.name, player.index) or nil)
 end
 
-function pipette.force(player_index, planet)
-  dev_forced[player_index] = planet
-end
-
-function pipette.held_item(player)
-  local stack = player.cursor_stack
-  if stack and stack.valid_for_read then
-    if pipette.is_proxy(stack.name) then
-      return nil
-    end
-    return stack.name, stack.quality.name
+local function hand_pair(player)
+  local name, quality = stack_pair(player.cursor_stack)
+  if not name then
+    name, quality = pipette.ghost_of(player)
   end
-  local name, quality = ghost_pair(player.cursor_ghost)
   if not name or pipette.is_proxy(name) then
-    return nil
-  end
-  if player.controller_type ~= defines.controllers.remote and held[player.index] ~= item.key(name, quality) then
     return nil
   end
   return name, quality
 end
 
-local function put_ghost(player, request)
-  local name, quality = ghost_pair(player.cursor_ghost)
-  local wanted = request.quality or item.NORMAL_QUALITY
-  if name then
-    return name == request.name and quality == wanted
+function pipette.held_item(player)
+  local name, quality = hand_pair(player)
+  if not name then
+    return nil
   end
-  local prototype = prototypes.item[request.name]
-  if not prototype or not player.is_cursor_empty() then
+  local stack = player.cursor_stack
+  if (stack and stack.valid_for_read) or player.controller_type == defines.controllers.remote
+    or owned[player.index] == item.key(name, quality) then
+    return name, quality
+  end
+  return nil
+end
+
+function pipette.force(player_index, planet)
+  dev_forced[player_index] = planet
+end
+
+function pipette.set_ghost(player, name, quality)
+  local wanted = quality or item.NORMAL_QUALITY
+  player.cursor_ghost = { type = 'item', name = name, quality = wanted }
+  local got_name, got_quality = pipette.ghost_of(player)
+  if got_name ~= name or got_quality ~= wanted then
     return false
   end
-  local ok = player.pipette(prototype, wanted, true)
-  log('OL-PIPETTE ghost ' .. tostring(request.name) .. ' ok=' .. tostring(ok) .. ' tick=' .. tostring(game.tick))
-  if ok then
-    held[player.index] = item.key(request.name, wanted)
+  owned[player.index] = item.key(name, wanted)
+  return true
+end
+
+local function return_hand(player)
+  local key = owned[player.index]
+  local name, quality = hand_pair(player)
+  if key == nil or name == nil or item.key(name, quality) ~= key then
+    return false
   end
+  if not player.cursor_stack.valid_for_read then
+    player.cursor_ghost = nil
+    return true
+  end
+  return player.clear_cursor() and true or false
+end
+
+function pipette.take_back(player, name, quality, converted)
+  if owned[player.index] ~= item.key(name, quality or item.NORMAL_QUALITY) then
+    return false
+  end
+  local returned = false
+  if not player.cursor_stack.valid_for_read or converted then
+    returned = return_hand(player)
+  end
+  owned[player.index] = nil
+  return returned
+end
+
+local function hand_state(player)
+  local name, quality = stack_pair(player.cursor_stack)
+  if name then
+    return 'stack ' .. name .. '|' .. quality .. ' x' .. tostring(player.cursor_stack.count)
+  end
+  name, quality = pipette.ghost_of(player)
+  if name then
+    return 'ghost ' .. name .. '|' .. quality
+  end
+  return 'empty'
+end
+
+local function put_item(player, request)
+  local prototype = prototypes.item[request.name]
+  if not prototype then
+    return false
+  end
+  local wanted = request.quality or item.NORMAL_QUALITY
+  local ok = player.pipette(prototype, wanted, true)
+  local name, quality = hand_pair(player)
+  if ok and name == request.name and quality == wanted then
+    owned[player.index] = item.key(name, quality)
+  end
+  log('OL-PIPETTE pipette ' .. tostring(request.name) .. '|' .. wanted .. ' ok=' .. tostring(ok) .. ' hand='
+    .. hand_state(player) .. ' tick=' .. tostring(game.tick))
   return ok
 end
 
@@ -133,14 +196,22 @@ local function put(player, request)
   if not stack then
     return false
   end
+  local wanted = request.quality or item.NORMAL_QUALITY
   if stack.valid_for_read then
-    return stack.name == request.name
+    if pipette.is_proxy(request.name) then
+      return stack.name == request.name
+    end
+    return stack.name == request.name and stack.quality.name == wanted
   end
-  if player.controller_type == defines.controllers.remote and not pipette.is_proxy(request.name) then
-    return put_ghost(player, request)
+  local name, quality = pipette.ghost_of(player)
+  if name then
+    return name == request.name and quality == wanted
   end
   if not player.is_cursor_empty() then
     return false
+  end
+  if not pipette.is_proxy(request.name) then
+    return put_item(player, request)
   end
   local ok = stack.set_stack({ name = request.name, quality = request.quality, count = 1 })
   log('OL-PIPETTE set ' .. tostring(request.name) .. ' ok=' .. tostring(ok) .. ' tick=' .. tostring(game.tick))
@@ -165,22 +236,14 @@ end
 function pipette.release(player)
   pending[player.index] = nil
   dev_forced[player.index] = nil
-  local key = held[player.index]
-  local name, quality
-  if key then
-    name, quality = ghost_pair(player.cursor_ghost)
-  end
-  held[player.index] = nil
-  if key and name and item.key(name, quality) == key then
-    player.cursor_ghost = nil
+  local returned = return_hand(player)
+  owned[player.index] = nil
+  local name = stack_pair(player.cursor_stack)
+  if name and pipette.planet_of(name, player.index) then
+    player.cursor_stack.clear()
     return true
   end
-  local stack = player.cursor_stack
-  if stack and stack.valid_for_read and pipette.planet_of(stack.name, player.index) then
-    stack.clear()
-    return true
-  end
-  return false
+  return returned
 end
 
 function pipette.sweep(player)
@@ -204,14 +267,14 @@ function pipette.on_tick()
       pending[player_index] = nil
     end
   end
-  for player_index, key in pairs(held) do
+  for player_index, key in pairs(owned) do
     local player = game.get_player(player_index)
     local name, quality
     if player then
-      name, quality = ghost_pair(player.cursor_ghost)
+      name, quality = hand_pair(player)
     end
     if not name or item.key(name, quality) ~= key then
-      held[player_index] = nil
+      owned[player_index] = nil
     end
   end
 end
