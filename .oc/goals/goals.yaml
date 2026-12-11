@@ -1,9 +1,13 @@
 # Порядок = приоритет. Только оставшаяся работа; история — git/CHANGELOG.md.
 goals:
+  - key: ui-engine-stability
+    file: goal--ui-engine-stability.yaml
+    status: planned
+    one_liner: Убрать зависания e2e orbital — прогон либо движется, либо быстро падает с названной причиной.
   - key: gui-engine
     file: goal--gui-engine.yaml
-    status: planned
-    one_liner: Проверить реальные save/load и multiplayer late join компонентов gui-engine перед следующим переносом рабочего GUI.
+    status: active
+    one_liner: Не переписывать text поля при вводе в середине; перед следующим переносом рабочего GUI проверить save/load и late join.
   - key: ui-test-engine
     file: goal--ui-test-engine.yaml
     status: planned
