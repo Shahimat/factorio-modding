@@ -41,6 +41,26 @@ local pipette_place
 local pipette_replace
 local pipette_released
 local pipette_unknown
+local pipette_character
+local pipette_character_cleared
+local pipette_item_early
+local pipette_item_view
+local pipette_item_kept
+local pipette_item_free
+local pipette_item_taken
+local pipette_item_placed
+local pipette_item_slot
+local pipette_item_window
+local pipette_item_hand
+local pipette_item_cleared
+local pipette_item_stocked
+local pipette_item_stock
+local pipette_close_taken
+local pipette_close_cleared
+local pipette_close_hidden
+local pipette_reopened
+local LOCATOR = require("locator")
+local aim = {}
 
 local function find(root, name)
   if not (root and root.valid) then return nil end
@@ -51,8 +71,50 @@ local function find(root, name)
   end
 end
 
+local function hand(player)
+  return remote.call("shm-orbital-ui-tests", "debug_cursor_hand", player.index)
+end
+
+local function stock(player, name)
+  return remote.call("shm-orbital-ui-tests", "debug_inventory_quality", player.index, name)
+end
+
+local function modal_visible(player)
+  local frame = player.gui.screen.shm_ol_overview
+  return frame ~= nil and frame.visible
+end
+
+local function hover(element)
+  if aim.target then LOCATOR.clear(aim.target) end
+  aim.target = LOCATOR.prepare(element)
+  assert(game.simulation.move_cursor{position = LOCATOR.position(aim.target), speed = 1000}, "Cursor did not reach the target")
+end
+
+local function press_q()
+  game.simulation.control_press{ control = "pipette", notify = true }
+end
+
+local function unhover()
+  if not aim.target then return end
+  LOCATOR.clear(aim.target)
+  aim.target = nil
+end
+
+local function click()
+  game.simulation.mouse_click()
+  unhover()
+end
+
 local function card(player, value)
   return assert(find(player.gui.screen.shm_ol_overview, "shm_ol_row_" .. value.index), "Production platform row is missing")
+end
+
+local function add_group(player, value)
+  return assert(find(card(player, value), "shm_ol_v2_group_add_" .. value.index .. "_1"), "Add group button is missing")
+end
+
+local function row_toggle(player, value)
+  return assert(find(card(player, value), "shm_ol_row_toggle"), "Row toggle is missing")
 end
 
 local function element(player, name)
@@ -295,6 +357,89 @@ local function edit_filter(player, index, id, patch)
   })
 end
 
+local function placed_items(player)
+  local parts = {}
+  for _, entry in ipairs(registry_assignment(probe(), plain.index, 1).blocks[1].items) do
+    parts[#parts + 1] = { pos = entry.pos, text = entry.name .. "|" .. tostring(entry.quality) .. "@" .. tostring(entry.pos) .. "/" .. tostring(entry.min) }
+  end
+  table.sort(parts, function(a, b) return a.pos < b.pos end)
+  local texts = {}
+  for index, part in ipairs(parts) do texts[index] = part.text end
+  return table.concat(texts, ",")
+end
+
+local function slot_view(player, row)
+  local slot = board_slot(card(player, plain), "shm_ol_v2_quota_" .. plain.index .. "_1_1", row)
+  if not slot then return "<missing>" end
+  local sprite = slot.type == "sprite-button" and tostring(slot.sprite) or "<" .. slot.type .. ">"
+  return slot.type .. "/" .. sprite .. "/" .. tostring(slot.tags.board_item) .. "|" .. tostring(slot.tags.board_quality)
+end
+
+local character_pipette = {
+  [1126] = function(player) hover(board_slot(card(player, platform), "shm_ol_v2_quota" .. block_id, 2)) end,
+  [1129] = press_q,
+  [1131] = function(player) pipette_character = hand(player) end,
+  [1133] = function(player) hover(add_group(player, platform)) end,
+  [1136] = press_q,
+  [1138] = function(player) pipette_character_cleared = hand(player) end,
+  [1140] = function(player)
+    unhover()
+    pipette_item_stocked = tostring(player.character.get_main_inventory().insert{ name = "iron-plate", quality = "epic", count = 10 })
+  end,
+}
+
+local ghost_placement = {
+  [3826] = function(player)
+    remote.call("shm-orbital-ui-tests", "debug_pipette", player.index)
+    hover(add_group(player, plain))
+  end,
+  [3828] = press_q,
+  [3830] = function(player) pipette_item_free = hand(player) end,
+  [3832] = function(player) hover(row_toggle(player, platform)) end,
+  [3834] = click,
+  [3836] = function(player)
+    hover(assert(find(card(player, platform), "shm_ol_assignment_name_" .. platform.index .. "_2"), "Second assignment is missing"))
+  end,
+  [3838] = click,
+  [3840] = function(player)
+    hover(assert(board_slot(card(player, platform), "shm_ol_v2_quota_" .. platform.index .. "_2_1", 1), "Steel slot is missing"))
+  end,
+  [3843] = press_q,
+  [3845] = function(player) pipette_item_taken = hand(player) end,
+  [3847] = function(player) hover(row_toggle(player, platform)) end,
+  [3849] = click,
+  [3851] = function(player)
+    hover(assert(board_slot(card(player, plain), "shm_ol_v2_quota_" .. plain.index .. "_1_1", 5), "Fifth slot is missing"))
+  end,
+  [3854] = click,
+  [3856] = function(player)
+    pipette_item_slot = slot_view(player, 5)
+    pipette_item_placed = placed_items(player)
+    pipette_item_window = tostring(player.gui.screen.shm_ol_amount ~= nil)
+    pipette_item_hand = hand(player)
+  end,
+  [3860] = function(player) remote.call("shm-orbital-ui-tests", "debug_close_amount", player.index) end,
+  [3862] = function(player) hover(add_group(player, plain)) end,
+  [3865] = press_q,
+  [3867] = function(player) pipette_item_cleared = hand(player) end,
+  [3871] = function(player)
+    hover(assert(board_slot(card(player, plain), "shm_ol_v2_quota_" .. plain.index .. "_1_1", 2), "Slot of the epic plate is missing"))
+  end,
+  [3873] = press_q,
+  [3875] = function(player) pipette_close_taken = hand(player) end,
+  [3877] = function(player)
+    hover(assert(find(player.gui.screen.shm_ol_overview, "shm_ol_modal_close"), "Close button is missing"))
+  end,
+  [3879] = click,
+  [3881] = function(player)
+    pipette_close_cleared = hand(player)
+    pipette_close_hidden = tostring(not modal_visible(player))
+  end,
+  [3883] = function(player) remote.call("shm-orbital-ui-tests", "debug_modal_open", player.index) end,
+  [3889] = function(player) pipette_reopened = tostring(modal_visible(player)) end,
+  [3891] = function(player) hover(add_group(player, plain)) end,
+}
+
 function scenario.setup(player, options)
   assert(options.display_scale == 1, "orbital-v2 currently accepts display-scale 1 only")
   negative = options.negative
@@ -517,7 +662,7 @@ scenario.actions = {
   end},
   {id = "select-first", locate_at = 1100, click_at = 1120, element = function(player)
     return element(player, "shm_ol_assignment_name_" .. platform.index .. "_1")
-  end, after = function(player)
+  end, hooks = character_pipette, after = function(player)
     local row = card(player, platform)
     local board = "shm_ol_v2_quota" .. block_id
     local first, second = board_slot(row, board, 1), board_slot(row, board, 2)
@@ -895,10 +1040,15 @@ scenario.actions = {
   end},
   {id = "pipette-item", locate_at = 3350, click_at = 3370, control = "pipette", element = function(player)
     return assert(board_slot(card(player, plain), "shm_ol_v2_quota_" .. plain.index .. "_1_1", 2), "Slot of the epic plate is missing")
-  end},
+  end, hooks = {
+    [3372] = function(player)
+      pipette_item_early = hand(player)
+      pipette_item_stock = stock(player, "iron-plate")
+    end,
+  }, after = function(player) pipette_item_view = hand(player) end},
   {id = "pipette-planet", locate_at = 3440, click_at = 3460, control = "pipette", element = function(player)
     return assert(find(card(player, platform), "shm_ol_route_planet"), "Route stop is missing")
-  end, after = function(player)
+  end, before = function(player) pipette_item_kept = hand(player) end, after = function(player)
     remote.call("shm-orbital-ui-tests", "debug_pipette", player.index, "nauvis")
     pipette_planet = remote.call("shm-orbital-ui-tests", "debug_pipette_planet", player.index) .. "/"
       .. registry_assignment(probe(), plain.index, 1).from .. "/"
@@ -925,7 +1075,7 @@ scenario.actions = {
   {id = "pipette-unknown", locate_at = 3800, click_at = 3820, element = function(player)
     remote.call("shm-orbital-ui-tests", "debug_pipette", player.index, "muluna")
     return assert(picker_add(card(player, plain), "shm_ol_v2_from_" .. plain.index .. "_1"), "Plus of the From picker is missing")
-  end, after = function(player)
+  end, hooks = ghost_placement, after = function(player)
     pipette_unknown = registry_assignment(probe(), plain.index, 1).from
   end}
 }
@@ -1060,7 +1210,9 @@ function scenario.checks(player, observed)
     "shm_ol_assignment_name_" .. platform.index .. "_3",
     "shm_ol_row_toggle", "shm_ol_row_toggle",
     "shm_ol_assignment_add_" .. plain.index, "shm_ol_route_planet", "shm_ol_row_name",
-    "shm_ol_v2_quota_" .. plain.index .. "_1_1__hit_1"
+    "shm_ol_v2_quota_" .. plain.index .. "_1_1__hit_1",
+    "shm_ol_row_toggle", "shm_ol_assignment_name_" .. platform.index .. "_2", "shm_ol_row_toggle",
+    "shm_ol_modal_close"
   }, ","), table.concat(names, ","))
   check(checks, "all on_gui_click events belong to the production mod", true, owned)
   check(checks, "a click on a route stop opens the planet in remote view and keeps the modal",
@@ -1094,6 +1246,33 @@ function scenario.checks(player, observed)
   check(checks, "a click on a chosen planet under the planet pipette replaces it", "nauvis/true", pipette_replace or "<missing>")
   check(checks, "the pipette key away from the planets releases the hand", "", pipette_released or "<missing>")
   check(checks, "a name that is no space location never reaches the picker", "nauvis", pipette_unknown or "<missing>")
+  check(checks, "Q over a filled slot in the character view puts one real piece of the pair into the hand",
+    "stack:iron-plate|normal|1", pipette_character or "<missing>")
+  check(checks, "Q away from the slots empties the hand in the character view", "", pipette_character_cleared or "<missing>")
+  check(checks, "ten epic plates are put into the character's inventory before the remote view", "10",
+    pipette_item_stocked or "<missing>")
+  check(checks, "Q over a filled slot in the remote view puts a ghost of the pair into the hand at once",
+    "ghost:iron-plate|epic", pipette_item_early or "<missing>")
+  check(checks, "the plates stay in the character's inventory: the ghost took no real stack", "epic=10,normal=1",
+    pipette_item_stock or "<missing>")
+  check(checks, "the ghost of the pair is read from the hand five ticks after Q in the remote view",
+    "ghost:iron-plate|epic", pipette_item_view or "<missing>")
+  check(checks, "the ghost of the pair is still in the hand seventy ticks later", "ghost:iron-plate|epic", pipette_item_kept or "<missing>")
+  check(checks, "the hand is empty before a pair is taken from another platform", "", pipette_item_free or "<missing>")
+  check(checks, "Q over a filled slot of another platform takes its pair as a ghost", "ghost:steel-plate|normal",
+    pipette_item_taken or "<missing>")
+  check(checks, "a left click with the ghost on an empty slot of another platform puts the pair there as a filled slot",
+    "sprite-button/item/steel-plate/steel-plate|normal", pipette_item_slot or "<missing>")
+  check(checks, "the placed pair is registered on the fifth slot of the other platform with zero",
+    "iron-plate|epic@2/150,copper-plate|normal@3/0,iron-plate|normal@4/10,steel-plate|normal@5/0", pipette_item_placed or "<missing>")
+  check(checks, "the placement opens the amount window under the clicked slot", "true", pipette_item_window or "<missing>")
+  check(checks, "the placement keeps the ghost in the hand", "ghost:steel-plate|normal", pipette_item_hand or "<missing>")
+  check(checks, "Q away from the slots empties the hand in the remote view", "", pipette_item_cleared or "<missing>")
+  check(checks, "Q over a filled slot takes the ghost again before the window is closed", "ghost:iron-plate|epic",
+    pipette_close_taken or "<missing>")
+  check(checks, "closing the window with the ghost in the hand empties the hand", "", pipette_close_cleared or "<missing>")
+  check(checks, "the window is hidden by its close button", "true", pipette_close_hidden or "<missing>")
+  check(checks, "the window is shown again after the test adapter opens it", "true", pipette_reopened or "<missing>")
   check(checks, "the hub providing flag stays off with the proxy on", false, hub.providing_to_other_platforms)
   check(checks, "the renamed filter is listed under its new name", "Iron renamed", renamed_caption or "<missing>")
   check(checks, "the transport status names the source planet the platform orbits",

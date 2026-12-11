@@ -44,11 +44,14 @@ local AssignmentBoard = {
       local pos = event.element.tags.board_row
       if event.button == defines.mouse_button_type.left then
         local player = game.get_player(ctx.player_index)
-        local hand = player and player.cursor_stack or nil
-        if hand and hand.valid_for_read and not pipette.is_proxy(hand.name) then
+        local name, quality
+        if player then
+          name, quality = pipette.held_item(player)
+        end
+        if name then
           reset_picker(ctx, pos)
           ctx:set('pressed', false)
-          ctx:emit('picked', { name = hand.name, quality = hand.quality.name, pos = pos, cursor = event.cursor_display_location })
+          ctx:emit('picked', { name = name, quality = quality, pos = pos, cursor = event.cursor_display_location })
           return
         end
       end

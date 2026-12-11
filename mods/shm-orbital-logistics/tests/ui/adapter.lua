@@ -7,6 +7,7 @@ local assignments = require('prototypes.filters')
 local snapshot = require('prototypes.snapshot')
 local model = require('src.gui.model')
 local tick = require('src.gui.tick')
+local gui_engine = require('src.gui.engine')
 local drag = require('src.gui.modal.shared.drag')
 local pipette = require('src.gui.modal.shared.pipette')
 local save_fixture = require('tests.ui.save-fixture')
@@ -204,6 +205,36 @@ function adapter.register()
       local player = assert(game.get_player(player_index))
       local stack = player.cursor_stack
       return stack.valid_for_read and (stack.name .. 'x' .. stack.count) or ''
+    end,
+    debug_cursor_hand = function(player_index)
+      local player = assert(game.get_player(player_index))
+      local stack, ghost = player.cursor_stack, player.cursor_ghost
+      if stack.valid_for_read and not pipette.is_proxy(stack.name) then
+        return 'stack:' .. stack.name .. '|' .. (stack.quality and stack.quality.name or '<nil>') .. '|' .. stack.count
+      end
+      if not ghost then
+        return ''
+      end
+      local name, quality = ghost.name, ghost.quality
+      return 'ghost:' .. (type(name) == 'string' and name or name and name.name or '<nil>') .. '|'
+        .. (type(quality) == 'string' and quality or quality and quality.name or '<nil>')
+    end,
+    debug_inventory_quality = function(player_index, name)
+      local player = assert(game.get_player(player_index))
+      local inventory = player.character and player.character.get_main_inventory()
+      if not inventory then return '<no inventory>' end
+      local parts = {}
+      for quality, count in pairs(inventory.get_item_quality_counts(name)) do
+        parts[#parts + 1] = tostring(quality) .. '=' .. tostring(count)
+      end
+      table.sort(parts)
+      return table.concat(parts, ',')
+    end,
+    debug_modal_open = function(player_index)
+      local player = assert(game.get_player(player_index))
+      if not gui_engine.modal_open(player_index) then
+        gui_engine.toggle_modal(player)
+      end
     end,
     debug_group = function(player_index, platform_index, id, block, name, whole)
       local player = assert(game.get_player(player_index))

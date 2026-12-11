@@ -3,6 +3,7 @@ local fake = require('gui-engine.tests.unit.support.fake_adapter')
 local model = require('src.gui.model')
 local detail_model = require('src.gui.modal.shared.detail_model')
 local apply = require('src.gui.modal.shared.apply')
+local pipette = require('src.gui.modal.shared.pipette')
 local PlatformDetail = require('src.gui.modal.feat.platform_detail_gui')
 
 local function assignment(id, kind)
@@ -20,6 +21,16 @@ local function find(node, name)
     local found = find(child, name)
     if found then return found end
   end
+end
+
+local function picker_at(view, board, pos)
+  local found
+  local function walk(node)
+    if type(node.name) == 'string' and string.match(node.name, '^' .. board .. '__slot_' .. pos .. '_%d+$') then found = node end
+    for _, child in ipairs(node.children) do walk(child) end
+  end
+  walk(view:find(board))
+  return found
 end
 
 local function mount_editor(engine, host)
@@ -245,6 +256,67 @@ describe('Orbital assignment editor', function()
       assert_true(view:find(third.name) == third)
       assert_eq(view.adapter.creates - before, 3)
     end)
+  end)
+
+  it('picks the pair held as an item ghost in the remote view into the targeted empty picker', function()
+    local view = editor({ assignment(9) })
+    local board = 'shm_ol_v2_quota_7_9_1'
+    local before = picker_at(view, board, 2)
+    local picks, cursor = {}, { x = 340, y = 55 }
+    with_commands({
+      board_pick = function(player, platform, id, block, name, quality, pos, anchor)
+        picks[#picks + 1] = { player.index, platform, id, block, name, quality, pos, anchor }
+      end,
+    }, function(player)
+      defines.controllers = { character = 1, remote = 7 }
+      player.controller_type = defines.controllers.remote
+      view:send(before.name, 'on_gui_click', { button = 1, cursor_display_location = cursor })
+      assert_eq(picks, {}, 'an empty hand only arms the picker')
+      assert_true(picker_at(view, board, 2) == before)
+      player.cursor_ghost = { name = { name = 'iron-plate' }, quality = { name = 'epic' } }
+      view:send(before.name, 'on_gui_click', { button = 1, cursor_display_location = cursor })
+      assert_eq(picks[1], { 1, 7, 9, 1, 'iron-plate', 'epic', 2, cursor })
+      assert_false(before.valid)
+      local replacement = picker_at(view, board, 2)
+      assert_true(replacement ~= nil and replacement ~= before)
+      assert_eq(player.cursor_ghost.name.name, 'iron-plate', 'the pick leaves the ghost in the hand')
+    end)
+  end)
+
+  it('inserts the own ghost in the character view and leaves a foreign ghost alone', function()
+    local view = editor({ assignment(11) })
+    local board = 'shm_ol_v2_quota_7_11_1'
+    local before = picker_at(view, board, 2)
+    local picks, cursor = {}, { x = 340, y = 55 }
+    local saved_log, saved_prototypes = log, prototypes
+    log, prototypes = function() end, { item = { ['iron-plate'] = { name = 'iron-plate' } } }
+    local ok, err = pcall(with_commands, {
+      board_pick = function(player, platform, id, block, name, quality, pos, anchor)
+        picks[#picks + 1] = { player.index, platform, id, block, name, quality, pos, anchor }
+      end,
+    }, function(player)
+      defines.controllers = { character = 1, remote = 7 }
+      player.controller_type = defines.controllers.character
+      player.is_cursor_empty = function() return player.cursor_ghost == nil end
+      player.pipette = function(prototype, quality, allow_ghost)
+        player.cursor_ghost = { name = prototype, quality = { name = quality } }
+        return true
+      end
+      player.cursor_ghost = { name = { name = 'pump' }, quality = { name = 'normal' } }
+      view:send(before.name, 'on_gui_click', { button = 1, cursor_display_location = cursor })
+      assert_eq(picks, {}, 'a foreign ghost, for example from the pipette of the game, is not inserted in the character view')
+      assert_true(picker_at(view, board, 2) == before)
+      player.cursor_ghost = nil
+      player.controller_type = defines.controllers.remote
+      pipette.defer(player.index, 'iron-plate', 'epic')
+      player.controller_type = defines.controllers.character
+      view:send(before.name, 'on_gui_click', { button = 1, cursor_display_location = cursor })
+      assert_eq(picks[1], { 1, 7, 11, 1, 'iron-plate', 'epic', 2, cursor })
+      assert_false(before.valid)
+      assert_true(pipette.release(player))
+    end)
+    log, prototypes = saved_log, saved_prototypes
+    if not ok then error(err, 0) end
   end)
 
   it('sends the displayed slot and expected pair from the inactive hit target without rewriting the board', function()
