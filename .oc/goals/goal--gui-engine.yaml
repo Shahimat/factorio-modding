@@ -1,10 +1,17 @@
 key: gui-engine
 title: Реактивные GUI-компоненты на Lua
-status: planned
+status: active
 why: |
   Владелец хочет простой собственный GUI-слой: независимые компоненты,
   сохраняемый local state, кеш и распределённые по компонентам обработчики.
 description: |
+  Тикет gui-engine-keep-caret (баг владельца 2026-12-11): курсор улетал в конец
+  при вводе в середине поля имени назначения. Код, unit-тесты, документация и
+  независимое ревью приняты; решение и границы — CHANGELOG.md и кейсы
+  gui-engine-reactive-components, orbital-v2-detail-edits. Осталась живая
+  проверка владельца: шаги 4, 8, 11 руководства test-orbital-manually — курсор
+  сохраняет позицию при вводе в середине. Стенд позицию курсора не читает,
+  поэтому до живого шага тикет остаётся открытым. От gui-engine-persistence не зависит.
   Тикет gui-engine-persistence: согласовать и подготовить реальные
   save/load и multiplayer late-join сценарии компонентов перед следующим переносом GUI.
   Публичный API и восстановление в on_load — packages/gui-engine/README.md.
@@ -20,6 +27,7 @@ description: |
 tasks:
   blocker: []
   high:
+    - 'gui-engine-keep-caret: живая проверка владельца — курсор сохраняет позицию при вводе в середине поля (шаги 4, 8, 11 руководства); код, тесты и ревью приняты 2026-12-11 → fix → живой шаг владельца'
     - 'gui-engine-persistence: согласовать и добавить реальные save/load и late-join E2E → test → до следующего переноса рабочего GUI'
   medium: []
   low: []

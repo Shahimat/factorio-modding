@@ -96,6 +96,19 @@ local function renders(state, component)
   return count
 end
 
+local function text_writes(element)
+  local stored, count = { text = element.text }, 0
+  rawset(element, 'text', nil)
+  setmetatable(element, {
+    __index = stored,
+    __newindex = function(_, key, item)
+      if key == 'text' then count = count + 1 end
+      stored[key] = item
+    end,
+  })
+  return function() return count end
+end
+
 describe('reactive platform overview', function()
   it('skips all twelve inventories and renders for a hidden balance, then updates the existing visible slot', function()
     local s = scene()
@@ -156,7 +169,7 @@ describe('reactive platform overview', function()
     assert_eq(#s.reads, 5)
   end)
 
-  it('highlights a newly filled slot at the end of dispatch and confirms the same popup after reattaching', function()
+  it('highlights a newly filled slot at the end of dispatch, keeps the typed amount text and confirms the same popup after reattaching', function()
     local s = scene()
     s.open(1)
     toggle(s, s.host, 1)
@@ -169,8 +182,11 @@ describe('reactive platform overview', function()
     assert_true(slot.toggled)
     assert_true(neighbour.valid)
     local field = assert(find(s.host, 'shm_ol_amount_value'))
+    local writes = text_writes(field)
     field.text = '17'
+    local typed = writes()
     assert_true(facade.dispatch('on_gui_text_changed', { player_index = 1, element = field }))
+    assert_eq(writes(), typed, 'typing must not rewrite the amount field: a script write moves the caret to the end')
     s.attach()
     assert_true(facade.popup_element(1) == find(s.host, 'shm_ol_amount'))
     assert_true(facade.confirm_amount(1))

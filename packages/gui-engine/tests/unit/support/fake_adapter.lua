@@ -24,7 +24,8 @@ function fake.new(player_index)
       adapter.writes = adapter.writes + 1
     end
     for key, item in pairs(after) do
-      if key ~= "style" and not VALUE.equal(before[key], item) then
+      local changed = key ~= "style" and not VALUE.equal(before[key], item)
+      if changed and not (key == "text" and RENDER.holds_text(element, after.type, item)) then
         element[key] = VALUE.copy(item)
         adapter.writes = adapter.writes + 1
       end

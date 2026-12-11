@@ -33,6 +33,19 @@ local function picker_at(view, board, pos)
   return found
 end
 
+local function text_writes(element)
+  local stored, count = { text = element.text }, 0
+  rawset(element, 'text', nil)
+  setmetatable(element, {
+    __index = stored,
+    __newindex = function(_, key, item)
+      if key == 'text' then count = count + 1 end
+      stored[key] = item
+    end,
+  })
+  return function() return count end
+end
+
 local function mount_editor(engine, host)
   engine:mount(host, PlatformDetail.name, {
     key = 'editor',
@@ -89,7 +102,7 @@ local function with_commands(commands, run)
 end
 
 describe('Orbital assignment editor', function()
-  it('mounts only the open row mode and retains the native textfield through typing, refresh and reorder', function()
+  it('mounts only the open row mode and retains the native textfield through typing without rewriting it, refresh and reorder', function()
     local first, other = assignment(3), assignment(42, 'depot')
     local view = editor({ first, other })
     local field_name = 'shm_ol_assignment_edit_7_42'
@@ -115,13 +128,17 @@ describe('Orbital assignment editor', function()
       assert_nil(view:find(name))
       assert_nil(view:find(strip))
       assert_true(view:find(pencil) == pencil_element)
+      local writes = text_writes(field)
       field.text = 'New name'
+      local typed = writes()
       view:send(field_name, 'on_gui_text_changed')
       assert_eq(patches, { { name = 'New name' } })
+      assert_eq(writes(), typed, 'typing must not rewrite the name field: a script write moves the caret to the end')
       other.name, other.caption = 'External edit', 'External edit'
       view:rows({ other, first })
       assert_true(view:find(field_name) == field)
       assert_eq(field.text, 'External edit')
+      assert_eq(writes(), typed + 1, 'an external rename must reach the name field')
       view:send(field_name, 'on_gui_confirmed')
       assert_eq(#patches, 1)
       assert_nil(view:find(field_name))

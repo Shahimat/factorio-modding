@@ -1,5 +1,17 @@
 local RENDER = require("gui-engine.render")
 
+local function text_holder(kind, text)
+  local written, values = {}, {type = kind, text = text}
+  local element = setmetatable({}, {
+    __index = values,
+    __newindex = function(_, key, item)
+      written[#written + 1] = key .. "=" .. tostring(item)
+      values[key] = item
+    end,
+  })
+  return element, written
+end
+
 describe("gui-engine native property classification", function()
   it("does not write creation-only slider parameters and maps value to slider_value", function()
     local written = {}
@@ -29,6 +41,30 @@ describe("gui-engine native property classification", function()
     assert_true(RENDER.recreate(
       {type = "choose-elem-button", elem_type = "item", item = "iron-plate"},
       {type = "choose-elem-button", elem_type = "item", item = "copper-plate"}))
+  end)
+
+  it("keeps the caret of a textfield by not rewriting the text it already holds", function()
+    local element, written = text_holder("textfield", "Typed")
+    RENDER.patch(element, {type = "textfield", text = "Typ"}, {type = "textfield", text = "Typed"}, {}, {}, "textfield")
+    assert_eq(written, {}, "a script write of the text the player just typed moves the caret to the end")
+    RENDER.patch(element, {type = "textfield", text = "Typed"}, {type = "textfield", text = "Renamed"}, {}, {}, "textfield")
+    assert_eq(written, {"text=Renamed"})
+    RENDER.patch(element, {type = "textfield", text = "Renamed"}, {type = "textfield"}, {}, {}, "textfield")
+    assert_eq(written, {"text=Renamed", "text="})
+  end)
+
+  it("reads the held text only on textfield and text-box", function()
+    local box, written = text_holder("text-box", "Typed")
+    RENDER.patch(box, {type = "text-box", text = "Typ"}, {type = "text-box", text = "Typed"}, {}, {}, "text-box")
+    assert_eq(written, {}, "a text-box keeps its caret like a textfield")
+    local reads = 0
+    local label = setmetatable({}, {
+      __index = function() reads = reads + 1; return nil end,
+      __newindex = function(_, key, item) written[#written + 1] = key .. "=" .. tostring(item) end,
+    })
+    RENDER.patch(label, {type = "label", text = "Typ"}, {type = "label", text = "Typed"}, {}, {}, "label")
+    assert_eq(reads, 0, "the API refuses text on any other element type")
+    assert_eq(written, {"text=Typed"})
   end)
 
   it("resets the quality mark of a sprite button to nil and refuses the reset of an unknown property", function()

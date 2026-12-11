@@ -27,6 +27,7 @@ local GUI_ACTIONS = {
   on_elem_changed = "on_gui_elem_changed",
   on_value_changed = "on_gui_value_changed",
 }
+local TEXT_TYPES = {textfield = true, ["text-box"] = true}
 local PROPERTY_DEFAULTS = {
   caption = "", text = "", tooltip = "", visible = true, enabled = true,
   state = false, toggled = false, selected_index = 0,
@@ -43,6 +44,7 @@ return {
   SELECTION_KEYS = SELECTION_KEYS,
   VIEW_KEYS = VIEW_KEYS,
   GUI_ACTIONS = GUI_ACTIONS,
+  TEXT_TYPES = TEXT_TYPES,
   PROPERTY_DEFAULTS = PROPERTY_DEFAULTS,
   PROPERTY_NIL = PROPERTY_NIL,
 }

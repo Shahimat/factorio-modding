@@ -51,6 +51,10 @@ local function validate_style(mods)
   end
 end
 
+function render.holds_text(element, kind, text)
+  return CONSTANTS.TEXT_TYPES[kind] == true and element.text == text
+end
+
 function render.patch(element, before, after, old_mods, mods, default_style)
   validate_style(mods)
   assert(after.type ~= "slider" or after.value == nil or after.slider_value == nil,
@@ -66,7 +70,8 @@ function render.patch(element, before, after, old_mods, mods, default_style)
     end
   end
   for _, key in ipairs(VALUE.keys(after)) do
-    if key ~= "style" and not creation_only(after, key) and not VALUE.equal(before[key], after[key]) then
+    local changed = key ~= "style" and not creation_only(after, key) and not VALUE.equal(before[key], after[key])
+    if changed and not (key == "text" and render.holds_text(element, after.type, after[key])) then
       element[runtime_property(after, key)] = after[key]
     end
   end
