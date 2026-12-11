@@ -21,11 +21,11 @@
     },
     "flow": {
       "source": "Shahimat/ai-prompts",
-      "ref": "bc68bfec043501586d812e6f47a915483b91438a",
-      "commit": "bc68bfec043501586d812e6f47a915483b91438a",
+      "ref": "f029fef271796eb65b0502df9a25965431e8080b",
+      "commit": "f029fef271796eb65b0502df9a25965431e8080b",
       "sourceType": "github",
       "skillPath": "skills/flow/SKILL.md",
-      "computedHash": "a58684e05ef94dd63f6f415c9eebb25636ed9a7f0b1e324d2d900a1e3394c705",
+      "computedHash": "3743b06f3245c1f15f9174fe2c1eb937d6bdd17c01e37af95c377090e9c4c879",
       "installMode": "copy"
     },
     "goals": {
@@ -75,11 +75,11 @@
     },
     "typescript-write": {
       "source": "metabase/metabase",
-      "ref": "29712109d0bd7ffcb851b1ed32b447c76e91023f",
-      "commit": "29712109d0bd7ffcb851b1ed32b447c76e91023f",
+      "ref": "d8e6b563cf113e35670305ec15a2e62ef7272ebe",
+      "commit": "d8e6b563cf113e35670305ec15a2e62ef7272ebe",
       "sourceType": "github",
       "skillPath": ".claude/skills/typescript-write/SKILL.md",
-      "computedHash": "c0fe05f16c19023605901b6b0f5a7ce961c48547a8153561d59bd1314208f161",
+      "computedHash": "f4807b2a85684c5e6aa3abb8d995a8123603c04703dc9e946b90b537df5557c9",
       "installMode": "copy"
     },
     "vitest": {

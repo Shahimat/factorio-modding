@@ -37,14 +37,14 @@ external:
 
 sync:
   index_source: https://raw.githubusercontent.com/Shahimat/ai-prompts/main/prompts/index.yml
-  index_sha: 455c6c65304b71e906ca4919fa30150fafaf0e52a64155f3672e2dee215176d4
+  index_sha: 6166b86fba5876b277e812675b1bddefeb5ca85d70719023231bfb2306a3f4fd
   contract:
     key: agent-operational-contract-v2-1
-    synced_sha: 2e86e8b2109f3ae4aeba170343f5bbb4422c4b401f20b832898b89731fa4ee7c
-    synced_at: "2026-12-08"
+    synced_sha: e63c0f2b162fbc8cea82e56e8dd5dad93eb3617966ceabc5701d6196df547f6d
+    synced_at: "2026-12-11"
     parts:
       skills:
-        flow: a995d022789b3ce51a57a41159805ed1b3e445eccee5ad3d789276f1737e9c11
+        flow: f2c966594f313afc1f968df0dc2d5912dec1bba5bcb491ff1971de12317a6c97
         project-docs: c3f9a995d0711c952e59d370ea7d18e49c58f25b1be6c9f3d9bb412272d8446d
         data-structures: 1a32e10c7fa82d0ee72f0930e4f7649ca747a47ed0c54083b605ff1011e7ff40
         goals: 4a56305b1a7aaaf26f2ca34889700b6f86b62b3d3a1a12d23d6ba9295ebe4ef8
