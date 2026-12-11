@@ -21,9 +21,9 @@ description: |
   невидимый GUI, пропущенный capture и неполный протокол дают FAIL.
   Существующие Lua spec API и terminal capture переиспользуются: здесь остаются
   подключение профилей, реестр и общий контракт готовности/capture для остальных
-  потребителей. Сигнал готовности для профилей orbital и orbital-v2 ставит
-  тикет ui-engine-ready-complete цели ui-engine-stability; ui-engine-scenarios
-  идёт после него и обобщает его результат общим контрактом профилей.
+  потребителей. Готовность orbital-профилей уже работает — снимки и complete по
+  сигналу через UDP-мост (кейс ui-test-engine-ready-complete); этот тикет
+  обобщает её общим контрактом профилей.
 
   Тикет ui-engine-world — общий headless/world-режим того же движка.
   Локальный запуск Orbital на обычной карте уже обслуживает assignments и perf;
@@ -74,7 +74,7 @@ description: |
 tasks:
   blocker: []
   high:
-    - 'ui-engine-scenarios: контракт профилей, реестр покрытия и синхронизация input/state/capture → chore → после ui-engine-ready-complete (цель ui-engine-stability)'
+    - 'ui-engine-scenarios: контракт профилей, реестр покрытия и синхронизация input/state/capture → chore → блокеров нет'
     - 'ui-engine-world: headless/world, async и изолированные fixtures с cleanup → chore → после ui-engine-scenarios'
     - 'ui-engine-repro: воспроизводимые npm-прогоны, конфиги, артефакты и exit codes → chore → после ui-engine-world'
     - 'ui-engine-migrate: перенести всё игровое покрытие без двойного владельца функционала → chore → после ui-engine-repro'

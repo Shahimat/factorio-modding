@@ -67,3 +67,40 @@ test('capture bridge delivers commands to the game port, resends and stops on ac
     game.close();
   }
 });
+
+test('capture bridge serves two screenshots of one process in order and sends complete after the second', async () => {
+  const bridge = await openCaptureBridge('run-x', ['before', 'after']);
+  const game = createSocket('udp4');
+  const received: string[] = [];
+  game.on('message', (message) => received.push(message.toString()));
+  const packet = (text: string | undefined): unknown => JSON.parse(text ?? '{}');
+  await bindReceiver(game, bridge.gamePort);
+  try {
+    bridge.observe(event({type: 'capture-request', role: 'before'}));
+    await sleep(150);
+    assert.deepEqual(packet(received[0]), {protocol: 1, run_id: 'run-x', kind: 'capture', role: 'before'});
+
+    const beforeAck = received.length;
+    bridge.observe(event({type: 'capture', role: 'before'}));
+    await sleep(250);
+    assert.ok(received.length >= beforeAck);
+    bridge.observe(event({type: 'result', checks: []}));
+    await sleep(150);
+    assert.equal(received.length, beforeAck, 'the result alone commands nothing while a screenshot is missing');
+
+    bridge.observe(event({type: 'capture-request', role: 'after'}));
+    await sleep(150);
+    assert.deepEqual(packet(received.at(-1)), {protocol: 1, run_id: 'run-x', kind: 'capture', role: 'after'});
+    bridge.observe(event({type: 'capture', role: 'after'}));
+    await sleep(150);
+    assert.deepEqual(packet(received.at(-1)), {protocol: 1, run_id: 'run-x', kind: 'complete'});
+    bridge.observe(event({type: 'complete'}));
+    const afterComplete = received.length;
+    await sleep(250);
+    assert.equal(received.length, afterComplete, 'completed phase must stop all sends');
+    assert.equal(bridge.errors.size, 0);
+  } finally {
+    await bridge.close();
+    game.close();
+  }
+});

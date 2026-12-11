@@ -20,7 +20,7 @@ scenarios:
     then: настоящий клик исходной кнопки открывает модалку и дальнейшие клики по строке работают
 check: npm run test:ui:orbital
 verified: true
-verified_at: "2026-11-19"
+verified_at: "2026-12-11"
 verified_note: >-
   Factorio 2.1.24 Linux x64, мод на gui-engine: native orbital PASS —
   родитель mod_gui_inner_frame, собственный стиль shm_ol_mod_button,
@@ -36,4 +36,10 @@ verified_note: >-
   от проводки on_tick (до 2026-11-25 работала только последняя из четырёх
   подписок — `.oc/data/engine-facts/engine-ui-simulations.yml`); после исправления вживую не
   перепроверялся, создание кнопки на on_init, on_configuration_changed и
-  on_player_created не было затронуто.
+  on_player_created не было затронуто. После перевода профиля orbital на
+  завершение по готовности прогон стенда повторён 2026-12-11 с тем же
+  вердиктом.
+evidence:
+  - date: "2026-12-11"
+    source: run-Ds6iYx
+    result: "orbital после перевода профиля на завершение по готовности: PASS, код 0 — кнопка обзора в общей рамке mod-gui, прежняя кнопка сверху удалена."

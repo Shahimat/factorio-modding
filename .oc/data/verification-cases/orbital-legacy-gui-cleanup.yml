@@ -47,7 +47,7 @@ check: |
   npm run test:ui:orbital
   npm run test:ui:orbital-v2
 verified: true
-verified_at: "2026-12-10"
+verified_at: "2026-12-11"
 verified_note: >-
   Factorio 2.1.25 Linux x64, Space Age. Сценарии 2–4 — только unit с фейками,
   игровым прогоном не проверялись. Сценарий 1 — run-save-load-0yzPbP (повтор с
@@ -62,7 +62,9 @@ verified_note: >-
   строка evidence. Не проверены мультиплеер и позднее подключение, якорь
   cargo_landing_pad_gui и повторная загрузка сейва в том же процессе.
   Утверждения читателя не закрепляют, на каком из двух первых тиков удалён
-  корень; маркер в журнале показывает первый.
+  корень; маркер в журнале показывает первый. После перевода профилей orbital и
+  orbital-v2 на завершение по готовности прогоны стенда повторены 2026-12-11
+  с теми же вердиктами.
 evidence:
   - date: "2026-12-10"
     source: run-save-load-0yzPbP
@@ -85,3 +87,12 @@ evidence:
   - date: "2026-12-10"
     source: "Живая игра владельца без прогона стенда — Factorio 2.1.25 (build 88022, linux64, steam, space-age), сейв KRASTORIO_SPACE_AGE_2.2.zip по factorio-current.log."
     result: "После загрузки под окном хаба старой панели нет, новое окно мода на месте — снимок владельца; ошибок в журнале игры за загрузку нет."
+  - date: "2026-12-11"
+    source: run-save-load-wMi9dy
+    result: "После перевода профилей на завершение по готовности: набор save-load — PASS, код 0, обе записи и обе холодные загрузки."
+  - date: "2026-12-11"
+    source: run-Ds6iYx
+    result: "orbital — PASS, код 0, 61 проверка."
+  - date: "2026-12-11"
+    source: run-TqRcnV
+    result: "orbital-v2 — PASS, код 0, 188 утверждений результата."

@@ -37,10 +37,16 @@ const PERF_SLICE_MEAN_BUDGET_MS = 2;
 const PERF_SLICE_BUDGET_MS = 4;
 const PERF_SLICE_SLOW_SHARE = 0.05;
 
-const usage = `Usage: node mods/shm-orbital-logistics/tests/ui/depot-run.ts [options]
+/** The limits in the help are the engine constants, not copies of them. */
+async function usageText(): Promise<string> {
+  const { NO_EVENT_TIMEOUT_MS, STALL_TIMEOUT_MS } = await import('../../../../packages/ui-test-engine/src/options.ts');
+  const { FATAL_GRACE_MS } = await import('../../../../packages/ui-test-engine/src/process.ts');
+  return `Usage: node mods/shm-orbital-logistics/tests/ui/depot-run.ts [options]
   --suite assignments|perf|save-load  Scope (default: assignments)
   --negative                     Remove donor iron (assignments) or change To before saving (save-load)
-  --timeout <seconds>             Watchdog (30–900, default: 240)
+  --timeout <seconds>             Watchdog (30–900, default: 240). A run without a single protocol event
+                                  stops after ${NO_EVENT_TIMEOUT_MS / 1000} s, one silent for ${STALL_TIMEOUT_MS / 1000} s after its first event, and a fatal
+                                  journal line ${FATAL_GRACE_MS / 1000} s after it appears
   --self-test                    Test launcher contracts without discovering/running Factorio
   --help                         Show this help without discovering/running Factorio
 
@@ -51,8 +57,10 @@ const usage = `Usage: node mods/shm-orbital-logistics/tests/ui/depot-run.ts [opt
                Saturated and idle windows: mean mod time ≤ 1 ms/tick, mean slice ≤ 2 ms,
                ≤ 5% of slices over 4 ms. Pod launches are counted over each window.
  save-load:   Single-player Save game dialog and autosave; cold-load each ZIP and check registry and editor.
-              Requires Linux, xdotool and Xvfb (or Xwayland in a Wayland session).
+              Requires Linux, xdotool, ImageMagick import and Xvfb (or Xwayland in a Wayland session).
+              Every xdotool step waits for its effect on the game window; a miss fails with the step name.
 PNG decoding is an artifact gate, NOT a visual GUI acceptance oracle.`;
+}
 
 function parseOptions(args: readonly string[]): Options {
   let suite: Suite = 'assignments';
@@ -204,14 +212,46 @@ async function selfTest(): Promise<void> {
     assert.equal(summary['idle']?.parts['tick'], undefined);
     assert.deepEqual(Object.keys(summary['saturated']?.parts ?? {}).sort(), ['slice', 'tick']);
   });
+  test('the help names the engine limits without copying them', async () => {
+    const { NO_EVENT_TIMEOUT_MS, STALL_TIMEOUT_MS } = await import('../../../../packages/ui-test-engine/src/options.ts');
+    const { FATAL_GRACE_MS } = await import('../../../../packages/ui-test-engine/src/process.ts');
+    const text = await usageText();
+    assert.ok(text.includes(`stops after ${NO_EVENT_TIMEOUT_MS / 1000} s, one silent for ${STALL_TIMEOUT_MS / 1000} s`));
+    assert.ok(text.includes(`journal line ${FATAL_GRACE_MS / 1000} s after it appears`));
+  });
+  test('the save-load writer and reader fail on a fatal journal line or a process diagnostic after their verdict', async () => {
+    const { writerSucceeded, readerSucceeded } = await import('./save-load.mts');
+    type ProcessResult = import('../../../../packages/ui-test-engine/src/process.ts').ProcessResult;
+    const clean = (patch: Partial<ProcessResult> = {}): ProcessResult => ({
+      reason: 'complete', code: 0, signal: null, diagnostics: [], log: '', elapsedMs: 1,
+      firstActivityMs: 0, lastActivityMs: 0, fatalLines: [], logTail: [], lineCount: 0, ...patch,
+    });
+    const fatal = [{ class: 'mod-handler', line: 'OL-TICK-ERROR probe: fatal line after the verdict', elapsedMs: 1 }] as const;
+    assert.equal(writerSucceeded(clean(), true, 10), true);
+    // Regression: the writer used to accept a fatal journal line printed after `complete`.
+    assert.equal(writerSucceeded(clean({ fatalLines: fatal }), true, 10), false);
+    assert.equal(writerSucceeded(clean({ diagnostics: ['[process] output pipes still open after exit'] }), true, 10), false);
+    assert.equal(writerSucceeded(clean(), false, 10), false);
+    assert.equal(writerSucceeded(clean(), true, 0), false);
+    for (const reason of ['native-error', 'timeout', 'exit', 'stalled', 'no-events'] as const) {
+      assert.equal(writerSucceeded(clean({ reason }), true, 10), false, reason);
+    }
+    assert.equal(readerSucceeded(clean({ reason: 'exit' }), true), true);
+    assert.equal(readerSucceeded(clean({ reason: 'exit', fatalLines: fatal }), true), false);
+    assert.equal(readerSucceeded(clean({ reason: 'exit', code: 1 }), true), false);
+    assert.equal(readerSucceeded(clean({ reason: 'exit' }), false), false);
+    assert.equal(readerSucceeded(clean({ reason: 'exit', diagnostics: ['x'] }), true), false);
+  });
 }
 
 async function runAcceptance(options: Options): Promise<number> {
   const { findGameBinary, gameReadData } = await import('../../../../tools/lib/game-install.ts');
   const { STEAM_APP_ID } = await import('../../../../tools/lib/ingame-config.ts');
   const { runProcess } = await import('../../../../packages/ui-test-engine/src/process.ts');
-  const { checkTrace, parseEvent } = await import('../../../../packages/ui-test-engine/src/protocol.ts');
+  const { checkTrace } = await import('../../../../packages/ui-test-engine/src/protocol.ts');
   const { runConfigIniText } = await import('../../../../packages/ui-test-engine/src/run-config.ts');
+  const { NO_EVENT_TIMEOUT_MS, STALL_TIMEOUT_MS } = await import('../../../../packages/ui-test-engine/src/options.ts');
+  const { RunJournal, completedCleanly, processChecks, protocolLine, stopDiagnosis } = await import('../../../../packages/ui-test-engine/src/journal.ts');
   const binary = findGameBinary();
   const version = execFileSync(binary, ['--version'], { encoding: 'utf8', timeout: 10_000 }).trim();
   if (!/Version: 2\.1\./.test(version)) throw new Error('Depot acceptance requires Factorio 2.1');
@@ -243,30 +283,28 @@ async function runAcceptance(options: Options): Promise<number> {
   }
   const events: NativeEvent[] = [];
   const perf: PerfSample[] = [];
+  const journal = new RunJournal();
+  const feed = protocolLine(journal, runId, {
+    label: 'native', phase: `the ${options.suite} suite`, observe: (event) => { events.push(event); },
+  });
   const result = await runProcess({
     binary,
     args: ['--config', config, '--mod-directory', mods, '--disable-audio', '--window-size', '1600x1000',
       '--load-scenario', 'shm-ui-test-engine/host'],
     cwd: output,
     timeoutMs: options.timeoutMs,
-    onLine(line) {
+    noEventMs: NO_EVENT_TIMEOUT_MS,
+    stallMs: STALL_TIMEOUT_MS,
+    onLine(line, progress) {
       const sample = parsePerf(line);
       if (sample !== undefined) perf.push(sample);
       if (line.includes('ASSIGNMENT_ACCEPTANCE ')) console.log(line.slice(line.indexOf('_ACCEPTANCE ') - 6));
-      const event = parseEvent(line);
-      if (event === undefined) return undefined;
-      if (event.run_id !== runId) throw new Error('Foreign depot acceptance run');
-      events.push(event);
-      console.log(`native: ${event.type}`);
-      if (event.type === 'error') return 'native-error';
-      return event.type === 'complete' ? 'complete' : undefined;
+      return feed(line, progress);
     },
   });
   await writeFile(join(output, 'process.log'), result.log);
   const checks: Check[] = [
-    { name: 'process completed', passed: result.reason === 'complete' && (result.code === 0 || result.signal === 'SIGTERM'),
-      detail: `${result.reason}; code=${result.code}; signal=${result.signal}` },
-    ...result.diagnostics.map((detail) => ({ name: 'process diagnostic', passed: false, detail })),
+    ...processChecks(result, journal),
     ...checkTrace(events, runId, {
       name: options.suite === 'assignments' ? 'orbital-assignments-production-world' : 'orbital-assignments-perf-world',
       order: ['started', 'capture:before', 'result', 'capture:after', 'complete'],
@@ -311,6 +349,7 @@ async function runAcceptance(options: Options): Promise<number> {
     owner: 'ui-test-engine', context: 'ordinary-world-control', suite: options.suite, negative: options.negative,
     runId, version, platform: process.platform, arch: process.arch, passed, checks, events, perf: perfSummary,
     process: { reason: result.reason, code: result.code, signal: result.signal },
+    ...(completedCleanly(result) ? {} : { diagnosis: stopDiagnosis(result, journal) }),
     artifacts: { before: 'script-output/ui-test/before.png', after: 'script-output/ui-test/after.png', log: 'process.log' },
   }, null, 2)}\n`);
   for (const check of checks) console.log(`${check.passed ? 'PASS' : 'FAIL'} ${check.name}: ${check.detail}`);
@@ -320,7 +359,7 @@ async function runAcceptance(options: Options): Promise<number> {
 
 async function main(): Promise<void> {
   const options = parseOptions(process.argv.slice(2));
-  if (options.help) console.log(usage);
+  if (options.help) console.log(await usageText());
   else if (options.selfTest) await selfTest();
   else process.exitCode = await runAcceptance(options);
 }

@@ -5,6 +5,11 @@ title: Движок нативных UI-тестов Factorio
 paths:
   packages/ui-test-engine/README.md: Запуск профилей, Lua API тестов и чтение результатов.
   packages/ui-test-engine/src/profiles.ts: Реестр нативных профилей, моды, сценарии и ожидаемые события.
+  packages/ui-test-engine/src/process.ts: Надзор процесса игры — дедлайн, порог до первого события, порог бездействия, аварийная строка и хвост журнала.
+  packages/ui-test-engine/src/scenario-runner.ts: Один процесс сценарийного профиля — запросы снимков от INNER и их обслуживание через UDP-мост.
+  packages/ui-test-engine/src/x-steps.ts: Проверяемые шаги xdotool — кадр окна через ImageMagick import, опорные точки меню и диалога Factorio 2.1, опрос эффекта с именем промаха.
+  packages/ui-test-engine/src/journal.ts: Журнал прогона — события с временем и шагом, диагностика остановки и общие проверки процесса.
+  packages/ui-test-engine/src/fatal-lines.ts: Классы аварийных строк журнала и их распознавание.
   packages/ui-test-engine/runtime/: Доставка ввода в симуляцию и съёмка PNG внешней игрой.
   packages/ui-test-engine/src/artifact-policy.ts: Источники ссылок на защищённые прогоны и срок хранения.
   packages/ui-test-engine/src/visual.ts: Проверки изображения; здесь остаётся помеченный @deprecated код кольца.
@@ -12,8 +17,10 @@ paths:
   mods/shm-orbital-logistics/tests/e2e/: Нативные сценарии модалки рабочего мода.
   mods/shm-orbital-logistics/tests/ui/depot-run.ts: Запуск проверки перевозок, бюджета тика и холодной загрузки назначений на обычной карте.
 invariants:
-  - statement: Нативный профиль проверяет настоящий ввод, состояние и изображение GUI. Снимки Counter и gui-engine терминальные, в отдельных процессах baseline и main; профили Orbital используют таймеры. Создание обычного игрока и произвольное сохранение этими профилями не проверяются.
+  - statement: Нативный профиль проверяет настоящий ввод, состояние и изображение GUI. Снимки Counter и gui-engine терминальные, в отдельных процессах baseline и main; профили Orbital идут в одном процессе с двумя снимками и завершаются по готовности сцены. Создание обычного игрока и произвольное сохранение этими профилями не проверяются.
     source: packages/ui-test-engine/README.md
+  - statement: Ручная запись save-load идёт по шагам xdotool, и каждый подтверждается своим эффектом за 5 с — кадром окна или ответом xdotool о фокусе; промах даёт FAIL с именем шага, а не слепые клики до дедлайна, отказ инструмента — ещё и с текстом ошибки; кадр называется, только если он записан. Опорные точки кадра верны для 1280×720, GUI scale 1 и английской локали; набору нужен ImageMagick import. Почему окно не приняло ввод, стенд не устанавливает — он называет только шаг.
+    source: packages/ui-test-engine/src/x-steps.ts
   - statement: На обычной карте assignments принимает обмен по назначениям и физический баланс груза, perf измеряет обработчики мода под нагрузкой и в покое. PNG в этих наборах проверяется только на декодируемость.
     source: mods/shm-orbital-logistics/tests/ui/depot-run.ts
   - statement: При --negative ожидания остаются положительными. Отключённая цель в GUI, пустой поставщик в assignments или подменённое «Куда» в save-load должны дать FAIL и код 1; у замера perf отрицательного контроля нет.
@@ -22,12 +29,19 @@ invariants:
     source: c268ba290acf:docs/entities/ui-test-engine.yml
   - statement: Ссылка из документации сохраняет отчёт, лог и PNG прогона независимо от возраста. Даже у такого прогона можно удалить известный временный runtime; активные и незавершённые запуски не трогают, неизвестные файлы препятствуют удалению всего каталога.
     source: packages/ui-test-engine/src/artifacts.ts
+  - statement: Аварийная строка журнала (классы game-crash, mod-load, mod-handler), отсутствие событий протокола за порог от старта, бездействие между событиями и дедлайн останавливают прогон с FAIL; причина лежит в проверках отчёта — класс, строка, последний шаг и хвост журнала. Порог отсутствия событий (90 с) действует до первого события, порог бездействия (60 с) — после него; в сохранённых здоровых прогонах самая длинная тишина — 21,6 с. Парный прогон не запускает вторую фазу после аварийной остановки первой.
+    source: packages/ui-test-engine/README.md
+  - statement: Снимки Orbital назначает INNER по готовности сцены, OUTER служит их через UDP-мост, поэтому скорость симуляции не меняет порядок событий. Тики хоста остались только запасными дедлайнами (orbital 2200 и 3200, orbital-v2 1800 и 15 900), то есть принята симуляция не медленнее 0,22–0,25 тика на тик хоста; сохранённые PASS-прогоны шли при 0,29–1,0. Снимок after делается сразу после result и показывает состояние на result, а не долго устоявшееся.
+    source: packages/ui-test-engine/README.md
 components: [gui-engine, orbital-logistics]
 engine_facts: [engine-ui-simulations]
 goals: [.oc/goals/goal--ui-test-engine.yaml]
 skills: [factorio-testing, gui-lua, lua-editing]
-features_enabled: [native-simulation-input, outer-game-screenshots, isolated-profile, json-report, semantic-png-checks, real-mod-gui, native-sprite-targets, title-image-oracle, ordinary-world-acceptance]
+features_enabled: [native-simulation-input, outer-game-screenshots, isolated-profile, json-report, semantic-png-checks, real-mod-gui, native-sprite-targets, title-image-oracle, ordinary-world-acceptance, fail-fast, ready-complete, xdotool-step-checks]
 verification_cases:
+  - ui-test-engine-fail-fast
+  - ui-test-engine-ready-complete
+  - ui-engine-save-load-steps
   - orbital-assignment-save-load
   - orbital-legacy-gui-cleanup
   - ui-test-engine-native-poc

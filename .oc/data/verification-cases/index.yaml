@@ -21,6 +21,15 @@ records:
   - id: ui-artifacts-cleanup
     file: ui-artifacts-cleanup.yml
     summary: Retention UI-прогонов, удаление временного runtime, защита активных запусков и пруфов из документации.
+  - id: ui-test-engine-fail-fast
+    file: ui-test-engine-fail-fast.yml
+    summary: Аварийная строка журнала, отсутствие событий, бездействие и таймаут останавливают прогон с названной причиной; парный прогон не запускает вторую фазу после сбоя.
+  - id: ui-test-engine-ready-complete
+    file: ui-test-engine-ready-complete.yml
+    summary: Orbital завершается по готовности сцены через UDP-мост; таймеры хоста — только запасные дедлайны с названной причиной.
+  - id: ui-engine-save-load-steps
+    file: ui-engine-save-load-steps.yml
+    summary: Каждый шаг xdotool набора save-load ждёт своего эффекта — кадра окна или ответа xdotool; промах и отказ инструмента дают FAIL с именем шага.
   - id: changelog-parses-in-game
     file: changelog-parses-in-game.yml
     summary: changelog.txt парсится игрой без ошибок в логе

@@ -1,14 +1,36 @@
 import { spawn } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
 
-export const STOP_REASONS = ['complete', 'native-error', 'protocol-error', 'timeout', 'interrupted', 'exit', 'spawn-error'] as const;
+import { fatalClassOf, type FatalLine } from './fatal-lines.ts';
+
+export const STOP_REASONS = ['complete', 'native-error', 'fatal-line', 'protocol-error', 'no-events', 'stalled', 'timeout', 'interrupted', 'exit', 'spawn-error'] as const;
 export type StopReason = typeof STOP_REASONS[number];
+export const LOG_TAIL_LINES = 30;
+/** The lines right after a fatal one carry its cause: stack trace, subsystem error, Lua message. */
+export const FATAL_GRACE_MS = 2000;
+
+export interface LogLine {
+  readonly elapsedMs: number;
+  readonly text: string;
+}
+
 export interface ProcessResult {
   readonly reason: StopReason;
   readonly code: number | null;
   readonly signal: NodeJS.Signals | null;
   readonly diagnostics: readonly string[];
   readonly log: string;
+  /** Time from spawn to the stop decision, or to the natural end of the process. */
+  readonly elapsedMs: number;
+  /** When the run first reported protocol activity; undefined when it never did. */
+  readonly firstActivityMs: number | undefined;
+  /** When the run last reported protocol activity; undefined when it never did. */
+  readonly lastActivityMs: number | undefined;
+  /** Distinct fatal lines in order of their first appearance. */
+  readonly fatalLines: readonly FatalLine[];
+  /** The last lines of the journal; the complete text stays in `log`. */
+  readonly logTail: readonly LogLine[];
+  readonly lineCount: number;
 }
 
 /** Chunk boundaries (including UTF-8 characters) are not protocol boundaries. */
@@ -40,6 +62,13 @@ export class Lines {
   }
 }
 
+export interface LineProgress {
+  /** Milliseconds since the game process was spawned. */
+  readonly elapsedMs: number;
+  /** Reports protocol activity: the run has reached its scenario. */
+  readonly activity: () => void;
+}
+
 export interface ProcessOptions {
   readonly binary: string;
   readonly args: readonly string[];
@@ -47,12 +76,21 @@ export interface ProcessOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly timeoutMs: number;
   readonly killGraceMs?: number;
-  readonly onLine: (line: string) => 'complete' | 'native-error' | undefined;
+  /** Stops with `no-events` when no protocol activity is reported within this time.
+   * A value at or above `timeoutMs` leaves the deadline as the only bound. */
+  readonly noEventMs?: number;
+  /** Stops with `stalled` when protocol activity goes silent for this long after it began.
+   * A value at or above `timeoutMs` leaves the deadline as the only bound. */
+  readonly stallMs?: number;
+  /** How long the journal is still read after a fatal line before the game is signalled. */
+  readonly fatalGraceMs?: number;
+  readonly onLine: (line: string, progress: LineProgress) => 'complete' | 'native-error' | undefined;
 }
 
 /** POSIX: owns its new process group, never an existing game or Steam client. */
 export async function runProcess(options: ProcessOptions): Promise<ProcessResult> {
   const grouped = process.platform !== 'win32';
+  const startedAt = performance.now();
   const child = spawn(options.binary, [...options.args], {
     cwd: options.cwd, env: options.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'], detached: grouped,
   });
@@ -60,11 +98,20 @@ export async function runProcess(options: ProcessOptions): Promise<ProcessResult
   let killer: ReturnType<typeof setTimeout> | undefined;
   let pipeDeadline: ReturnType<typeof setTimeout> | undefined;
   let hardDeadline: ReturnType<typeof setTimeout> | undefined;
+  let noEventTimer: ReturnType<typeof setTimeout> | undefined;
+  let stallTimer: ReturnType<typeof setTimeout> | undefined;
+  let fatalTimer: ReturnType<typeof setTimeout> | undefined;
   let exited: { code: number | null; signal: NodeJS.Signals | null } | undefined;
   let finished = false;
   let resolveResult: (result: ProcessResult) => void = () => {};
   let log = '';
+  let lineCount = 0;
+  let stopAtMs: number | undefined;
+  let firstActivityMs: number | undefined;
+  let lastActivityMs: number | undefined;
   const diagnostics: string[] = [];
+  const fatalLines: FatalLine[] = [];
+  const logTail: LogLine[] = [];
   const grace = options.killGraceMs ?? 5000;
   const signal = (value: NodeJS.Signals): void => {
     try {
@@ -78,7 +125,9 @@ export async function runProcess(options: ProcessOptions): Promise<ProcessResult
   };
   const stop = (why: StopReason): void => {
     if (finished || reason !== undefined) return;
-    reason = why;
+    // A journal cause outranks a watchdog or a plain exit: it names what happened.
+    reason = fatalLines.length > 0 && (why === 'timeout' || why === 'no-events' || why === 'stalled' || why === 'exit') ? 'fatal-line' : why;
+    stopAtMs = performance.now() - startedAt;
     signal('SIGTERM');
     killer = setTimeout(() => {
       signal('SIGKILL');
@@ -92,10 +141,35 @@ export async function runProcess(options: ProcessOptions): Promise<ProcessResult
       }, 100);
     }, grace);
   };
+  const activity = (): void => {
+    const elapsedMs = performance.now() - startedAt;
+    firstActivityMs ??= elapsedMs;
+    lastActivityMs = elapsedMs;
+    if (noEventTimer !== undefined) { clearTimeout(noEventTimer); noEventTimer = undefined; }
+    const stallMs = options.stallMs;
+    if (reason !== undefined || stallMs === undefined) return;
+    if (stallTimer !== undefined) clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => stop('stalled'), stallMs);
+  };
   const accept = (line: string): void => {
+    const elapsedMs = performance.now() - startedAt;
     log += `${line}\n`;
+    lineCount += 1;
+    logTail.push({elapsedMs, text: line});
+    if (logTail.length > LOG_TAIL_LINES) logTail.shift();
+    const fatalClass = fatalClassOf(line);
+    if (fatalClass !== undefined) {
+      // Recorded even after `complete`: a fatal line during teardown still
+      // fails the run, while `stop` keeps the protocol verdict that came first.
+      if (!fatalLines.some((known) => known.class === fatalClass && known.line === line)) {
+        fatalLines.push({class: fatalClass, line, elapsedMs});
+      }
+      if (fatalTimer === undefined && reason === undefined) {
+        fatalTimer = setTimeout(() => stop('fatal-line'), options.fatalGraceMs ?? FATAL_GRACE_MS);
+      }
+    }
     try {
-      const terminal = options.onLine(line);
+      const terminal = options.onLine(line, {elapsedMs, activity});
       if (terminal !== undefined) stop(terminal);
     } catch (cause: unknown) {
       diagnostics.push(cause instanceof Error ? cause.message : String(cause));
@@ -108,7 +182,10 @@ export async function runProcess(options: ProcessOptions): Promise<ProcessResult
     if (finished) return;
     stdout.finish(); stderr.finish();
     finished = true;
-    resolveResult({ reason: reason ?? 'exit', code, signal: exitSignal, diagnostics, log });
+    resolveResult({
+      reason: reason ?? (fatalLines.length > 0 ? 'fatal-line' : 'exit'), code, signal: exitSignal, diagnostics, log,
+      elapsedMs: stopAtMs ?? performance.now() - startedAt, firstActivityMs, lastActivityMs, fatalLines, logTail, lineCount,
+    });
   };
   child.stdout.on('data', (chunk: Buffer) => { stdout.push(chunk); });
   child.stderr.on('data', (chunk: Buffer) => { stderr.push(chunk); });
@@ -116,6 +193,9 @@ export async function runProcess(options: ProcessOptions): Promise<ProcessResult
   process.once('SIGINT', interrupt);
   process.once('SIGTERM', interrupt);
   const deadline = setTimeout(() => stop('timeout'), options.timeoutMs);
+  if (options.noEventMs !== undefined && options.noEventMs > 0 && options.noEventMs < options.timeoutMs) {
+    noEventTimer = setTimeout(() => stop('no-events'), options.noEventMs);
+  }
   try {
     return await new Promise<ProcessResult>((done) => {
       resolveResult = done;
@@ -144,6 +224,9 @@ export async function runProcess(options: ProcessOptions): Promise<ProcessResult
     if (killer !== undefined) clearTimeout(killer);
     if (pipeDeadline !== undefined) clearTimeout(pipeDeadline);
     if (hardDeadline !== undefined) clearTimeout(hardDeadline);
+    if (noEventTimer !== undefined) clearTimeout(noEventTimer);
+    if (stallTimer !== undefined) clearTimeout(stallTimer);
+    if (fatalTimer !== undefined) clearTimeout(fatalTimer);
     process.removeListener('SIGINT', interrupt);
     process.removeListener('SIGTERM', interrupt);
   }

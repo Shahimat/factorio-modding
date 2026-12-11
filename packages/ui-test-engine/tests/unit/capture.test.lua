@@ -5,7 +5,7 @@ local SPEC = require("spec")
 local function environment(settings)
   settings = settings or {}
   local result = {
-    options = {capture_role = settings.role or "after", node_port = 45678, run_id = "phase-run", display_scale = 1},
+    options = {capture_role = settings.role or "after", capture_roles = settings.roles, node_port = 45678, run_id = "phase-run", display_scale = 1},
     events = {}, shots = {}, handlers = {}, interfaces = {}, decoded = {}, decode_calls = 0, polls = 0, waits = 0,
     opens = 0, clicks = 0, cursor_moves = 0, packet_index = 0,
   }
@@ -199,6 +199,31 @@ describe("terminal OUTER screenshot host", function()
     assert_eq(fixture.events, {{type = "capture", role = "before"}, {type = "complete"}})
   end)
 
+  it("serves both screenshots of one process by request and completes after the second", function()
+    local fixture = environment{roles = {"before", "after"}}
+    fixture.host.start(fixture.player)
+    fixture.update(10)
+    assert_eq(fixture.shots, {})
+    fixture.capture("before")
+    fixture.complete()
+    fixture.update(11)
+    assert_eq(#fixture.shots, 1)
+    assert_eq(fixture.shots[1].path, "ui-test/before.png")
+    fixture.update(12)
+    assert_eq(fixture.events, {{type = "capture", role = "before"}})
+    fixture.update(13)
+    assert_eq(#fixture.shots, 1)
+    assert_eq(fixture.count("complete"), 0)
+    fixture.capture("after")
+    fixture.update(14)
+    assert_eq(#fixture.shots, 2)
+    assert_eq(fixture.shots[2].path, "ui-test/after.png")
+    fixture.update(15)
+    assert_eq(fixture.events[2], {type = "capture", role = "after"})
+    assert_eq(fixture.events[3], {type = "complete"})
+    assert_eq(fixture.count("complete"), 1)
+  end)
+
   it("polls only in OUTER and keeps the scalar display scale guard", function()
     local fixture = environment()
     fixture.host.start(fixture.player)
@@ -237,31 +262,39 @@ describe("terminal OUTER screenshot host", function()
     fixture.options.capture_role = "invalid"
     assert_error(function() CAPTURE_HOST.new(fixture.options, fixture.emit) end, "role")
     fixture.options.capture_role = "after"
+    for _, roles in ipairs({{"before", "before"}, {"after", "other"}, {}}) do
+      fixture.options.capture_roles = roles
+      assert_error(function() CAPTURE_HOST.new(fixture.options, fixture.emit) end, "role")
+    end
+    fixture.options.capture_roles = {"before", "after"}
     fixture.options.run_id = ""
     assert_error(function() CAPTURE_HOST.new(fixture.options, fixture.emit) end, "identity")
   end)
 end)
 
 describe("terminal capture driver integration without Factorio", function()
-  it("keeps baseline scenario state without any click or inner UDP call", function()
-    local fixture = environment{with_host = false, role = "before"}
+  it("requests the before screenshot at the scenario age and the after screenshot right after the result", function()
+    local fixture = environment{with_host = false}
+    fixture.options.capture_roles = {"before", "after"}
+    local scenario = scenario_for(fixture)
+    scenario.capture = {before = 180}
     inner_game(fixture)
-    with_modules({["run-options"] = fixture.options, scenario = scenario_for(fixture), ["scenario-driver"] = false}, function()
+    with_modules({["run-options"] = fixture.options, scenario = scenario, ["scenario-driver"] = false}, function()
       require("scenario-driver")
       local driver = fixture.interfaces["shm-ui-test-engine"]
       driver.start()
-      for tick = 1, 500 do game.tick = tick; driver.update() end
-      assert_eq(fixture.setups, 1)
-      assert_eq(fixture.clicks, 0)
-      assert_eq(fixture.cursor_moves, 0)
+      for tick = 1, 240 do game.tick = tick; driver.update() end
+      local kinds = {}
+      for _, event in ipairs(fixture.events) do
+        kinds[#kinds + 1] = event.type .. (event.role and ":" .. event.role or "") .. "@" .. event.tick
+      end
+      assert_eq(kinds, {
+        "started@0", "located@121", "input@150", "capture-request:before@180", "result@240", "capture-request:after@240",
+      })
+      assert_eq(fixture.clicks, 1)
       assert_eq(fixture.polls, 0)
-      assert_eq(fixture.count("started"), 1)
-      assert_eq(fixture.count("result"), 1)
-      assert_eq(fixture.count("capture-request"), 1)
-      assert_eq(fixture.events[#fixture.events].role, "before")
-      assert_eq(fixture.events[#fixture.events - 1].checks[1].actual, true)
-      assert_eq(fixture.count("capture"), 0)
       assert_eq(fixture.count("complete"), 0)
+      assert_eq(fixture.count("capture"), 0)
     end)
   end)
 
@@ -288,21 +321,87 @@ describe("terminal capture driver integration without Factorio", function()
     end)
   end)
 
-  it("preserves legacy timer screenshots without registering a UDP receiver", function()
+  it("takes no timer screenshot: the host waits for INNER requests over UDP", function()
     local fixture = environment{with_host = false}
-    fixture.options.capture_role = nil
+    fixture.options.capture_roles = {"before", "after"}
     with_modules({["run-options"] = fixture.options, scenario = scenario_for(fixture), ["scenario-driver"] = false}, function()
       require("scenario-driver")
       local driver = fixture.interfaces["shm-ui-test-engine"]
       driver.host_start(1)
-      for tick = 1, 450 do game.tick = tick; driver.host_update() end
+      for tick = 1, 20000 do game.tick = tick; driver.host_update() end
       assert_eq(fixture.opens, 1)
-      assert_eq(#fixture.shots, 2)
-      assert_eq(fixture.shots[1].path, "ui-test/before.png")
-      assert_eq(fixture.shots[2].path, "ui-test/after.png")
-      assert_eq(fixture.count("complete"), 1)
-      assert_eq(fixture.polls, 0)
-      assert_nil(fixture.handlers[defines.events.on_udp_packet_received])
+      assert_eq(fixture.shots, {})
+      assert_eq(fixture.count("complete"), 0)
+      assert_eq(fixture.count("error"), 0)
+      assert_eq(fixture.polls, 20000)
+    end)
+  end)
+
+  it("turns a missed host deadline into a named error instead of a timer screenshot", function()
+    local fixture = environment{with_host = false}
+    fixture.options.capture_roles = {"before", "after"}
+    local scenario = scenario_for(fixture)
+    scenario.capture = {before = 180}
+    scenario.deadline = {before = 300, complete = 500}
+    with_modules({["run-options"] = fixture.options, scenario = scenario, ["scenario-driver"] = false}, function()
+      require("scenario-driver")
+      local driver = fixture.interfaces["shm-ui-test-engine"]
+      driver.host_start(1)
+      for tick = 1, 299 do game.tick = tick; driver.host_update() end
+      assert_eq(fixture.count("error"), 0)
+      game.tick = 300
+      driver.host_update()
+      assert_eq(#fixture.shots, 0)
+      assert_eq(fixture.count("error"), 1)
+      assert_eq(fixture.events[#fixture.events].source, "host")
+      assert_eq(string.find(fixture.events[#fixture.events].message, "before screenshot was not saved by host tick 300", 1, true) ~= nil, true)
+      for tick = 301, 600 do game.tick = tick; driver.host_update() end
+      assert_eq(fixture.count("error"), 1)
+      assert_eq(fixture.count("complete"), 0)
+    end)
+
+    local slow = environment{with_host = false}
+    slow.options.capture_roles = {"before", "after"}
+    scenario = scenario_for(slow)
+    scenario.capture = {before = 180}
+    scenario.deadline = {before = 300, complete = 500}
+    with_modules({["run-options"] = slow.options, scenario = scenario, ["scenario-driver"] = false}, function()
+      require("scenario-driver")
+      local driver = slow.interfaces["shm-ui-test-engine"]
+      driver.host_start(1)
+      for tick = 1, 289 do game.tick = tick; driver.host_update() end
+      slow.capture("before")
+      for tick = 290, 499 do game.tick = tick; driver.host_update() end
+      assert_eq(#slow.shots, 1)
+      assert_eq(slow.count("capture"), 1)
+      assert_eq(slow.count("error"), 0)
+      game.tick = 500
+      driver.host_update()
+      assert_eq(slow.count("error"), 1)
+      assert_eq(string.find(slow.events[#slow.events].message, "did not complete by host tick 500", 1, true) ~= nil, true)
+    end)
+  end)
+
+  it("rejects a scenario whose before capture or deadline cannot be met", function()
+    for _, case in ipairs({
+      {capture = {before = 240}, fragment = "capture.before"},
+      {capture = {before = 0}, fragment = "capture.before"},
+      {capture = {before = 120}, checkpoint = true, fragment = "capture.before"},
+      {deadline = {before = 300}, fragment = "before deadline"},
+    }) do
+      local fixture = environment{with_host = false}
+      local scenario = scenario_for(fixture)
+      if case.checkpoint then scenario.before = function() return {} end end
+      scenario.capture = case.capture
+      scenario.deadline = case.deadline
+      with_modules({["run-options"] = fixture.options, scenario = scenario, ["scenario-driver"] = false}, function()
+        assert_error(function() require("scenario-driver") end, case.fragment)
+      end)
+    end
+    local fixture = environment{with_host = false}
+    fixture.options.node_port = nil
+    with_modules({["run-options"] = fixture.options, scenario = scenario_for(fixture), ["scenario-driver"] = false}, function()
+      assert_error(function() require("scenario-driver") end, "capture bridge")
     end)
   end)
 

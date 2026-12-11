@@ -1,0 +1,131 @@
+id: ui-test-engine-fail-fast
+namespace: platform
+components: [ui-test-engine]
+title: Прогон останавливается сразу по названной причине, не дождавшись дедлайна
+summary: "Аварийная строка журнала, отсутствие событий, бездействие и таймаут дают FAIL с классом, строкой, последним шагом и хвостом журнала; парный прогон не запускает вторую фазу после сбоя."
+feature_refs: [json-report, fail-fast]
+test_engine: >-
+  ui-test-engine: профиль движка, парной раннер и набор assignments на обычной карте,
+  Factorio 2.1.25 Linux x64. Намеренные сбои — реальные падения игры и временные
+  локальные правки без коммита.
+scenarios:
+  - given: игра падает на старте — нет видеоустройства или шейдера — и печатает Factorio crashed
+    when: запускается любой профиль движка или набор Orbital
+    then: >-
+      процесс получает сигнал через 2 с после заголовка, код 1; проверка
+      `fatal journal line [game-crash]` содержит заголовок и строку подсистемы,
+      `process completed` — elapsed, ноль событий протокола и хвост журнала
+  - given: мод не загружается — ошибка прототипа, обязательного файла или списка модов
+    when: запускается профиль с этим модом
+    then: >-
+      код 1, класс mod-load; в причине строка ModManager или Util и текст
+      ошибки Lua в хвосте журнала
+  - given: обработчик мода в симуляции или на обычной карте поднимает ошибку
+    when: журнал получает строку guard-лога вида OL-*-ERROR, Error while running event или SIM-TICK consumer … failed
+    then: >-
+      прогон останавливается в течение нескольких секунд с FAIL класса
+      mod-handler; строка видна в консоли и в report.json
+  - given: процесс жив, но ни одного события протокола нет
+    when: проходит --no-event-timeout (по умолчанию 90 с)
+    then: >-
+      остановка no-events задолго до --timeout с хвостом журнала в причине;
+      событие, пришедшее раньше порога, отменяет его
+  - given: события протокола шли и замолкли
+    when: тишина превышает --stall-timeout (по умолчанию 60 с)
+    then: >-
+      остановка stalled с последним шагом, последним событием и длительностью
+      тишины в причине; непрерывная активность прогон не останавливает
+  - given: события шли, а прогон остановился по дедлайну
+    when: истёк --timeout
+    then: >-
+      проверка process completed называет elapsed, последний шаг и последнее
+      событие и приводит хвост журнала с отмеченными аварийными строками
+  - given: протокольные строки прогона
+    when: запускатель печатает их в консоль
+    then: "у каждой есть время от старта процесса и шаг, например `[+62.1s] native: located step=expand`"
+  - given: парный прогон, базовая фаза завершилась не по протоколу — таймаут, аварийная строка, отсутствие событий, прерывание
+    when: запускатель решает, запускать ли основную фазу
+    then: основная фаза не запускается, отчёт schema 2 сохраняет причину в phases[0].diagnosis
+  - given: аварийная строка журнала напечатана после `complete`
+    when: запускатель подводит итог — профиль движка, парной раннер, набор на обычной карте или writer save-load
+    then: FAIL с классом строки, даже если вердикт протокола complete и архив записан
+  - given: здоровый прогон любого профиля или набора
+    when: журнал не содержит аварийных строк
+    then: >-
+      прежний вердикт и прежние проверки: безобидные строки Error (Steam API,
+      player data, достижения) прогон не останавливают, а самая длинная тишина
+      здорового прогона — 21,6 с — остаётся ниже порога бездействия
+check: >-
+  node --test packages/ui-test-engine/tests/unit/fatal-lines.test.ts
+  packages/ui-test-engine/tests/unit/journal.test.ts
+  packages/ui-test-engine/tests/unit/process.test.ts
+  packages/ui-test-engine/tests/unit/paired-runner.test.ts
+  packages/ui-test-engine/tests/unit/options.test.ts;
+  в игре — npm run test:ui:orbital -- --no-event-timeout 10,
+  node packages/ui-test-engine/src/cli.ts --scenario orbital --timeout 25,
+  npm run test:ui:gui:e2e -- --timeout 5, npm run test:ui:orbital -- --stall-timeout 2,
+  DISPLAY= WAYLAND_DISPLAY= npm run test:ui:poc
+verified: true
+verified_at: "2026-12-11"
+verified_note: >-
+  Factorio 2.1.25 Linux x64, прогоны 2026-12-11. Без игры: 19 Node-регрессий
+  быстрого отказа и 2 порога бездействия, классификатор без совпадений на 101 658
+  строках 90 сохранённых PASS-прогонов. В игре каждый класс остановил прогон за
+  секунды с названной причиной: падение на старте (SDL — игра закрылась сама за
+  1,2 с; шейдер — сигнал после выдержки 2 с), мод не загрузился, обработчик мода
+  в обычной игре и в симуляции, отсутствие событий на 10-й секунде, таймаут с
+  последним шагом, парный прогон с одной фазой. Положительные прогоны counter,
+  gui-engine и набора assignments сохранили вердикты. Границы: строка-причина
+  падения печатается через 1,2 с после заголовка — на более медленной машине
+  выдержка 2 с может её потерять, FAIL останется с заголовком; упавшая или
+  загружающаяся игра не реагирует на SIGTERM и закрывается SIGKILL через 5 с,
+  поэтому остановка занимает до 10 с больше выдержки.
+evidence:
+  - date: "2026-12-11"
+    source: packages/ui-test-engine/src/fatal-lines.ts
+    result: "Классификатор применён ко всем сохранённым журналам .work/ui-test-engine (464 файла): на 101 658 строках PASS-прогонов ни одного совпадения; совпадения только в провальных и незавершённых прогонах — game-crash 36, mod-load 6, mod-handler 548 строк."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-2VFD3h/report.json
+    result: "DISPLAY= WAYLAND_DISPLAY= npm run test:ui:poc: FAIL, код 1, за 1 с — `fatal journal line [game-crash]` с заголовком Factorio crashed и строкой SDL couldn't be initialized; elapsed 1,2 с, событий протокола 0."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-E1Gtwh/report.json
+    result: "То же с незаданными переменными дисплея: FAIL, код 1, 8 с — заголовок на +0,3 с, Failed to create shader на +1,5 с; elapsed 2,3 с, затем SIGKILL."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-FN2rUV/report.json
+    result: "Временная синтаксическая ошибка в data-final-fixes.lua движка: FAIL, код 1, за 2 с — `[mod-load]` Error ModManager.cpp:1786: Failed to load mod … ')' expected."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-0QOmLa/report.json
+    result: "Временное исключение в хуке on_tick тестового адаптера мода: FAIL, код 1, 18 с — `[mod-handler]` OL-TICK-ERROR on_tick и Error while running event; elapsed 18,1 с."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-oCxSSV/report.json
+    result: "То же только в симуляции: FAIL, код 1, 20 с — `[mod-handler]` OL-TICK-ERROR on_sim_tick_apply и SIM-TICK consumer … failed; единственное событие — started, остановка через 2 с после него."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-FQ4j9g/report.json
+    result: "npm run test:ui:orbital -- --no-event-timeout 10: FAIL, код 1 — `no-events`, elapsed 10,0 с, protocol events: 0, хвост журнала показывает загрузку спрайтов."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-gOOFcs/report.json
+    result: "cli.ts --scenario orbital --timeout 25 (форма npm run … -- --timeout 25 отвергается как повтор флага): FAIL, код 1 — `timeout`, elapsed 25,0 с, 15 событий, last step: q-after-stop (located +24.9s, input not sent)."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-QOKczw/report.json
+    result: "npm run test:gui:e2e -- --timeout 5: FAIL, код 1 — baseline timeout, elapsed 5,0 с; в отчёте schema 2 одна фаза before с diagnosis, основная фаза не запускалась."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-VvBGiv/report.json
+    result: "npm run test:ui:orbital -- --stall-timeout 2: FAIL, код 1, 21 с — `stalled`, protocol events: 10 (first at +16.7s, last at +19.2s, silent for 2.0 s); last step: hub-name (located +19.1s, input +19.2s)."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-n4Ylxk/report.json
+    result: "Отрицательный контроль counter: FAIL, код 1, 21 с — [e2e] click timed out after 180 ticks, PNG остаётся красным; обе фазы завершились по протоколу."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-save-load-KvRuP3/report.json
+    result: "Аварийная строка после complete у writer save-load — строка добавлена в результат прогона временной правкой без коммита, игра после Saving finished её не печатает: FAIL, код 1 — complete; code=0, архивы записаны, в причине `fatal journal lines: [mod-handler]`."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-os3j9Z/report.json
+    result: "Положительный counter: PASS, код 0, 17 с; соседний gui-engine — PASS run-yV6XE5."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-assignments-W5fwJg/report.json
+    result: "Набор assignments на финальном коде: PASS, код 0, 43 с; --negative — FAIL по 12 утверждениям, run-assignments-kdlNxk."
+  - date: "2026-12-02"
+    source: .work/ui-test-engine/run-GGPhbF/report.json
+    result: "До быстрого отказа: падение игры на SDL на 1,2 с, процесс жил до таймаута 180 с, отчёт `timeout` и `no events`, причина — только в process.log."
+  - date: "2026-12-02"
+    source: .work/ui-test-engine/run-MW4WpA/report.json
+    result: "До правки после падения на шейдере обе парные фазы counter закрылись по timeout: вторая фаза запускалась после timeout первой."

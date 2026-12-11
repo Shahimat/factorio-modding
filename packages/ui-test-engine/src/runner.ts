@@ -8,14 +8,15 @@ import { PNG } from 'pngjs';
 import { findGameBinary, gameReadData } from '../../../tools/lib/game-install.ts';
 import { STEAM_APP_ID } from '../../../tools/lib/ingame-config.ts';
 import { cleanupUiArtifacts } from './artifact-policy.ts';
+import { completedCleanly, stopDiagnosis } from './journal.ts';
 import { runPairedCaptures } from './paired-runner.ts';
 import { prepareProfileFiles } from './profile-files.ts';
 import { gameVersion, parseOptions, USAGE, type Options } from './options.ts';
-import { runProcess } from './process.ts';
-import { profileFor, runOptions, type Profile } from './profiles.ts';
+import { captureRolesOf, profileFor, runOptions, type Profile } from './profiles.ts';
+import { runScenarioGame } from './scenario-runner.ts';
 import { runConfigIniText } from './run-config.ts';
 import { checkDepotImages, depotTargets } from './depot-visual.ts';
-import { checkTrace, parseEvent, type Check, type NativeEvent } from './protocol.ts';
+import { checkTrace, type Check } from './protocol.ts';
 import { checkImages, checkRingImages, checkWindowImages, crop, type Bounds, type FrameProof, type Raster, type WindowProof } from './visual.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -84,34 +85,23 @@ export async function runPoc(args: readonly string[]): Promise<number> {
 
 async function runPreparedPoc(options: Options, profile: Profile, binary: string, readData: string, version: string, output: string): Promise<number> {
   const runId = basename(output);
-  const mods = await prepareProfileFiles(REPO_ROOT, profile, output, runOptions(profile, runId, options.negative, options.displayScale));
-  await writeFile(join(output, 'steam_appid.txt'), `${STEAM_APP_ID}\n`);
-  const config = join(output, 'config.ini');
-  await writeFile(config, runConfigIniText(readData, output, options.displayScale));
   console.log(`Factorio ${version}; ${profile.name}; GUI scale ${options.displayScale}${options.negative ? ' (negative case)' : ''}`);
   console.log(`Артефакты: ${relative(REPO_ROOT, output)}`);
-
-  const events: NativeEvent[] = [];
-  const processResult = await runProcess({
-    binary,
-    args: ['--config', config, '--mod-directory', mods, '--disable-audio', '--window-size', profile.window, '--load-scenario', 'shm-ui-test-engine/host'],
-    cwd: output,
-    timeoutMs: options.timeoutMs,
-    onLine: (line) => {
-      const event = parseEvent(line);
-      if (event === undefined) return undefined;
-      if (event.run_id !== runId) throw new Error('[protocol] wrong run identity');
-      events.push(event);
-      if (event.type === 'test-end') console.log(`${event.passed ? 'PASS' : 'FAIL'} ${event.name} (${event.checks.length} assertions)${event.error === undefined ? '' : `: ${event.error}`}`);
-      else if (event.type !== 'test-start') console.log(`native: ${event.type}${event.type === 'capture' ? ` ${event.role}` : ''}`);
-      if (event.type === 'error') return 'native-error';
-      return event.type === 'complete' ? 'complete' : undefined;
-    },
-  });
-  await writeFile(join(output, 'process.log'), processResult.log);
+  const roles = captureRolesOf(profile);
+  const run = await runScenarioGame(runId, roles, {timeoutMs: options.timeoutMs, noEventMs: options.noEventTimeoutMs, stallMs: options.stallTimeoutMs},
+    async (nodePort) => {
+      const mods = await prepareProfileFiles(REPO_ROOT, profile, output,
+        runOptions(profile, runId, options.negative, options.displayScale, {nodePort, roles}));
+      await writeFile(join(output, 'steam_appid.txt'), `${STEAM_APP_ID}\n`);
+      const config = join(output, 'config.ini');
+      await writeFile(config, runConfigIniText(readData, output, options.displayScale));
+      return {binary, cwd: output, args: ['--config', config, '--mod-directory', mods, '--disable-audio', '--window-size', profile.window,
+        '--load-scenario', 'shm-ui-test-engine/host']};
+    });
+  await writeFile(join(output, 'process.log'), run.process.log);
+  const {process: processResult, events, journal} = run;
   const checks: Check[] = [
-    { name: 'process completed', passed: processResult.reason === 'complete' && (processResult.code === 0 || processResult.signal === 'SIGTERM'), detail: `${processResult.reason}; code=${processResult.code}; signal=${processResult.signal}` },
-    ...processResult.diagnostics.map((detail): Check => ({ name: 'process diagnostic', passed: false, detail })),
+    ...run.checks,
     ...checkTrace(events, runId, profile),
   ];
   let images: { before: FrameProof | WindowProof; after: FrameProof | WindowProof } | undefined;
@@ -150,6 +140,7 @@ async function runPreparedPoc(options: Options, profile: Profile, binary: string
     factorio: version, platform: process.platform, arch: process.arch,
     passed, checks, tests: events.filter((event) => event.type === 'test-end'), events, images,
     process: { reason: processResult.reason, code: processResult.code, signal: processResult.signal },
+    ...(completedCleanly(processResult) ? {} : { diagnosis: stopDiagnosis(processResult, journal) }),
     artifacts: { before: 'script-output/ui-test/before.png', after: 'script-output/ui-test/after.png', log: 'process.log' },
   };
   await writeFile(join(output, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);

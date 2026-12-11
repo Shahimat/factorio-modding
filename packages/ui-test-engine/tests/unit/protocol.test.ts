@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { checkSpecTrace, checkTerminalTrace, checkTrace, parseEvent, type NativeEvent } from '../../src/protocol.ts';
+import { checkSpecTrace, checkTerminalTrace, checkTrace, parseEvent, type Check, type NativeEvent } from '../../src/protocol.ts';
 import { profileFor } from '../../src/profiles.ts';
 
 function event(fields: Readonly<Record<string, unknown>>): NativeEvent {
@@ -85,14 +85,14 @@ test('assertions compare primitive values without coercion', () => {
   assert.equal(checks.find((check) => check.name === 'number versus text')?.passed, false);
 });
 
-test('real-mod trace requires all three native actions, a pre-capture checkpoint and correct scenario', () => {
+function orbitalTrace(): NativeEvent[] {
   const frame = { x: 100, y: 40, width: 760, height: 600 };
   const checks = [{ name: 'state', actual: true, expected: true }];
   const stepEvents = (step: string, action: 'mouse_click' | 'control') => [
     event({ type: 'located', step, position: { x: 1, y: 2 } }),
     event({ type: 'input', step, action }),
   ];
-  const events: NativeEvent[] = [
+  return [
     event({ type: 'started', scenario: 'orbital' }),
     ...stepEvents('open', 'mouse_click'),
     ...stepEvents('expand', 'mouse_click'),
@@ -104,16 +104,45 @@ test('real-mod trace requires all three native actions, a pre-capture checkpoint
     ...stepEvents('stop-click', 'mouse_click'),
     ...stepEvents('q-after-stop', 'control'),
     ...stepEvents('q-release', 'control'),
+    event({ type: 'capture-request', role: 'before' }),
     event({ type: 'capture', role: 'before' }),
     ...stepEvents('collapse', 'mouse_click'),
     event({ type: 'result', checks, frame }),
+    event({ type: 'capture-request', role: 'after' }),
     event({ type: 'capture', role: 'after' }), event({ type: 'complete' }),
   ];
+}
+
+test('real-mod trace requires all three native actions, a pre-capture checkpoint and correct scenario', () => {
+  const events = orbitalTrace();
   assert.ok(checkTrace(events, 'run-test', profileFor('orbital')).every((check) => check.passed));
   assert.ok(checkTrace(events.filter((item) => item.type !== 'checkpoint'), 'run-test', profileFor('orbital')).some((check) => !check.passed));
   assert.ok(checkTrace(events, 'run-test', profileFor('counter')).some((check) => !check.passed));
   const wrong = [event({ type: 'started', scenario: 'counter' }), ...events.slice(1)];
   assert.equal(checkTrace(wrong, 'run-test', profileFor('orbital')).find((check) => check.name === 'scenario identity')?.passed, false);
+});
+
+test('a scenario trace passes only with the whole capture handshake in order', () => {
+  const full = orbitalTrace();
+  const profile = profileFor('orbital');
+  const at = (type: string, role?: string): number => full.findIndex((item) => item.type === type && (role === undefined || ('role' in item && item.role === role)));
+  const lifecycle = (events: readonly NativeEvent[]): Check | undefined => checkTrace(events, 'run-test', profile).find((check) => check.name === 'native lifecycle');
+  const without = (index: number): NativeEvent[] => full.filter((_, position) => position !== index);
+  assert.equal(lifecycle(full)?.passed, true);
+  // Regression: host-tick captures landed inside the scene when the simulation was slow.
+  // A capture without its INNER request, a request without the screenshot and a completion
+  // ahead of the second screenshot now fail the lifecycle check by name.
+  for (const index of [at('capture-request', 'before'), at('capture', 'before'), at('capture-request', 'after'), at('capture', 'after')]) {
+    assert.ok(index > 0);
+    assert.equal(lifecycle(without(index))?.passed, false, `without ${full[index]?.type}`);
+  }
+  const early = without(at('capture', 'after'));
+  early.splice(at('result'), 0, event({ type: 'capture', role: 'after' }));
+  assert.equal(lifecycle(early)?.passed, false);
+  assert.match(lifecycle(early)?.detail ?? '', /capture:after → result/);
+  const premature = without(at('complete'));
+  premature.splice(at('capture-request', 'after'), 0, event({ type: 'complete' }));
+  assert.equal(lifecycle(premature)?.passed, false);
 });
 
 test('checkpoint geometry and action names are validated, not trusted JSON', () => {

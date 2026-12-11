@@ -1,7 +1,8 @@
 local scenario = {
   name = "orbital-v2",
-  capture = {before = 540, after = 15900},
-  result_at = 3910
+  capture = {before = 340},
+  result_at = 3910,
+  deadline = {before = 1800, complete = 15900}
 }
 local OWNER = "shm-orbital-logistics"
 local PREFIX = "⚙ Orbital Logistics — v2 "

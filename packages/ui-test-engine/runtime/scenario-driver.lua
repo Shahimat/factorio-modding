@@ -2,6 +2,11 @@ local options = require("run-options")
 local scenario = require("scenario")
 local locator = require("locator")
 local capture_host = require("capture-host")
+
+local HOST_OPEN_AT = 30
+local CHECKPOINT_AT = 120
+local DEFAULT_RESULT_AT = 240
+
 local player
 local simulation_scale
 local age = 0
@@ -11,8 +16,16 @@ local host_failed = false
 local observed = {}
 local targets = {}
 local drag_targets = {}
-local capture_at = scenario.capture or {before = 120, after = 420}
+local result_at = scenario.result_at or DEFAULT_RESULT_AT
 local actions = scenario.actions or {{locate_at = 120, click_at = 150, query = scenario.target}}
+local capture_before_at = scenario.capture and scenario.capture.before
+local deadline = scenario.deadline or {}
+
+assert(type(options.node_port) == "number", "[driver] the scenario backend requires the capture bridge")
+assert(capture_before_at == nil or (type(capture_before_at) == "number"
+  and capture_before_at > (scenario.before and CHECKPOINT_AT or 0) and capture_before_at < result_at),
+  "[driver] capture.before must lie after the checkpoint and before the result")
+assert(deadline.before == nil or capture_before_at ~= nil, "[driver] a before deadline requires capture.before")
 
 script.on_event(defines.events.on_gui_click, function(event)
   local element = event.element
@@ -31,7 +44,7 @@ local function emit(event)
   log("SHM_UI_TEST " .. helpers.table_to_json(event))
 end
 
-local host = options.capture_role and capture_host.new(options, emit) or nil
+local host = capture_host.new(options, emit)
 
 local function safely(source, callback)
   local ok, err = pcall(callback)
@@ -40,22 +53,6 @@ local function safely(source, callback)
     host_failed = true
     emit{type = "error", source = source, message = tostring(err) .. " [native events: " .. helpers.table_to_json(observed) .. "]"}
   end
-end
-
-local function capture(role)
-  assert(player.display_scale == options.display_scale, "Outer GUI display scale does not match the requested scale")
-  game.take_screenshot{
-    player = player,
-    path = "ui-test/" .. role .. ".png",
-    show_gui = true,
-    show_entity_info = false,
-    anti_alias = false,
-    force_render = true,
-    daytime = 0,
-    hide_clouds = true
-  }
-  game.set_wait_for_screenshots_to_finish()
-  emit{type = "capture", role = role}
 end
 
 local function with_scale_check(checks)
@@ -80,23 +77,25 @@ remote.add_interface("shm-ui-test-engine", {
       player.surface.daytime = 0
       player.surface.freeze_daytime = true
       player.hide_locked_prototypes_in_factoriopedia = false
-      if host then host.start(player) end
+      host.start(player)
     end)
   end,
   host_update = function()
     if not player or host_failed then return end
     safely("host", function()
       host_age = host_age + 1
-      if host_age == 30 then
+      if host_age == HOST_OPEN_AT then
         player.open_factoriopedia_gui(prototypes.entity["shm-ui-test-scene"])
-      elseif not host and host_age == capture_at.before then
-        capture("before")
-      elseif not host and host_age == capture_at.after then
-        capture("after")
-      elseif not host and host_age == capture_at.after + 1 then
-        emit{type = "complete"}
       end
-      if host then host.update() end
+      host.update()
+      if deadline.before and host_age == deadline.before and not host.saved("before") then
+        error("[capture] the before screenshot was not saved by host tick " .. deadline.before
+          .. ": the simulation is behind schedule or the bridge is down")
+      end
+      if deadline.complete and host_age == deadline.complete and not host.completed() then
+        error("[capture] the run did not complete by host tick " .. deadline.complete
+          .. ": the simulation is behind schedule")
+      end
     end)
   end,
   start = function()
@@ -121,13 +120,6 @@ remote.add_interface("shm-ui-test-engine", {
         end
       end
       emit{type = "started", scenario = scenario.name}
-      if options.capture_role == "before" then
-        emit{type = "result", checks = with_scale_check{
-          {name = "baseline GUI root is valid", expected = true, actual = player.gui.screen.valid}
-        }}
-        emit{type = "capture-request", role = "before"}
-        finished = true
-      end
     end)
   end,
   update = function()
@@ -183,7 +175,10 @@ remote.add_interface("shm-ui-test-engine", {
           if action.after then action.after(player) end
         end
       end
-      if age == 120 and scenario.before then
+      if capture_before_at and age == capture_before_at then
+        emit{type = "capture-request", role = "before"}
+      end
+      if age == CHECKPOINT_AT and scenario.before then
         if scenario.reference_title then
           local title = scenario.reference_title(player)
           local reference = player.gui.screen.add{type = "frame", style = "inside_shallow_frame_with_padding"}
@@ -193,9 +188,9 @@ remote.add_interface("shm-ui-test-engine", {
           reference.add{type = "label", caption = title.caption, style = title.style}
         end
         emit{type = "checkpoint", checks = with_scale_check(scenario.before(player)), frame = scenario.frame(player)}
-      elseif age == (scenario.result_at or 240) then
+      elseif age == result_at then
         emit{type = "result", checks = with_scale_check(scenario.checks(player, observed)), frame = scenario.frame and scenario.frame(player)}
-        if options.capture_role == "after" then emit{type = "capture-request", role = "after"} end
+        emit{type = "capture-request", role = "after"}
         finished = true
       end
     end)

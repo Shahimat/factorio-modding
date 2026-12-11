@@ -188,6 +188,7 @@ test('orbital-v2 registers the real mod and existing protocol without weakening 
     if (type === 'located') return { ...base, type, step: step!, position: { x: 200, y: 200 } };
     if (type === 'input') return { ...base, type, step: step!, action: 'mouse_click' };
     if (type === 'capture') return { ...base, type, role: step as 'before' | 'after' };
+    if (type === 'capture-request') return { ...base, type, role: step as 'before' | 'after' };
     if (type === 'started') return { ...base, type, scenario: 'orbital-v2' };
     if (type === 'checkpoint' || type === 'result') return {
       ...base, type, frame,

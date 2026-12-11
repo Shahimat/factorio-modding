@@ -1,0 +1,98 @@
+id: ui-test-engine-ready-complete
+namespace: platform
+components: [ui-test-engine]
+title: Orbital завершается по готовности сцены, а не по таймеру хоста
+summary: "INNER запрашивает оба снимка по готовности, OUTER служит их через UDP-мост; after и complete идут через несколько тиков хоста после result, таймеры хоста остались только запасными дедлайнами."
+feature_refs: [json-report, ready-complete, fail-fast]
+test_engine: >-
+  ui-test-engine, профили orbital и orbital-v2, Factorio 2.1.25 Linux x64.
+  Намеренный сбой — временно заниженный дедлайн сценария без коммита.
+scenarios:
+  - given: профиль orbital или orbital-v2, сцена прошла контрольную точку
+    when: INNER достигает возраста симуляции capture.before внутри тихого окна между шагами
+    then: >-
+      печатается `capture-request before`, OUTER через мост сохраняет before.png и
+      печатает `capture before` между checkpoint и следующим шагом при любой скорости
+      симуляции
+  - given: сцена напечатала result
+    when: INNER запрашивает снимок after
+    then: >-
+      OUTER сохраняет after.png и печатает `capture after`, Node командует complete;
+      оба события идут через несколько тиков хоста после result, а не по таймеру
+  - given: симуляция отстаёт сильнее запасного дедлайна
+    when: истекает scenario.deadline хоста
+    then: >-
+      событие error источника host с текстом «the simulation is behind schedule» и
+      FAIL; снимка посреди сцены нет
+  - given: симуляция замолчала между шагами
+    when: тишина превышает --stall-timeout
+    then: остановка stalled с последним шагом и последним событием в причине
+  - given: медленный старт или медленная, но принятая дедлайнами симуляция
+    when: профиль идёт до конца
+    then: >-
+      прогон завершается по готовности; у худшего сохранённого здорового orbital-v2
+      (result на 238,6 с после запуска) запас до --timeout 300 около 61 с вместо 15
+  - given: профили counter и gui-engine
+    when: идёт парный прогон
+    then: прежние трассы и вердикты, одна роль снимка на фазу
+  - given: снимок after сделан сразу после result и показывает состояние на result
+    when: оконный оракул сравнивает PNG
+    then: проверки изображения проходят так же, как с прежним поздним снимком
+  - given: workspace мода
+    when: выполняется npm run test:ui -w shm-orbital-logistics
+    then: тот же --timeout 180, что у корневого test:ui:orbital
+check: >-
+  node --test packages/ui-test-engine/tests/unit/scenario-runner.test.ts
+  packages/ui-test-engine/tests/unit/capture-state.test.ts
+  packages/ui-test-engine/tests/unit/udp-bridge.test.ts
+  packages/ui-test-engine/tests/unit/protocol.test.ts
+  packages/ui-test-engine/tests/unit/profiles.test.ts
+  packages/ui-test-engine/tests/unit/process.test.ts
+  packages/ui-test-engine/tests/unit/lua-spec.test.ts;
+  в игре — npm run test:ui:orbital, npm run test:ui:orbital-v2 и их --negative
+verified: true
+verified_at: "2026-12-11"
+verified_note: >-
+  Factorio 2.1.25 Linux x64, GUI scale 1, прогоны 2026-12-11. В игре orbital и
+  orbital-v2 завершаются по рукопожатию: запрос before → снимок за 0,3 с,
+  result → capture after → complete за 0,3 с; в игре orbital идёт 39 с вместо 70,
+  orbital-v2 — 102 с вместо 285. Оконный оракул с ранним after прошёл в обоих
+  профилях (collapsed content area is cleared — 100%). --negative обоих профилей
+  даёт FAIL по утверждениям при завершённом рукопожатии и обоих PNG. Намеренно
+  заниженный дедлайн (600 тиков) даёт FAIL native host с названной причиной.
+  Без игры: рукопожатие по настоящему UDP loopback, дедлайны хоста на заглушках и
+  повтор 13 сохранённых PASS-прогонов текущего сценария. Границы: реальное
+  отставание симуляции сверх дедлайна не воспроизводилось — проверено заниженным
+  дедлайном; запас до таймаута для самой медленной сохранённой симуляции (около
+  61 с у orbital-v2) оценён по журналам, в игре orbital-v2 шёл при обычной скорости.
+evidence:
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-7I3lya/report.json
+    result: "orbital: PASS, код 0, 38 с — capture-request before на +29,4 с, capture before на +29,7 с, result на +36,8 с, capture after и complete на +37,1 с; оконный оракул с ранним after пройден."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-RzlsgJ/report.json
+    result: "npm run test:ui -w shm-orbital-logistics: PASS, код 0, 38 с; командная строка с --timeout 180, result на +35,9 с, capture after на +36,2 с."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-Ds6iYx/report.json
+    result: "npm run test:ui:orbital: PASS, код 0, 39 с — capture-request before на +30,7 с, capture before на +31,1 с, result на +38,1 с, capture after на +38,4 с; 61 проверка пройдена."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-TqRcnV/report.json
+    result: "orbital-v2: PASS, код 0, 102 с — capture before на +23,1 с, result на +100,1 с, capture after на +100,4 с; 188 утверждений результата и проверки изображения пройдены."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-JBGfp9/report.json
+    result: "orbital --negative: FAIL, код 1 — row collapsed: expected false, actual true и card content visibly changes: 0 changed content pixels; рукопожатие завершено, native lifecycle пройден."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-OyoOg8/report.json
+    result: "orbital-v2 --negative: FAIL, код 1 — supply planet removes the planet request group: expected false, actual true; рукопожатие завершено, native lifecycle пройден."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-VvBGiv/report.json
+    result: "Порог бездействия занижен до 2 с, ниже здоровой паузы: FAIL, код 1 — stalled с последним шагом hub-name (located +19.1s, input +19.2s) и silent for 2.0 s."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-gy3dA1/report.json
+    result: "Временно заниженный deadline.complete = 600: FAIL, код 1, 27 с — native host: [capture] the run did not complete by host tick 600: the simulation is behind schedule; снимок after не сделан."
+  - date: "2026-11-28"
+    source: .work/ui-test-engine/run-GsUHiO/report.json
+    result: "До перевода: таймерный capture after на тике хоста 15 900 пришёл посреди сцены, симуляция была на input:proxy — FAIL native lifecycle и «missing production frame geometry»; повтор — run-Us3ASR."
+  - date: "2026-12-10"
+    source: .work/ui-test-engine/run-BsMx8w/report.json
+    result: "До перевода: при симуляции 18,5 тик/с таймерный capture before пришёл сразу после input:hub-name — 7 провалов (lifecycle и шесть проверок изображения) при верных 54 проверках состояния."

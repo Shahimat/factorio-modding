@@ -25,12 +25,13 @@ scenarios:
 test_engine: >-
   ui-test-engine, обычные одиночные карты с рабочей копией мода. Запись — графическая Factorio
   на отдельном X11-дисплее; чтение — отдельный --test-save для каждого ZIP. Действия редактора
-  подаются через dispatch на настоящих LuaGuiElement, системное меню сохранения — через xdotool.
+  подаются через dispatch на настоящих LuaGuiElement, системное меню сохранения — через xdotool
+  с проверкой эффекта каждого шага (ui-engine-save-load-steps).
 check: |
   npm run test:ui:orbital-save-load
   npm run test:ui:orbital-save-load -- --negative
 verified: true
-verified_at: "2026-12-07"
+verified_at: "2026-12-11"
 verified_note: >-
   Factorio 2.1.25 Linux x64, Space Age. Эталон проверен до записи, на первом игровом тике
   после загрузки без повторного создания назначений и ещё через 60 тиков. Проверяются данные
@@ -43,6 +44,15 @@ evidence:
   - date: "2026-12-07"
     source: run-save-load-GxU9Zw
     result: Оба ZIP записаны; при обеих загрузках получена Глеба вместо Вулкана в поле «Куда» назначения №1, код команды 1. Повтор — run-save-load-BdaVSP.
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-save-load-wMi9dy/report.json
+    result: "Обе записи и обе холодные загрузки с проверкой каждого шага xdotool: PASS, код команды 0."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-save-load-gsvsM4/report.json
+    result: >-
+      Негативный контроль с проверкой шагов xdotool: обе загрузки FAIL на
+      несовпадении «Куда» назначения №1 (ожидался Вулканус, получена Глеба), код
+      команды 1.
   - date: "2026-12-10"
     source: run-save-load-9wmHjL
     result: >-

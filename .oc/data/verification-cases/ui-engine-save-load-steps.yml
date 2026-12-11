@@ -1,0 +1,68 @@
+id: ui-engine-save-load-steps
+namespace: platform
+components: [ui-test-engine]
+title: Каждый шаг xdotool набора save-load подтверждается своим эффектом
+summary: "Ручная запись через меню игры идёт по шагам с ожиданием эффекта до 5 с: промах или отказ инструмента даёт FAIL с именем шага и причиной, здоровые запись и чтение проходят."
+feature_refs: [xdotool-step-checks, fail-fast]
+test_engine: >-
+  ui-test-engine, набор save-load на обычной карте, Factorio 2.1.25 Linux x64,
+  отдельный дисплей Xwayland, ImageMagick import. Намеренный промах — временная
+  координата клика без коммита.
+scenarios:
+  - given: окно игры на отдельном дисплее стенда, фикстура печатает маркер ready
+    when: выполняется ручная запись через меню игры
+    then: >-
+      окно получает фокус, Escape открывает меню игры, клик по Save game открывает диалог,
+      в поле Save as вводится имя, Return закрывает диалог; каждый эффект подтверждён —
+      кадром окна либо ответом xdotool о фокусе, — запись завершена, набор даёт PASS
+  - given: Escape не открыл меню, клик пришёлся в другую кнопку, ввод не дошёл до поля или диалог не закрылся
+    when: эффект не виден за 5 с
+    then: >-
+      FAIL с именем шага в проверке вида `xdotool step "open-save-dialog"`, последний
+      подтверждённый шаг в диагностике; если кадр снят — файл
+      `manual-write-step-<шаг>.png` в каталоге прогона; следующие шаги не выполняются
+  - given: инструмент отказал — xdotool не ответил или кадр окна не получен
+    when: выполняется действие или проверка шага
+    then: >-
+      FAIL с именем шага и текстом ошибки инструмента; кадр не обещается, когда он
+      не записан; при отказе съёмки ни один клик не отправляется
+  - given: на машине нет инструмента съёмки кадра окна
+    when: запускается набор save-load
+    then: FAIL до запуска игры с сообщением о недостающем ImageMagick import
+  - given: набор запущен с --negative
+    when: шаги записи проходят, а реестр назначений после загрузки не совпадает
+    then: FAIL в проверках загрузки; проверка шагов не затронута
+check: >-
+  node --test packages/ui-test-engine/tests/unit/x-steps.test.ts;
+  node mods/shm-orbital-logistics/tests/ui/depot-run.ts --self-test;
+  в игре — npm run test:ui:orbital-save-load и npm run test:ui:orbital-save-load -- --negative
+verified: true
+verified_at: "2026-12-11"
+verified_note: >-
+  Factorio 2.1.25 Linux x64, Xwayland в сеансе Wayland, ImageMagick import, окно 1280×720,
+  GUI scale 1, локаль en. Без игры: 10 Node-регрессий — предикаты кадров, порядок шагов,
+  промах каждого шага и отказ инструмента инжекцией результатов xdotool и кадров, текст
+  отказа без несуществующего кадра. В игре 2026-12-11 на финальном коде: набор с проверкой
+  шагов — PASS; --negative — FAIL в проверках загрузки при пройденных шагах; намеренный
+  промах временной координатой на Load game — FAIL с именем шага за 5 с, кадр показывает
+  диалог Load game. Отказ самого инструмента в игре не вызывался — только регрессиями.
+  Причина двух сохранённых промахов unknown: журнал между ready и watchdog пуст, снимка
+  экрана нет; теперь такой промах назван шагом. Xvfb на машине нет — под Xvfb, другими
+  GUI scale и локалями набор не запускался; опорные точки кадра сняты с меню и диалога
+  Factorio 2.1 для этих размера и масштаба.
+evidence:
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-save-load-wMi9dy/report.json
+    result: "Финальный код, проверка шагов: PASS, код 0, 35 с; все шаги ручной записи подтверждены, обе записи и обе холодные загрузки."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-save-load-gsvsM4/report.json
+    result: "--negative: FAIL, код 1 — registry assignment 1 To: expected vulcanus, got gleba в обеих загрузках; шаги записи пройдены."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-save-load-xZxFBr/report.json
+    result: "Намеренный промах (временная координата y=350 вместо 393): FAIL, код 1 — `manual: xdotool step \"open-save-dialog\"`, эффект не виден за 5 с; кадр manual-write-step-open-save-dialog.png показывает диалог Load game."
+  - date: "2026-12-11"
+    source: .work/ui-test-engine/run-save-load-4KJSbu/report.json
+    result: "Набор как есть, до проверки шагов, с диагностикой быстрого отказа: PASS, код 0, 35 с — промах нестабилен."
+  - date: "2026-12-10"
+    source: .work/ui-test-engine/run-save-load-bCPzkt/report.json
+    result: "Промах до проверки шагов: после ready на 41-й секунде журнал пуст до watchdog на 240-й секунде, клики шли вслепую; повтор — run-save-load-ykyzra."

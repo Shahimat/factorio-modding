@@ -223,7 +223,7 @@ export function checkTrace(events: readonly NativeEvent[], runId: string, profil
   if (profile?.specSource !== undefined) return checkSpecTrace(events, runId, profile.name);
   const checks: Check[] = [];
   const order = events.filter((event) => event.type !== 'error').map((event) =>
-    event.type === 'capture' ? `capture:${event.role}` :
+    event.type === 'capture' || event.type === 'capture-request' ? `${event.type}:${event.role}` :
       (event.type === 'located' || event.type === 'input') && event.step !== undefined ? `${event.type}:${event.step}` : event.type);
   const expected = profile?.order ?? ['started', 'capture:before', 'located', 'input', 'result', 'capture:after', 'complete'];
   checks.push({ name: 'native lifecycle', passed: JSON.stringify(order) === JSON.stringify(expected), detail: order.join(' → ') || 'no events' });

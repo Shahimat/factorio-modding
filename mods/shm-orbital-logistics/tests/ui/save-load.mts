@@ -1,19 +1,42 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { writeFileSync } from 'node:fs';
 import { mkdir, open, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-import { runProcess } from '../../../../packages/ui-test-engine/src/process.ts';
+import { PNG } from 'pngjs';
+
+import { RunJournal, completedCleanly, describeStop, noComplaints, stopDiagnosis } from '../../../../packages/ui-test-engine/src/journal.ts';
+import { NO_EVENT_TIMEOUT_MS, STALL_TIMEOUT_MS } from '../../../../packages/ui-test-engine/src/options.ts';
+import { runProcess, type LineProgress, type ProcessResult } from '../../../../packages/ui-test-engine/src/process.ts';
 import type { Check } from '../../../../packages/ui-test-engine/src/protocol.ts';
+import { blockingClock, captureWindow, hasWindowCapture, runSteps, saveGameSteps, stepFailureDetail, type Step, type StepFailure, type XdTools } from '../../../../packages/ui-test-engine/src/x-steps.ts';
 
 type SaveKind = 'manual' | 'autosave';
+
+/** The writer is accepted only for a protocol `complete` with nothing left to report: a fatal journal line fails it even after the verdict. */
+export function writerSucceeded(writer: ProcessResult, ready: boolean, bytes: number): boolean {
+  return ready && completedCleanly(writer) && noComplaints(writer) && bytes > 0;
+}
+
+/** The reader ends by itself with exit code 0 after its marker and nothing left to report. */
+export function readerSucceeded(reader: ProcessResult, verified: boolean): boolean {
+  return verified && reader.reason === 'exit' && reader.code === 0 && noComplaints(reader);
+}
+
+/** A fixture marker is the protocol activity of this probe: it keeps the journal and cancels the no-event bound. */
+function mark(journal: RunJournal, progress: LineProgress, label: string): void {
+  journal.record({ label, elapsedMs: progress.elapsedMs });
+  progress.activity();
+}
 
 // Only this probe's game receives input. Never fall back to the user's active X11 display.
 async function withTestDisplay(output: string, run: (env: NodeJS.ProcessEnv) => Promise<void>): Promise<void> {
   if (process.platform !== 'linux') throw new Error('The single-player Save game dialog test requires Linux/X11');
   execFileSync('xdotool', ['-v'], { stdio: 'ignore' });
+  if (!hasWindowCapture()) throw new Error('Step verification needs ImageMagick `import` to capture the game window');
   const xvfb = !spawnSync('Xvfb', ['-help'], { stdio: 'ignore' }).error;
   if (!xvfb && !process.env['WAYLAND_DISPLAY']) throw new Error('Install Xvfb or run with Xwayland in a Wayland session');
   const log = await open(join(output, 'display.log'), 'wx');
@@ -47,15 +70,41 @@ async function withTestDisplay(output: string, run: (env: NodeJS.ProcessEnv) => 
   }
 }
 
-function saveFromMenu(env: NodeJS.ProcessEnv): void {
+interface MissedStep {
+  readonly failure: StepFailure;
+  /** File name of the last frame captured during the failed step; undefined when the capture itself failed. */
+  readonly frame: string | undefined;
+}
+
+/** Every xdotool step of the Save game menu is confirmed by its effect; a miss ends the sequence with its name, cause and the frame if one was captured. */
+function saveFromMenu(env: NodeJS.ProcessEnv, output: string, journal: RunJournal, progress: LineProgress): MissedStep | undefined {
   const xdo = (...args: string[]) => execFileSync('xdotool', args, { env, encoding: 'utf8', timeout: 5000 }).trim();
   const window = xdo('search', '--sync', '--onlyvisible', '--name', '^Factorio(: Space Age)? 2\\.1\\.');
   if (!/^\d+$/.test(window)) throw new Error('Expected exactly one Factorio window on the test display');
-  // English game menu, 1280×720, UI scale 1. Save game focuses the filename field.
-  xdo('windowfocus', '--sync', window, 'key', 'Escape', 'sleep', '0.5',
-    'mousemove', '--window', window, '640', '393', 'click', '1', 'sleep', '0.5', 'key', 'ctrl+a');
-  xdo('type', 'orbital-manual');
-  xdo('key', 'Return');
+  let latest: PNG | undefined;
+  const tools: XdTools = { xdo, frame: () => (latest = captureWindow(window, env))};
+  const startedAt = performance.now() - progress.elapsedMs;
+  const steps = saveGameSteps(tools, window, 'orbital-manual').map((step): Step => ({
+    ...step,
+    act: () => {
+      latest = undefined;
+      step.act();
+    },
+    verify: () => {
+      const shown = step.verify();
+      if (shown) {
+        journal.record({ label: `xdotool ${step.name}`, elapsedMs: performance.now() - startedAt, step: step.name, input: true });
+        progress.activity();
+      }
+      return shown;
+    },
+  }));
+  const failure = runSteps(steps, blockingClock());
+  if (failure === undefined) return undefined;
+  if (latest === undefined) return { failure, frame: undefined };
+  const frame = `manual-write-step-${failure.step}.png`;
+  writeFileSync(join(output, frame), PNG.sync.write(latest));
+  return { failure, frame };
 }
 
 export async function runSaveLoad(binary: string, output: string, timeoutMs: number, negative: boolean, version: string): Promise<number> {
@@ -72,43 +121,60 @@ export async function runSaveLoad(binary: string, output: string, timeoutMs: num
     const filename = kind === 'manual' ? 'orbital-manual.zip' : '_autosave-orbital.zip';
     const archive = join(output, 'saves', filename);
     let ready = false;
+    let missed: MissedStep | undefined;
+    const journal = new RunJournal();
     const writer = await runProcess({
-      binary, cwd: output, env, timeoutMs,
+      binary, cwd: output, env, timeoutMs, noEventMs: NO_EVENT_TIMEOUT_MS, stallMs: STALL_TIMEOUT_MS,
       args: [...args, '--disable-audio', '--window-size', '1280x720', '--load-scenario', `shm-ui-test-engine/${kind}`],
-      onLine(line) {
+      onLine(line, progress) {
         if (line.endsWith(`${marker} ready`)) {
           if (ready) throw new Error('Fixture was seeded twice');
           ready = true;
-          if (kind === 'manual') saveFromMenu(env);
+          mark(journal, progress, 'ready');
+          if (kind === 'manual') missed = saveFromMenu(env, output, journal, progress);
         }
-        if (ready && line.endsWith('Saving finished')) return 'complete';
-        if (line.includes('OL-GUI-ERROR') || line.includes('Error while running event')) return 'native-error';
+        if (missed !== undefined) return 'native-error';
+        if (ready && line.endsWith('Saving finished')) {
+          mark(journal, progress, 'saving finished');
+          return 'complete';
+        }
         return undefined;
       },
     });
     await writeFile(join(output, `${kind}-write.log`), writer.log);
     if (writer.reason === 'interrupted') throw new Error(`Interrupted while writing ${filename}`);
     const file = await stat(archive).catch(() => undefined);
-    const written = ready && writer.reason === 'complete' && writer.diagnostics.length === 0
-      && (writer.code === 0 || writer.signal === 'SIGTERM') && file?.isFile() === true && file.size > 0;
+    const bytes = file?.isFile() === true ? file.size : 0;
+    if (missed !== undefined) {
+      checks.push({ name: `${kind}: xdotool step "${missed.failure.step}"`, passed: false,
+        detail: stepFailureDetail(missed.failure, missed.frame) });
+    }
+    const written = writerSucceeded(writer, ready, bytes);
     checks.push({ name: `${kind}: configured editor and wrote ${filename}`, passed: written,
-      detail: [writer.reason, `${file?.size ?? 0} bytes`, ...writer.diagnostics, `${kind}-write.log`].join('; ') });
+      detail: written ? `complete; ${bytes} bytes; ${kind}-write.log`
+        : describeStop(stopDiagnosis(writer, journal), [`${bytes} bytes`, ...writer.diagnostics, `${kind}-write.log`]) });
     if (!written) return;
 
     let verified = false;
+    const loadJournal = new RunJournal();
     const reader = await runProcess({
-      binary, cwd: output, timeoutMs, args: [...args, '--test-save', archive, '--test-arg', kind],
-      onLine(line) {
+      binary, cwd: output, timeoutMs, noEventMs: NO_EVENT_TIMEOUT_MS, stallMs: STALL_TIMEOUT_MS,
+      args: [...args, '--test-save', archive, '--test-arg', kind],
+      onLine(line, progress) {
+        if (line.includes(marker)) mark(loadJournal, progress, line.slice(line.indexOf(marker)));
         if (line.endsWith(`${marker} verified`)) verified = true;
         return undefined;
       },
     });
     await writeFile(join(output, `${kind}-load.log`), reader.log);
     if (reader.reason === 'interrupted') throw new Error(`Interrupted while loading ${filename}`);
-    const passed = verified && reader.reason === 'exit' && reader.code === 0 && reader.diagnostics.length === 0;
+    const passed = readerSucceeded(reader, verified);
+    // The game names a raised handler on the next line after the fatal one.
     const failure = reader.log.match(/Error while running event[^\n]*\n([^\n]+)/)?.[1];
     checks.push({ name: `${kind}: cold-loaded registry, hub filters and editor`, passed,
-      detail: [`${reader.reason} (code ${reader.code})`, failure, ...reader.diagnostics, `${kind}-load.log`].filter(Boolean).join('; ') });
+      detail: passed ? `exit (code 0); ${kind}-load.log`
+        : describeStop(stopDiagnosis(reader, loadJournal),
+          [failure, ...reader.diagnostics, `${kind}-load.log`].filter((fact): fact is string => fact !== undefined)) });
   }
 
   try {

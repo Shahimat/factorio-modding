@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { BUILTINS, isScenarioName, markerPoints, modList, profileFor, runOptions } from '../../src/profiles.ts';
+import { BUILTINS, captureRolesOf, isScenarioName, markerPoints, modList, profileFor, runOptions } from '../../src/profiles.ts';
 import { isExcludedFromPack } from '../../../../tools/lib/pack-filter.ts';
 
 test('counter stays base-only while orbital loads the real mod and installed expansion', () => {
@@ -50,8 +50,10 @@ test('only registered scenarios are accepted; run options are local generated Lu
   assert.match(runOptions(profileFor('counter'), 'run-test', false), /viewport=nil/);
   assert.deepEqual(markerPoints({ width: 1920, height: 1080 }), [{ x: 64, y: 0 }, { x: 1896, y: 1056 }]);
   assert.throws(() => runOptions(profileFor('counter'), 'bad"; code()', false), /\[profile\]/);
-  assert.match(runOptions(profileFor('counter'), 'run-phase', false, 1, {role: 'before', nodePort: 12345}), /capture_role="before", node_port=12345/);
-  assert.throws(() => runOptions(profileFor('counter'), 'run-phase', false, 1, {role: 'before', nodePort: 0}), /\[profile\]/);
+  assert.match(runOptions(profileFor('counter'), 'run-phase', false, 1, {roles: ['before'], nodePort: 12345}), /capture_role="before", node_port=12345/);
+  assert.match(runOptions(profileFor('orbital'), 'run-both', false, 1, {roles: ['before', 'after'], nodePort: 12345}), /capture_roles=\{"before", "after"\}, node_port=12345/);
+  assert.throws(() => runOptions(profileFor('counter'), 'run-phase', false, 1, {roles: ['before'], nodePort: 0}), /\[profile\]/);
+  assert.throws(() => runOptions(profileFor('counter'), 'run-phase', false, 1, {roles: [], nodePort: 12345}), /\[profile\]/);
 });
 
 test('the simulation setup adapter and debug marker stay outside the release archive', () => {
@@ -66,13 +68,25 @@ test('the orbital profile keeps one event order on a fast and a slow simulation'
   // The ring profile is retired with the planet ring: the route draws every
   // stop as the same slot button.
   assert.equal(isScenarioName('orbital-ring'), false);
-  // The before capture waits for the checkpoint and lands before the
-  // collapse and the result on both speeds.
-  assert.ok(profile.order.indexOf('checkpoint') < profile.order.indexOf('capture:before'));
-  assert.ok(profile.order.indexOf('capture:before') < profile.order.indexOf('located:collapse'));
-  assert.ok(profile.order.indexOf('capture:before') < profile.order.indexOf('result'));
+  // Regression: host-tick captures landed inside the scene when the simulation
+  // was slow. INNER now asks for the before capture inside the quiet window
+  // after the checkpoint and before the collapse, whatever the simulation speed.
+  const at = (name: string): number => profile.order.indexOf(name);
+  assert.ok(at('checkpoint') < at('capture-request:before'));
+  assert.ok(at('input:q-release') < at('capture-request:before'));
+  assert.ok(at('capture-request:before') < at('capture:before'));
+  assert.ok(at('capture:before') < at('located:collapse'));
+  assert.ok(at('capture:before') < at('result'));
+  assert.deepEqual(profile.order.slice(at('result')), ['result', 'capture-request:after', 'capture:after', 'complete']);
   const v2 = profileFor('orbital-v2');
-  assert.ok(v2.order.indexOf('checkpoint') < v2.order.indexOf('capture:before'));
-  assert.ok(v2.order.indexOf('capture:before') < v2.order.indexOf('located:select-depot'));
-  assert.ok(v2.order.indexOf('result') < v2.order.indexOf('capture:after'));
+  const v2at = (name: string): number => v2.order.indexOf(name);
+  assert.ok(v2at('checkpoint') < v2at('capture-request:before'));
+  assert.ok(v2at('capture-request:before') < v2at('capture:before'));
+  assert.ok(v2at('capture:before') < v2at('located:select-depot'));
+  assert.deepEqual(v2.order.slice(v2at('result')), ['result', 'capture-request:after', 'capture:after', 'complete']);
+  // Both screenshots come from one process; a spec phase asks for its single role.
+  assert.deepEqual(captureRolesOf(profile), ['before', 'after']);
+  assert.deepEqual(captureRolesOf(v2), ['before', 'after']);
+  assert.deepEqual(captureRolesOf(profileFor('counter')), ['after']);
+  assert.deepEqual(captureRolesOf(profileFor('gui-engine')), ['after']);
 });

@@ -9,9 +9,10 @@ import { prepareProfileFiles } from './profile-files.ts';
 import { runProcess, type ProcessResult } from './process.ts';
 import { runOptions, type Profile } from './profiles.ts';
 import { runConfigIniText } from './run-config.ts';
-import { checkTerminalTrace, parseEvent, type Check, type NativeEvent } from './protocol.ts';
+import { checkTerminalTrace, type Check, type NativeEvent } from './protocol.ts';
 import { openCaptureBridge } from './udp-bridge.ts';
 import type { CaptureRole } from './capture-state.ts';
+import { RunJournal, completedCleanly, processChecks, protocolLine, stopDiagnosis, type StopDiagnosis } from './journal.ts';
 import { checkImages, crop, type FrameProof, type Raster } from './visual.ts';
 
 interface Phase {
@@ -21,6 +22,8 @@ interface Phase {
   readonly checks: Check[];
   readonly process: ProcessResult;
   readonly png: string;
+  /** Present when the phase process did not end by its own protocol verdict. */
+  readonly diagnosis?: StopDiagnosis;
 }
 
 async function phase(repository: string, profile: Profile, options: Options, binary: string, readData: string, parent: string, role: CaptureRole): Promise<Phase> {
@@ -30,37 +33,32 @@ async function phase(repository: string, profile: Profile, options: Options, bin
   const bridge = await openCaptureBridge(runId, role);
   try {
     const mods = await prepareProfileFiles(repository, profile, output,
-      runOptions(profile, runId, options.negative, options.displayScale, {role, nodePort: bridge.nodePort}), role);
+      runOptions(profile, runId, options.negative, options.displayScale, {nodePort: bridge.nodePort, roles: [role]}), role);
     await writeFile(join(output, 'steam_appid.txt'), `${STEAM_APP_ID}\n`);
     const config = join(output, 'config.ini');
     await writeFile(config, runConfigIniText(readData, output, options.displayScale));
     const events: NativeEvent[] = [];
+    const journal = new RunJournal();
     const result = await runProcess({
       binary,
       args: ['--config', config, '--mod-directory', mods, '--enable-lua-udp', String(bridge.gamePort),
         '--disable-audio', '--window-size', profile.window, '--load-scenario', 'shm-ui-test-engine/host'],
-      cwd: output, timeoutMs: options.timeoutMs,
-      onLine(line) {
-        const event = parseEvent(line);
-        if (event === undefined) return undefined;
-        if (event.run_id !== runId) throw new Error('[protocol] wrong terminal-phase identity');
-        events.push(event);
-        bridge.observe(event);
-        if (event.type === 'test-end') console.log(`${role}: ${event.passed ? 'PASS' : 'FAIL'} ${event.name} (${event.checks.length} assertions)${event.error === undefined ? '' : `: ${event.error}`}`);
-        else if (event.type === 'capture') console.log(`${role}: capture saved by OUTER host`);
-        if (event.type === 'error') return 'native-error';
-        return event.type === 'complete' ? 'complete' : undefined;
-      },
+      cwd: output, timeoutMs: options.timeoutMs, noEventMs: options.noEventTimeoutMs, stallMs: options.stallTimeoutMs,
+      onLine: protocolLine(journal, runId, {
+        label: role, phase: `the ${role} phase`,
+        observe: (event) => { events.push(event); bridge.observe(event); },
+      }),
     });
     await writeFile(join(output, 'process.log'), result.log);
     const checks: Check[] = [
-      {name: 'process completed', passed: result.reason === 'complete' && (result.code === 0 || result.signal === 'SIGTERM'),
-        detail: `${result.reason}; code=${result.code}; signal=${result.signal}`},
-      ...result.diagnostics.map((detail) => ({name: 'process diagnostic', passed: false, detail})),
+      ...processChecks(result, journal),
       ...[...bridge.errors].map((detail) => ({name: 'UDP transport', passed: false, detail})),
       ...checkTerminalTrace(events, runId, profile.name, role, profile.specSource !== undefined),
     ];
-    return {role, runId, events, checks, process: result, png: join(output, 'script-output', 'ui-test', `${role}.png`)};
+    return {
+      role, runId, events, checks, process: result, png: join(output, 'script-output', 'ui-test', `${role}.png`),
+      ...(completedCleanly(result) ? {} : { diagnosis: stopDiagnosis(result, journal) }),
+    };
   } finally {
     await bridge.close();
   }
@@ -75,7 +73,8 @@ async function saveCrop(output: string, role: CaptureRole, image: Raster, proof:
   await writeFile(join(output, `${role}-ui.png`), PNG.sync.write(png));
 }
 
-/** Baseline and main have clean independent worlds; neither resumes after a PNG request. */
+/** Baseline and main have clean independent worlds; neither resumes after a PNG request.
+ * The main phase runs only after a baseline that ended by its own protocol verdict. */
 export async function runPairedCaptures(repository: string, profile: Profile, options: Options, binary: string, readData: string, version: string, output: string, runPhase: typeof phase = phase): Promise<number> {
   console.log(`Factorio ${version}; ${profile.name}; GUI scale ${options.displayScale}${options.negative ? ' (negative case)' : ''}; isolated before/after phases`);
   console.log(`Артефакты: ${relative(repository, output)}`);
@@ -90,7 +89,9 @@ export async function runPairedCaptures(repository: string, profile: Profile, op
     await writeFile(join(output, 'process.log'), phases.map((item) => `PHASE ${item.role}\n${item.process.log}`).join('\n'));
     try { await copyFile(result.png, join(imagesDirectory, `${role}.png`)); }
     catch (cause: unknown) { checks.push({name: `${role}: screenshot exists`, passed: false, detail: String(cause)}); }
-    if (result.process.reason === 'interrupted') break;
+    // Without the baseline PNG the run cannot pass: a crashed, stalled or
+    // interrupted baseline must not spend another full deadline on main.
+    if (result.process.reason !== 'complete') break;
   }
   let images: {before: FrameProof; after: FrameProof} | undefined;
   try {
@@ -113,6 +114,7 @@ export async function runPairedCaptures(repository: string, profile: Profile, op
     phases: phases.map((item) => ({
       role: item.role, runId: item.runId, checks: item.checks, events: item.events,
       process: {reason: item.process.reason, code: item.process.code, signal: item.process.signal},
+      ...(item.diagnosis === undefined ? {} : { diagnosis: item.diagnosis }),
     })),
     artifacts: {before: 'script-output/ui-test/before.png', after: 'script-output/ui-test/after.png', log: 'process.log'},
   };

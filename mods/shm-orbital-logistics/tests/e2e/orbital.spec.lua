@@ -1,7 +1,8 @@
 local scenario = {
   name = "orbital",
-  capture = {before = 580, after = 3200},
-  result_at = 700
+  capture = {before = 465},
+  result_at = 700,
+  deadline = {before = 2200, complete = 3200}
 }
 local platform_index
 local negative

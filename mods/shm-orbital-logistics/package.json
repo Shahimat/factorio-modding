@@ -5,6 +5,6 @@
   "factorioLibraries": ["gui-engine"],
   "scripts": {
     "test": "node ../../tools/lua-test.ts .",
-    "test:ui": "node ../../packages/ui-test-engine/src/cli.ts --scenario orbital"
+    "test:ui": "node ../../packages/ui-test-engine/src/cli.ts --scenario orbital --timeout 180"
   }
 }

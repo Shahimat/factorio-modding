@@ -21,7 +21,8 @@ async function close(socket: Socket): Promise<void> {
   });
 }
 
-export async function openCaptureBridge(runId: string, role: CaptureRole) {
+/** `roles` lists the screenshots INNER requests in this isolated world, one for a spec phase. */
+export async function openCaptureBridge(runId: string, roles: CaptureRole | readonly CaptureRole[]) {
   const socket = createSocket('udp4');
   const reservation = createSocket('udp4');
   const errors = new Set<string>();
@@ -33,7 +34,7 @@ export async function openCaptureBridge(runId: string, role: CaptureRole) {
     const gamePort = await bind(reservation);
     await close(reservation);
     socket.on('error', (err) => errors.add(err.message));
-    const state = new CaptureSequence(runId, role);
+    const state = new CaptureSequence(runId, roles);
     const send = (): void => {
       if (closed || pending === undefined) return;
       socket.send(JSON.stringify(pending), gamePort, '127.0.0.1', (err) => {
