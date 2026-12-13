@@ -36,6 +36,7 @@ const PERF_MEAN_BUDGET_MS = 1;
 const PERF_SLICE_MEAN_BUDGET_MS = 2;
 const PERF_SLICE_BUDGET_MS = 4;
 const PERF_SLICE_SLOW_SHARE = 0.05;
+const ECHOED_JOURNAL = ['ASSIGNMENT_ACCEPTANCE ', 'ASSIGNMENT_PROBE ', 'OL_PERF upgrade'] as const;
 
 /** The limits in the help are the engine constants, not copies of them. */
 async function usageText(): Promise<string> {
@@ -43,7 +44,7 @@ async function usageText(): Promise<string> {
   const { FATAL_GRACE_MS } = await import('../../../../packages/ui-test-engine/src/process.ts');
   return `Usage: node mods/shm-orbital-logistics/tests/ui/depot-run.ts [options]
   --suite assignments|perf|save-load  Scope (default: assignments)
-  --negative                     Remove donor iron (assignments) or change To before saving (save-load)
+  --negative                     Change the minimum instead of the name of an assignment and remove a marked section before the recovery (assignments) or change To, the number in the probe section signal-0 and the marker of one service section before saving (save-load); for the cleanup cases: a stray obsolete section beside the named ones, the injected hub failure kept armed, the setting left on, the depot's registry record forgotten, the reserve's hub filled and a section of a name that does not parse unlinked; the upgrade save keeps the cleanup flag, so the first tick runs no cleanup and the run count stays at zero
   --timeout <seconds>             Watchdog (30–900, default: 240). A run without a single protocol event
                                   stops after ${NO_EVENT_TIMEOUT_MS / 1000} s, one silent for ${STALL_TIMEOUT_MS / 1000} s after its first event, and a fatal
                                   journal line ${FATAL_GRACE_MS / 1000} s after it appears
@@ -52,11 +53,35 @@ async function usageText(): Promise<string> {
 
  assignments: planet exchange by vanilla logistics and platform exchange by the mod's cargo pods.
               assignment-world.lua checks the production mod against .oc/data/specs/orbital-assignment-logic.yml,
-              including the physical balance of iron on the ordinary map.
+              including the physical balance of iron on the ordinary map. Its section probes P3-P14 read
+              the engine's logistic sections and print the values as ASSIGNMENT_PROBE journal lines;
+              the marker cases check slot 1 of every service section, the slot write counter,
+              repair, the seeded 1.0.3 state, unnamed sections with an unchanged force group list,
+              recovery from markers after a lost registry and the request planet edited in the hub.
+              The cleanup cases dress the 1.0.3 state (named service sections, groups without sections,
+              foreign members, obsolete roles, a service name that does not parse) and check the
+              one-time cleanup through debug_migrate, the failure on one hub with its retry on the
+              first tick, the switched-off setting and the cargo flow after the cleanup; their negative
+              controls add a stray obsolete section, keep the injected hub failure armed, leave the
+              setting on, forget the registry record of the depot, fill the hub of the reserve and
+              unlink the section of a name that does not parse.
  perf:        perf-world.lua measures the production handlers on 300 platforms on one orbit.
                Saturated and idle windows: mean mod time ≤ 1 ms/tick, mean slice ≤ 2 ms,
                ≤ 5% of slices over 4 ms. Pod launches are counted over each window.
- save-load:   Single-player Save game dialog and autosave; cold-load each ZIP and check registry and editor.
+               At the end every platform gets a second assignment and is dressed into the old scheme:
+               the one-time cleanup, the migration of an already cleaned map and the migration from
+               the old scheme are logged as OL_PERF upgrade-cleanup, upgrade-rewrite and
+               upgrade-migrate (window once).
+ save-load:   Single-player Save game dialog and autosave; cold-load each ZIP and check registry, editor and
+              service sections read by their markers, with no slot written after the cold load.
+              A third autosave carries the 1.0.3 state (named service sections without markers, a section
+              without a registry record, a foreign member, a lost nameless section and a renamed group):
+              the first tick after the cold load runs the cleanup and rewrites the two service sections once.
+              At tick 60 the reader also checks the number of cleanup runs since the load: one for
+              upgrade, none for manual and autosave.
+              The writer keeps its hub window open for the xdotool snapshot hub-<kind>-window.png (Logistics tab
+              scrolled to the last sections), then parks the cursor on its first assignment row so that the game
+              saves the tooltip to script-output/ui-test/assignment-tooltip-<kind>.png; both are artifacts, not checks.
               Requires Linux, xdotool, ImageMagick import and Xvfb (or Xwayland in a Wayland session).
               Every xdotool step waits for its effect on the game window; a miss fails with the step name.
 PNG decoding is an artifact gate, NOT a visual GUI acceptance oracle.`;
@@ -119,6 +144,14 @@ function perfStats(values: readonly number[]): PerfStats {
     above1ms: n === 0 ? 0 : sorted.filter((value) => value > 1).length / n,
     above4ms: n === 0 ? 0 : sorted.filter((value) => value > 4).length / n,
   };
+}
+
+/** Repeats the totals of a case and the read values of a section probe from their journal prefix. */
+function echoJournal(line: string, write: (text: string) => void = console.log): void {
+  for (const prefix of ECHOED_JOURNAL) {
+    const at = line.indexOf(prefix);
+    if (at !== -1) write(line.slice(at));
+  }
 }
 
 /** Stats of every sampled kind per window, and the mod's mean cost per game tick (the slice runs every tenth tick). */
@@ -197,6 +230,18 @@ async function selfTest(): Promise<void> {
       { kind: 'slice', window: 'saturated', ms: 0.071811 });
     assert.equal(parsePerf('  18.984 Script @x: SHM_UI_TEST {"type":"complete"}'), undefined);
   });
+  test('the console repeats case totals and section probes from their journal prefix and nothing else', () => {
+    const echoed: string[] = [];
+    const echo = (text: string): void => { echoed.push(text); };
+    echoJournal('  41.000 Script @__shm-ui-test-engine__/control.lua:778: ASSIGNMENT_ACCEPTANCE reserve from planets {"routes":{},"launches":1,"drained":0}', echo);
+    echoJournal('  41.000 Script @__shm-ui-test-engine__/control.lua:558: ASSIGNMENT_SECTIONS reserve over any planet iron-plate:0:-', echo);
+    echoJournal('  19.100 Script @__shm-ui-test-engine__/control.lua:912: ASSIGNMENT_PROBE P4 written=ok before=group="x"', echo);
+    echoJournal('  18.984 Script @x: SHM_UI_TEST {"type":"complete"}', echo);
+    assert.deepEqual(echoed, [
+      'ASSIGNMENT_ACCEPTANCE reserve from planets {"routes":{},"launches":1,"drained":0}',
+      'ASSIGNMENT_PROBE P4 written=ok before=group="x"',
+    ]);
+  });
   test('perf stats report min, median, max, mean and the shares above 1 ms and 4 ms', () => {
     const stats = perfStats([3, 1, 2]);
     assert.equal(stats.n, 3);
@@ -211,6 +256,14 @@ async function selfTest(): Promise<void> {
     assert.equal(summary['saturated']?.parts['slice']?.n, 1);
     assert.equal(summary['idle']?.parts['tick'], undefined);
     assert.deepEqual(Object.keys(summary['saturated']?.parts ?? {}).sort(), ['slice', 'tick']);
+  });
+  test('the one-time cost of the cleanup is one profiler sample with its own window', () => {
+    assert.deepEqual(parsePerf('  41.000 Script @__shm-ui-test-engine__/control.lua:9: OL_PERF upgrade-cleanup once total=Duration: 12.5ms'),
+      { kind: 'upgrade-cleanup', window: 'once', ms: 12.5 });
+    const echoed: string[] = [];
+    echoJournal('  41.000 Script @__shm-ui-test-engine__/control.lua:9: OL_PERF upgrade-migrate once total=Duration: 30.25ms', (text) => { echoed.push(text); });
+    echoJournal('  18.984 Script @x: OL_PERF slice saturated total=Duration: 0.07ms', (text) => { echoed.push(text); });
+    assert.deepEqual(echoed, ['OL_PERF upgrade-migrate once total=Duration: 30.25ms']);
   });
   test('the help names the engine limits without copying them', async () => {
     const { NO_EVENT_TIMEOUT_MS, STALL_TIMEOUT_MS } = await import('../../../../packages/ui-test-engine/src/options.ts');
@@ -298,11 +351,13 @@ async function runAcceptance(options: Options): Promise<number> {
     onLine(line, progress) {
       const sample = parsePerf(line);
       if (sample !== undefined) perf.push(sample);
-      if (line.includes('ASSIGNMENT_ACCEPTANCE ')) console.log(line.slice(line.indexOf('_ACCEPTANCE ') - 6));
+      echoJournal(line);
       return feed(line, progress);
     },
   });
   await writeFile(join(output, 'process.log'), result.log);
+  const oneTime = options.suite === 'perf' ? perf.filter((sample) => sample.window === 'once') : [];
+  for (const sample of oneTime) console.log(`ONCE ${sample.kind}: ${sample.ms} ms`);
   const checks: Check[] = [
     ...processChecks(result, journal),
     ...checkTrace(events, runId, {
@@ -348,6 +403,7 @@ async function runAcceptance(options: Options): Promise<number> {
       : 'Perf probe of the production handlers on platforms with assignments; profiler text of the mod per tick and per slice',
     owner: 'ui-test-engine', context: 'ordinary-world-control', suite: options.suite, negative: options.negative,
     runId, version, platform: process.platform, arch: process.arch, passed, checks, events, perf: perfSummary,
+    oneTime,
     process: { reason: result.reason, code: result.code, signal: result.signal },
     ...(completedCleanly(result) ? {} : { diagnosis: stopDiagnosis(result, journal) }),
     artifacts: { before: 'script-output/ui-test/before.png', after: 'script-output/ui-test/after.png', log: 'process.log' },

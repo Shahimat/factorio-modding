@@ -14,8 +14,34 @@ local EDIT_EVENTS = { text = 'on_gui_text_changed', elem_value = 'on_gui_elem_ch
 local LEGACY_PANEL = 'shm_ol_panel'
 local LEGACY_LINES = 'shm_ol_lines'
 local SAVE_PROBE = 'shm_ol_save_probe'
+local PROBE_SIGNAL = 'signal-0'
+local PROBE_ZERO, PROBE_NUMBER, PROBE_WRONG_NUMBER = 0, 12345, 7
+local PROBE_SECTIONS = 'active/-/0,active/virtual:signal-0/0/1,active/virtual:signal-0/12345/1'
+local MARKER_TAG, MARKER_SPAN = 2 ^ 29, 2 ^ 13
+local NEIGHBOUR_NAME = 'Persistence neighbour'
+local RENAMED_GROUP = 'Player renamed'
+local LOST_ASSIGNMENT = 7
+local UPGRADE_STATE = table.concat({
+  '-/-/-/true',
+  '-/copper-plate/5/-/true',
+  '-/iron-plate/0/-/false',
+  '-/virtual:signal-0/0/-/true',
+  '-/virtual:signal-0/12345/-/true',
+  '-/virtual:signal-lock/iron-plate/0/false',
+  '-/virtual:signal-unlock/iron-plate/137/true',
+  RENAMED_GROUP .. '/stone-brick/4/-/true',
+  'groups=' .. RENAMED_GROUP .. ',Relay stock',
+}, ';')
+local FREIGHT_SECTIONS = {
+  req = { signal = 'signal-unlock', minimum = FREIGHT.min },
+  hold = { signal = 'signal-lock', minimum = 0 },
+}
 local filters = require('prototypes.filters')
+local marker = require('prototypes.marker')
 local gui = require('src.gui.engine')
+local legacy_seed = require('tests.ui.legacy-seed')
+local section_cleanup = require('prototypes.section_cleanup')
+local character
 local fixture = {}
 
 local function equal(label, actual, expected)
@@ -86,6 +112,43 @@ local function configure(player, row, index, spec)
   end
 end
 
+local function probe_value(minimum)
+  local value = { type = 'virtual', name = PROBE_SIGNAL }
+  if minimum ~= PROBE_ZERO then value.quality = 'normal' end
+  return { value = value, min = minimum }
+end
+
+local function slot_text(slot)
+  local value = slot and slot.value
+  if not value then return '-' end
+  return value.type .. ':' .. value.name .. '/' .. tostring(slot.min)
+end
+
+local function probe_sections(platform)
+  local parts, places = {}, {}
+  local sections = platform.hub.get_logistic_sections()
+  for index = 1, sections.sections_count do
+    local section = sections.get_section(index)
+    if section.is_manual and section.group == '' and marker.read(section) == nil then
+      parts[#parts + 1] = (section.active and 'active' or 'inactive') .. '/' .. slot_text(section.get_slot(1)) .. '/' .. section.filters_count
+      places[#places + 1] = tostring(index)
+    end
+  end
+  return table.concat(parts, ','), table.concat(places, ',')
+end
+
+local function probe_slot(section, minimum)
+  assert(section.set_slot(1, probe_value(minimum)) == nil, 'Probe slot ' .. minimum .. ' was not written')
+  equal('probe slot ' .. minimum, slot_text(section.get_slot(1)), 'virtual:' .. PROBE_SIGNAL .. '/' .. minimum)
+end
+
+local function controller_name(player)
+  for name, number in pairs(defines.controllers) do
+    if number == player.controller_type then return name end
+  end
+  return tostring(player.controller_type)
+end
+
 local function seed_legacy_roots(player)
   local relative, screen = player.gui.relative, player.gui.screen
   local anchor = { gui = defines.relative_gui_type.space_platform_hub_gui, position = defines.relative_gui_position.bottom }
@@ -117,6 +180,9 @@ function fixture.setup(player_index)
   local hub = assert(platform.hub, 'Missing fixture hub')
   hub.destructible = false
   hub.request_missing_construction_materials = false
+  for _, minimum in ipairs({ PROBE_ZERO, PROBE_NUMBER }) do
+    probe_slot(assert(hub.get_logistic_sections().add_section(), 'Could not add a probe section'), minimum)
+  end
   local row = open_card(player, platform.index)
   for _, spec in ipairs(ASSIGNMENTS) do configure(player, row, platform.index, spec) end
   return platform.index
@@ -172,28 +238,71 @@ local function check_logistic_slots(platform)
   local stock = only(RELAY.group .. ' filters', group.filters, RELAY.pos)
   check_item(RELAY.group, stock.value, stock.min, RELAY, RELAY.min)
 
-  local prefix = '⚙ Orbital Logistics — v2 p' .. platform.index .. ' f1 transport '
-  local expected = {
-    [prefix .. 'req_nauvis · ' .. FREIGHT.name] = FREIGHT.min,
-    [prefix .. 'hold · ' .. FREIGHT.name] = 0,
-  }
-  local sections = platform.hub.get_logistic_sections()
+  local sections, found = platform.hub.get_logistic_sections(), {}
   for index = 1, sections.sections_count do
     local section = sections.get_section(index)
-    local name = section.group
-    if filters.is_service(name) then
-      local minimum = assert(expected[name], 'Unexpected hub section: ' .. name)
-      local request = minimum > 0
-      local slot = only(name .. ' filters', section.filters, 1)
-      check_item(name, slot.value, slot.min, FREIGHT, minimum)
-      equal(name .. ' request source', slot.request_from or 'planet', request and 'planet' or 'all')
-      equal(name .. ' import planet', slot.import_from and slot.import_from.name, request and FREIGHT.from or nil)
-      equal(name .. ' active', section.active, request)
-      expected[name] = nil
+    local name = 'hub section ' .. index .. ' ' .. section.group
+    assert(not filters.is_service(section.group), 'A section of the hub still carries a service name: ' .. section.group)
+    local mark = marker.read(section)
+    if mark and mark.platform_index == platform.index and mark.id == FREIGHT.id then
+      local want = assert(FREIGHT_SECTIONS[mark.base], 'Unexpected role of a service section: ' .. tostring(mark.base))
+      found[mark.base] = true
+      equal(name .. ' group', section.group, '')
+      equal(name .. ' slot count', section.filters_count, 2)
+      local marked, item = section.get_slot(1), section.get_slot(2)
+      equal(name .. ' marker signal', marked.value.type .. ':' .. marked.value.name, 'virtual:' .. want.signal)
+      equal(name .. ' marker number', marked.min, MARKER_TAG + platform.index * MARKER_SPAN + FREIGHT.id)
+      check_item(name, item.value, item.min, FREIGHT, want.minimum)
+      equal(name .. ' request source', item.request_from or 'planet', want.minimum > 0 and 'planet' or 'all')
+      equal(name .. ' import planet', item.import_from and item.import_from.name, want.minimum > 0 and FREIGHT.from or nil)
+      equal(name .. ' active', section.active, want.minimum > 0)
     end
   end
-  local missing = next(expected)
-  assert(not missing, 'Missing hub section: ' .. tostring(missing))
+  for base in pairs(FREIGHT_SECTIONS) do
+    assert(found[base], 'Missing service section of the freight: ' .. base)
+  end
+  for name in pairs(platform.force.get_logistic_groups()) do
+    assert(not filters.is_service(name), 'The force still lists a service group: ' .. name)
+  end
+end
+
+function fixture.after_load(player_index, platform_index, applied)
+  local platform = assert(game.get_player(player_index), 'Missing fixture player').force.platforms[platform_index]
+  local entry = storage.v2 and storage.v2[platform_index]
+  local sections = platform.hub.get_logistic_sections()
+  local alive, lost, pointed, alien = 0, 0, {}, 0
+  for id, refs in pairs(entry and entry.sections or {}) do
+    for role, section in pairs(refs) do
+      if section and section.valid then
+        alive = alive + 1
+        local ok, group, code, same = pcall(function()
+          return section.group, section.get_slot(1).min, section == sections.get_section(section.index)
+        end)
+        pointed[#pointed + 1] = id .. '.' .. role .. '='
+          .. tostring(ok and (group == '' and 'unnamed' or 'named') .. '/' .. tostring(code) .. '/same=' .. tostring(same) or 'unreadable')
+        if not same then alien = alien + 1 end
+      else
+        lost = lost + 1
+      end
+    end
+  end
+  table.sort(pointed)
+  assert(applied > 0 or alien == 0, 'A saved section reference is not the section the hub returns before the first pass: ' .. alien)
+  local parts = {}
+  for index = 1, sections.sections_count do
+    local section = sections.get_section(index)
+    local mark = marker.read(section)
+    if mark and mark.platform_index == platform_index then
+      local slot = section.get_slot(1)
+      parts[#parts + 1] = mark.kind .. ' ' .. mark.base .. ':' .. tostring(slot.value.type) .. '/'
+        .. tostring(slot.value.name) .. '/q=' .. tostring(slot.value.quality) .. '/cmp=' .. tostring(slot.value.comparator)
+        .. '/min=' .. tostring(slot.min) .. '/slots=' .. section.filters_count .. '/active=' .. tostring(section.active)
+        .. '/group=' .. section.group
+    end
+  end
+  table.sort(parts)
+  return 'refs=' .. alive .. '/' .. lost .. '[' .. table.concat(pointed, ',') .. '] applied=' .. applied .. ' '
+    .. table.concat(parts, ' ')
 end
 
 local function check_picker(row, name, planet)
@@ -241,13 +350,172 @@ function fixture.check(player_index, platform_index, close_after)
   local platform = player.force.platforms[platform_index]
   assert(platform and platform.valid and platform.hub and platform.hub.valid, 'Missing saved platform or hub: ' .. tostring(platform_index))
   equal('saved platform name', platform.name, PLATFORM_NAME)
-  check_registry(platform)
-  check_logistic_slots(platform)
-  local row = open_card(player, platform_index)
-  equal('GUI platform name', control(row, 'row_name').caption, PLATFORM_NAME)
-  for _, spec in ipairs(ASSIGNMENTS) do check_gui(row, platform_index, spec) end
+  local problems = {}
+  local function attempt(body)
+    local ok, message = pcall(body)
+    if not ok then problems[#problems + 1] = tostring(message) end
+  end
+  attempt(function()
+    check_registry(platform)
+    check_logistic_slots(platform)
+  end)
+  attempt(function() equal('probe sections', probe_sections(platform), PROBE_SECTIONS) end)
+  if #problems == 0 then
+    local row = open_card(player, platform_index)
+    equal('GUI platform name', control(row, 'row_name').caption, PLATFORM_NAME)
+    for _, spec in ipairs(ASSIGNMENTS) do check_gui(row, platform_index, spec) end
+  end
+  assert(#problems == 0, table.concat(problems, ' | '))
   if close_after then gui.toggle_modal(player) end
   return true
+end
+
+function fixture.probe(player_index, platform_index)
+  local platform = assert(game.get_player(player_index), 'Missing fixture player').force.platforms[platform_index]
+  local text, places = probe_sections(platform)
+  return text, PROBE_SECTIONS, text == PROBE_SECTIONS, places
+end
+
+function fixture.unmark(player_index, platform_index)
+  local platform = assert(game.get_player(player_index), 'Missing fixture player').force.platforms[platform_index]
+  local sections = platform.hub.get_logistic_sections()
+  for index = 1, sections.sections_count do
+    local section = sections.get_section(index)
+    local marked = section.get_slot(1)
+    local value = marked and marked.value
+    if section.group == '' and value and value.type == 'virtual' and value.name == FREIGHT_SECTIONS.req.signal then
+      local item = section.get_slot(2)
+      section.filters = { { value = item.value, min = item.min, request_from = item.request_from, import_from = item.import_from } }
+      return true
+    end
+  end
+  error('The request section of the freight was not found before the perturbation', 0)
+end
+
+function fixture.deref(player_index, platform_index)
+  local player = assert(game.get_player(player_index), 'Missing fixture player')
+  local entry = assert(storage.v2 and storage.v2[platform_index], 'Missing saved registry')
+  local refs = assert(entry.sections[FREIGHT.id], 'Missing saved sections of the freight')
+  local stranger = assert(player.force.create_space_platform{
+    name = PLATFORM_NAME .. ' stranger', planet = 'nauvis', starter_pack = 'space-platform-starter-pack',
+  }, 'Could not create the stranger platform')
+  stranger.apply_starter_pack()
+  refs.hold = assert(stranger.hub.get_logistic_sections().add_section(), 'Could not add a section of the stranger')
+end
+
+function fixture.perturb(player_index, platform_index)
+  local platform = assert(game.get_player(player_index), 'Missing fixture player').force.platforms[platform_index]
+  local sections = platform.hub.get_logistic_sections()
+  for index = 1, sections.sections_count do
+    local section = sections.get_section(index)
+    if section.is_manual and section.group == '' and slot_text(section.get_slot(1)) == 'virtual:' .. PROBE_SIGNAL .. '/' .. PROBE_NUMBER then
+      section.set_slot(1, probe_value(PROBE_WRONG_NUMBER))
+      return
+    end
+  end
+  error('The numbered probe section is missing before the perturbation', 0)
+end
+
+function fixture.hub_open(player_index, platform_index)
+  local player = assert(game.get_player(player_index), 'Missing fixture player')
+  local hub = player.force.platforms[platform_index].hub
+  character = player.character
+  if gui.modal_open(player_index) then gui.toggle_modal(player) end
+  local before = controller_name(player)
+  player.set_controller{ type = defines.controllers.remote, surface = hub.surface, position = hub.position }
+  player.opened = hub
+  return tostring(player.opened == hub) .. ' from=' .. before .. ' with_character=' .. tostring(character and character.valid or false)
+end
+
+function fixture.hub_capture(player_index)
+  local player = assert(game.get_player(player_index), 'Missing fixture player')
+  local opened = player.opened
+  return 'opened=' .. (opened and opened.valid and opened.type or 'none') .. ' controller=' .. controller_name(player)
+end
+
+function fixture.hub_back(player_index)
+  local player = assert(game.get_player(player_index), 'Missing fixture player')
+  if not gui.modal_open(player_index) then gui.toggle_modal(player) end
+  return tostring(gui.modal_open(player_index))
+end
+
+function fixture.hub_close(player_index)
+  local player = assert(game.get_player(player_index), 'Missing fixture player')
+  local returned, failure = pcall(function()
+    player.opened = nil
+    if character and character.valid then
+      player.set_controller{ type = defines.controllers.remote, surface = character.surface, position = character.position }
+      player.set_controller{ type = defines.controllers.character, character = character }
+    end
+  end)
+  character = nil
+  assert(returned, 'The player was not returned to the character: ' .. tostring(failure))
+  return controller_name(player)
+end
+
+local function platforms_of(player_index, platform_index, neighbour_index)
+  local force = assert(game.get_player(player_index), 'Missing fixture player').force
+  return assert(force.platforms[platform_index], 'Missing saved platform: ' .. tostring(platform_index)),
+    assert(force.platforms[neighbour_index], 'Missing neighbouring platform: ' .. tostring(neighbour_index))
+end
+
+local function upgrade_slot(slot)
+  local value = slot and slot.value
+  if not value then return '-' end
+  if value.type ~= 'virtual' then return value.name .. '/' .. tostring(slot.min) end
+  for _, roles in pairs(marker.SIGNALS) do
+    for _, signal in pairs(roles) do
+      if signal == value.name then return 'virtual:' .. value.name end
+    end
+  end
+  return 'virtual:' .. value.name .. '/' .. tostring(slot.min)
+end
+
+local function upgrade_line(section)
+  return (section.group == '' and '-' or section.group) .. '/' .. upgrade_slot(section.get_slot(1)) .. '/'
+    .. upgrade_slot(section.get_slot(2)) .. '/' .. tostring(section.active)
+end
+
+function fixture.upgrade_seed(player_index, platform_index, neighbour_index, keep_flag)
+  local platform, neighbour = platforms_of(player_index, platform_index, neighbour_index)
+  local index = platform.index
+  local dressed = legacy_seed.dress(platform)
+  local stray = assert(platform.hub.get_logistic_sections().add_section(
+    legacy_seed.group_name(index, { id = LOST_ASSIGNMENT, kind = 'transport', name = 'Lost' }, filters.HOLD)),
+    'Could not add the section without a registry record')
+  stray.set_slot(1, { value = { type = 'item', name = 'copper-plate', quality = 'normal', comparator = '=' }, min = 9 })
+  local copy = assert(neighbour.hub.get_logistic_sections().add_section(
+    legacy_seed.group_name(index, { id = FREIGHT.id, kind = FREIGHT.kind, name = FREIGHT.name }, filters.HOLD)),
+    'Could not add the foreign section')
+  copy.active = false
+  local lost = assert(neighbour.hub.get_logistic_sections().add_section(), 'Could not add the section without a marker')
+  lost.set_slot(1, { value = { type = 'item', name = 'copper-plate', quality = 'normal', comparator = '=' }, min = 5 })
+  local renamed = assert(neighbour.hub.get_logistic_sections().add_section(RENAMED_GROUP), 'Could not add the renamed section')
+  renamed.set_slot(1, { value = { type = 'item', name = 'stone-brick', quality = 'normal', comparator = '=' }, min = 4 })
+  if not keep_flag then
+    storage[section_cleanup.DONE] = nil
+  end
+  local _, _, cleaned = fixture.upgrade_state(player_index, platform_index, neighbour_index)
+  return 'dressed=' .. dressed .. ' cleaned=' .. tostring(cleaned) .. ' pending=' .. tostring(section_cleanup.pending())
+    .. ' state=' .. fixture.upgrade_state(player_index, platform_index, neighbour_index)
+end
+
+function fixture.upgrade_state(player_index, platform_index, neighbour_index)
+  local platform, neighbour = platforms_of(player_index, platform_index, neighbour_index)
+  local parts = {}
+  for _, hub in ipairs({ platform.hub, neighbour.hub }) do
+    local sections = hub.get_logistic_sections()
+    for index = 1, sections.sections_count do
+      parts[#parts + 1] = upgrade_line(sections.get_section(index))
+    end
+  end
+  local names = {}
+  for _, name in pairs(platform.force.get_logistic_groups()) do names[#names + 1] = name end
+  table.sort(names)
+  parts[#parts + 1] = 'groups=' .. table.concat(names, ',')
+  table.sort(parts)
+  local text = table.concat(parts, ';')
+  return text, UPGRADE_STATE, text == UPGRADE_STATE
 end
 
 return fixture

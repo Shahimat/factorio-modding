@@ -2,6 +2,7 @@ local filters = require('prototypes.filters')
 local pods = require('prototypes.pods')
 local dispatcher = require('prototypes.dispatcher')
 local legacy_cleanup = require('prototypes.legacy_cleanup')
+local section_cleanup = require('prototypes.section_cleanup')
 
 local controller = {}
 
@@ -13,6 +14,7 @@ controller.SLICE_TICKS = 10
 controller.meter = nil
 
 local portions = nil
+local unscanned = controller.SLICES
 
 local function rebuild_portions(all)
   local managed = {}
@@ -91,6 +93,8 @@ function controller.pass()
   for _, platform in ipairs(all) do
     apply(platform)
   end
+  unscanned = 0
+  filters.circle_done()
   dispatcher.pass(portions.indexed, game.tick)
 end
 
@@ -111,6 +115,12 @@ function controller.slice(event)
   local meter = controller.meter and controller.meter('slice-managed')
   for _, platform in ipairs(portions.managed[slice]) do
     apply(platform)
+  end
+  if unscanned > 0 then
+    unscanned = unscanned - 1
+    if unscanned == 0 then
+      filters.circle_done()
+    end
   end
   if meter then meter() end
   meter = controller.meter and controller.meter('slice-dispatch')
@@ -143,7 +153,12 @@ function controller.release_all()
   portions = nil
 end
 
+function controller.first_tick()
+  return section_cleanup.first_tick()
+end
+
 function controller.migrate()
+  section_cleanup.run('at the migration')
   legacy_cleanup.run()
   filters.migrate()
   if filters.enabled() then
@@ -151,6 +166,8 @@ function controller.migrate()
   else
     filters.release_all(true)
   end
+  unscanned = 0
+  filters.circle_done()
   dispatcher.reset()
   portions = nil
 end

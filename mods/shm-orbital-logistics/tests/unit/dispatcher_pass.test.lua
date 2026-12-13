@@ -102,7 +102,7 @@ local function hub(counts)
     value.reads = value.reads + 1
     return { targeted_items_deliver = value.in_transit }
   end
-  value.get_logistic_sections = function() return { sections_count = 0 } end
+  value.get_logistic_sections = function() return { sections_count = 0, add_section = function() return nil end } end
   value.create_cargo_pod = function()
     local pod = { valid = true, cargo = cargo_inventory() }
     pod.get_inventory = function(kind)

@@ -5,9 +5,16 @@ local scenario = {
   deadline = {before = 1800, complete = 15900}
 }
 local OWNER = "shm-orbital-logistics"
-local PREFIX = "⚙ Orbital Logistics — v2 "
+local MARKER_TAG, MARKER_SPAN = 2 ^ 29, 2 ^ 13
+local SIGNALS = {
+  reserve = {hold = "signal-battery-full", req = "signal-battery-low"},
+  transport = {hold = "signal-lock", req = "signal-unlock"},
+  depot = {hold = "signal-hourglass", req = "signal-input"},
+}
+local SERVICE_MARK = "⚙ Orbital Logistics"
 local PLAIN_RESERVE = "Plain reserve"
 local PLAIN_DEPOT = "Plain depot"
+local SEEDED_GROUP = SERVICE_MARK .. " — v2 seeded negative"
 local LOOP_STOPS = {
   "nauvis", "vulcanus", "nauvis", "fulgora", "nauvis", "gleba", "nauvis", "aquilo",
   "nauvis", "vulcanus", "nauvis", "fulgora", "nauvis", "gleba", "nauvis", "vulcanus",
@@ -90,8 +97,21 @@ local remote_window_slot
 local remote_window_expired
 local pipette_item_stock_before
 local pipette_item_stock_after
+local reserve_request
+local reserve_hold
+local rename_writes
+local force_groups
+local depot_tooltip
 local LOCATOR = require("locator")
 local aim = {}
+
+local function name_of(value)
+  return type(value) == "string" and value or value and value.name or nil
+end
+
+local function atom(value)
+  return value == nil and "<nil>" or value
+end
 
 local function find(root, name)
   if not (root and root.valid) then return nil end
@@ -246,48 +266,48 @@ local function slot_style(root, prefix, row)
   return slot and slot.style and slot.style.name or "<missing>"
 end
 
-local function hub_slot_quality(value, pattern, item_name)
-  local list = {}
-  local sections = value.hub.get_logistic_sections()
+local function marks(value)
+  local found, sections = {}, value.hub.get_logistic_sections()
   for index = 1, sections.sections_count do
     local section = sections.get_section(index)
-    if type(section.group) == "string" and string.find(section.group, pattern, 1, true) then
-      for _, slot in pairs(section.filters) do
-        if slot.value and slot.value.name == item_name then
-          list[#list + 1] = tostring(slot.value.quality or "normal") .. "/" .. tostring(slot.min)
+    local slot = section.get_slot(1)
+    local signal = slot and slot.value
+    if section.is_manual and signal and signal.type == "virtual" and slot.min >= MARKER_TAG and slot.min < 2 * MARKER_TAG then
+      local rest = slot.min - MARKER_TAG
+      local platform_index, id = math.floor(rest / MARKER_SPAN), rest % MARKER_SPAN
+      if platform_index == value.index then
+        for kind, roles in pairs(SIGNALS) do
+          for base, name in pairs(roles) do
+            if signal.name == name then
+              local item = section.get_slot(2)
+              local place = base == "req" and name_of(item and item.import_from) or nil
+              found[#found + 1] = { id = id, kind = kind, base = base, place = place, section = section,
+                text = id .. " " .. kind .. " " .. base .. (place and " " .. place or "") }
+            end
+          end
         end
       end
     end
   end
-  table.sort(list)
-  return #list > 0 and table.concat(list, ",") or "<none>"
+  table.sort(found, function(a, b) return a.text < b.text end)
+  return found
 end
 
-local function status_key(root)
-  local label = find(root, "shm_ol_assignment_status")
-  return label and label.caption[4] and label.caption[4][1] or "<missing>"
+local function marks_of(value)
+  local texts = {}
+  for _, own in ipairs(marks(value)) do texts[#texts + 1] = own.text end
+  return table.concat(texts, "|")
 end
 
-local function probe()
-  return helpers.json_to_table(remote.call("shm-orbital-ui-tests", "debug_v2"))
-end
-
-local function atom(value)
-  return value == nil and "<nil>" or value
-end
-
-local function hub_section(group_name, value)
-  local owner = value or hub
-  local group = owner.force.get_logistic_group(group_name)
-  if not group then return nil end
-  for _, member in pairs(group.members) do
-    if member.valid and member.owner == owner then return member end
+local function section_of(value, id, base, place)
+  for _, own in ipairs(marks(value)) do
+    if own.id == id and own.base == base and (base ~= "req" or own.place == place) then return own.section end
   end
   return nil
 end
 
-local function slot_json(group_name, item_name, value)
-  local section = hub_section(group_name, value)
+local function slot_json(value, id, base, place, item_name)
+  local section = section_of(value, id, base, place)
   if not section then return "<missing>" end
   for _, slot in pairs(section.filters) do
     if slot.value and slot.value.name == item_name then
@@ -300,8 +320,59 @@ local function slot_json(group_name, item_name, value)
   return "<no " .. item_name .. ">"
 end
 
-local function group_exists(name)
-  return hub.force.get_logistic_group(name) ~= nil
+local function hub_slot_quality(value, base, place, item_name)
+  local list = {}
+  for _, own in ipairs(marks(value)) do
+    if own.base == base and (base ~= "req" or own.place == place) then
+      for _, slot in pairs(own.section.filters) do
+        if slot.value and slot.value.name == item_name then
+          list[#list + 1] = tostring(slot.value.quality or "normal") .. "/" .. tostring(slot.min)
+        end
+      end
+    end
+  end
+  table.sort(list)
+  return #list > 0 and table.concat(list, ",") or "<none>"
+end
+
+local function service_groups(value)
+  local count = 0
+  for _, name in ipairs(value.hub.force.get_logistic_groups()) do
+    if string.sub(name, 1, #SERVICE_MARK) == SERVICE_MARK then count = count + 1 end
+  end
+  return count
+end
+
+local function service_sections_named(value)
+  local count = 0
+  for _, own in ipairs(marks(value)) do
+    if own.section.group ~= "" then count = count + 1 end
+  end
+  return count
+end
+
+local function seed_service_group(value)
+  if negative and not value.hub.force.get_logistic_group(SEEDED_GROUP) then
+    value.hub.force.create_logistic_group(SEEDED_GROUP)
+  end
+end
+
+local function assignment_tooltip(player, id)
+  local button = find(card(player, platform), "shm_ol_assignment_name_" .. platform.index .. "_" .. id)
+  local tip = button and button.tooltip or nil
+  if type(tip) ~= "table" then
+    return "<missing>: " .. tostring(tip)
+  end
+  return tostring(tip[1]) .. "/" .. tostring(tip[2] and tip[2][1])
+end
+
+local function status_key(root)
+  local label = find(root, "shm_ol_assignment_status")
+  return label and label.caption[4] and label.caption[4][1] or "<missing>"
+end
+
+local function probe()
+  return helpers.json_to_table(remote.call("shm-orbital-ui-tests", "debug_v2"))
 end
 
 local function group_items(name)
@@ -351,21 +422,10 @@ local function trace(value)
   return nil
 end
 
-local function v2_groups(value)
-  local names = {}
-  for _, group in pairs(trace(value).groups) do
-    if string.sub(group, 1, #PREFIX) == PREFIX then names[#names + 1] = group end
-  end
-  table.sort(names)
-  return names
-end
-
 local function plain_service_groups(value)
   local names = {}
-  for _, group in pairs(trace(value).groups) do
-    if string.sub(group, 1, 3) == "⚙" and string.sub(group, 1, #PREFIX) ~= PREFIX then
-      names[#names + 1] = group
-    end
+  for _, name in ipairs(trace(value).groups) do
+    if string.sub(name, 1, #SERVICE_MARK) == SERVICE_MARK then names[#names + 1] = name end
   end
   table.sort(names)
   return names
@@ -378,10 +438,6 @@ local function registry_assignment(state, index, id)
   return nil
 end
 
-local own, f1_req, f1_hold
-local f2_req, f2_hold
-local f1_renamed_req, f1_renamed_hold, f1_transport_req, f1_transport_hold
-local f2_transport_req, f2_transport_hold, f3_req
 local block_id
 local linked_group
 
@@ -600,6 +656,7 @@ local ghost_placement = {
   [3883] = function(player) remote.call("shm-orbital-ui-tests", "debug_modal_open", player.index) end,
   [3889] = function(player) pipette_reopened = tostring(modal_visible(player)) end,
   [3891] = function(player) hover(add_group(player, plain)) end,
+  [3895] = function() seed_service_group(platform) end,
 }
 
 function scenario.setup(player, options)
@@ -624,29 +681,19 @@ function scenario.setup(player, options)
   local sections = hub.get_logistic_sections()
   for index = sections.sections_count, 1, -1 do sections.remove_section(index) end
   platform = value
-  own = "p" .. platform.index .. " f"
   block_id = "_" .. platform.index .. "_1_1"
-  f1_req = PREFIX .. own .. "1 reserve req_nauvis · Iron"
-  f1_hold = PREFIX .. own .. "1 reserve hold · Iron"
-  f2_req = PREFIX .. own .. "2 depot req_nauvis · Copper"
-  f2_hold = PREFIX .. own .. "2 depot hold · Copper"
-  f3_req = PREFIX .. own .. "3 reserve req_nauvis · Filter 3"
-  f1_renamed_req = PREFIX .. own .. "1 reserve req_nauvis · Iron renamed"
-  f1_renamed_hold = PREFIX .. own .. "1 reserve hold · Iron renamed"
-  f1_transport_req = PREFIX .. own .. "1 transport req_nauvis · Iron renamed"
-  f1_transport_hold = PREFIX .. own .. "1 transport hold · Iron renamed"
-  f2_transport_req = PREFIX .. own .. "2 transport req_nauvis · Copper"
-  f2_transport_hold = PREFIX .. own .. "2 transport hold · Copper"
-  local iron = assert(sections.add_section(f1_req))
-  iron.set_slot(2, {value = {type = "item", name = "iron-plate", quality = "normal", comparator = "="}, min = 100, request_from = "planet", import_from = "nauvis"})
-  iron.set_slot(1, {value = {type = "item", name = "copper-plate", quality = "normal", comparator = "="}, min = 50, request_from = "planet", import_from = "nauvis"})
-  local iron_hold = assert(sections.add_section(f1_hold))
-  iron_hold.set_slot(1, {value = {type = "item", name = "iron-plate", quality = "normal", comparator = "="}, min = 0, request_from = "all"})
-  iron_hold.set_slot(2, {value = {type = "item", name = "copper-plate", quality = "normal", comparator = "="}, min = 0, request_from = "all"})
-  local copper = assert(sections.add_section(f2_req))
-  copper.set_slot(1, {value = {type = "item", name = "steel-plate", quality = "normal", comparator = "="}, min = 50, request_from = "planet", import_from = "nauvis"})
-  local copper_hold = assert(sections.add_section(f2_hold))
-  copper_hold.set_slot(1, {value = {type = "item", name = "steel-plate", quality = "normal", comparator = "="}, min = 0, request_from = "all"})
+  local function seed(spec)
+    local id = remote.call("shm-orbital-ui-tests", "debug_assignment_add", player.index, platform.index)
+    local items = {}
+    for index, entry in ipairs(spec.items) do items[index] = {name = entry[1], min = entry[2]} end
+    remote.call("shm-orbital-ui-tests", "debug_assignment", player.index, platform.index, {
+      id = id, name = spec.name, kind = spec.kind, from = spec.from, source = "planet", supply = "platform",
+      blocks = { {active = true, items = items} },
+    })
+    return id
+  end
+  seed({name = "Iron", kind = "reserve", from = {nauvis = true}, items = {{"copper-plate", 50}, {"iron-plate", 100}}})
+  seed({name = "Copper", kind = "depot", from = {nauvis = true}, items = {{"steel-plate", 50}}})
   plain = assert(player.force.create_space_platform{
     name = "UI v2 plain", planet = "nauvis", starter_pack = "space-platform-starter-pack"
   })
@@ -700,7 +747,9 @@ scenario.actions = {
       slot ~= nil and slot.valid and board_slot(row, name, 2) == slot and card(player, plain) == plain_row)
     check(interim, "the same native slot shows the new balance", "100/0", slot_counts(row, name, 2))
   end},
-  {id = "select-depot", locate_at = 560, click_at = 590, element = function(player)
+  {id = "select-depot", locate_at = 560, click_at = 590, hooks = {
+    [628] = function(player) depot_tooltip = assignment_tooltip(player, 2) end,
+  }, element = function(player)
     return element(player, "shm_ol_assignment_name_" .. platform.index .. "_2")
   end, after = function(player)
     local row = card(player, platform)
@@ -718,10 +767,10 @@ scenario.actions = {
     if negative then button.enabled = false end
     return button
   end, after = function(player)
-    check(interim, "supply planet removes the planet request group", false, group_exists(f2_req))
-    check(interim, "supply planet keeps the pad lock group", true, group_exists(f2_hold))
-    check(interim, "supply planet writes no platform request", false,
-      group_exists(PREFIX .. own .. "2 depot pull · Copper"))
+    check(interim, "supply planet removes the planet request section", false, section_of(platform, 2, "req", "nauvis") ~= nil)
+    check(interim, "supply planet keeps the pad lock section", true, section_of(platform, 2, "hold") ~= nil)
+    check(interim, "after the supply change the hub carries the lock of the depot and the reserve of the first assignment",
+      "1 reserve hold|1 reserve req nauvis|2 depot hold", marks_of(platform))
     local supply = find(card(player, platform), "shm_ol_v2_supply_" .. platform.index .. "_2")
     check(interim, "the chosen supply radio is the only one checked", "radiobutton/radiobutton/true,false",
       supply and (supply.children[2].type .. "/" .. supply.children[1].type .. "/"
@@ -781,14 +830,11 @@ scenario.actions = {
   end, after = function(player)
     check(interim, "the type change removes the strip", true,
       find(card(player, platform), "shm_ol_assignment_kinds_" .. platform.index .. "_2") == nil)
-    check(interim, "a type change removes the groups of the old type", false,
-      group_exists(f2_req) or group_exists(f2_hold) or group_exists(PREFIX .. own .. "2 depot pull · Copper"))
-    check(interim, "a type change moves the item section in place", '["steel-plate",50,"planet","nauvis"]',
-      slot_json(f2_transport_req, "steel-plate"))
-    check(interim, "a transport with an empty To writes no lock", false, group_exists(f2_transport_hold))
-    check(interim, "after the type change the hub keeps exactly the mod's groups", table.concat({
-      f1_hold, f1_req, f2_transport_req
-    }, "|"), table.concat(v2_groups(platform), "|"))
+    check(interim, "a type change leaves the request of the assignment alone on the hub and makes it a transport request",
+      "1 reserve hold|1 reserve req nauvis|2 transport req nauvis", marks_of(platform))
+    check(interim, "a type change keeps the item in a request section of the assignment", '["steel-plate",50,"planet","nauvis"]',
+      slot_json(platform, 2, "req", "nauvis", "steel-plate"))
+    check(interim, "a transport with an empty To writes no lock", false, section_of(platform, 2, "hold") ~= nil)
     local filter = registry_assignment(probe(), platform.index, 2)
     check(interim, "the type change keeps the items", "transport/1/steel-plate/50",
       filter.kind .. "/" .. #filter.items .. "/" .. filter.items[1].name .. "/" .. filter.items[1].min)
@@ -796,31 +842,39 @@ scenario.actions = {
   {id = "add", locate_at = 1010, click_at = 1030, element = function(player)
     return element(player, "shm_ol_assignment_add_" .. platform.index)
   end, after = function(player)
+    local seeded = "1 reserve hold|1 reserve req nauvis|2 transport req nauvis"
     check(interim, "the add button lists the new filter at once", 3, assignment_row_count(card(player, platform), platform.index))
     check(interim, "adding to a nonempty list selects the newly created assignment", true,
       element(player, "shm_ol_assignment_name_" .. platform.index .. "_3").toggled)
-    check(interim, "the add button registers an empty filter without hub sections", false, group_exists(f3_req))
+    check(interim, "the add button registers an empty filter without hub sections", seeded, marks_of(platform))
     local added = registry_assignment(probe(), platform.index, 3)
     check(interim, "a new filter starts with one inline block", "1/true",
       #added.blocks .. "/" .. tostring(added.blocks[1].active))
-    edit_filter(player, platform.index, 1, {name = "Iron renamed"})
-    check(interim, "a rename removes the groups under the old name", false, group_exists(f1_req) or group_exists(f1_hold))
-    check(interim, "a rename keeps the request section in place under the new name", '["iron-plate",100,"planet","nauvis"]',
-      slot_json(f1_renamed_req, "iron-plate"))
-    check(interim, "a rename moves the lock section", true, group_exists(f1_renamed_hold))
+    reserve_request, reserve_hold = section_of(platform, 1, "req", "nauvis"), section_of(platform, 1, "hold")
+    remote.call("shm-orbital-ui-tests", "debug_slot_writes", hub.unit_number)
+    if negative then
+      remote.call("shm-orbital-ui-tests", "debug_assignment", player.index, platform.index, {id = 1, name = "Iron renamed", blocks = {
+        {active = true, items = { {name = "copper-plate", min = 51}, {name = "iron-plate", min = 100} }}
+      }})
+    else
+      edit_filter(player, platform.index, 1, {name = "Iron renamed"})
+    end
+    rename_writes = remote.call("shm-orbital-ui-tests", "debug_slot_writes")
+    check(interim, "a rename writes no slot of the hub", "0/0", rename_writes.set .. "/" .. rename_writes.clear)
+    check(interim, "a rename leaves the sections of the hub as they were", seeded, marks_of(platform))
+    check(interim, "a rename keeps the request section in place", true, section_of(platform, 1, "req", "nauvis") == reserve_request)
+    check(interim, "a rename keeps the lock section in place", true, section_of(platform, 1, "hold") == reserve_hold)
     edit_filter(player, platform.index, 1, {kind = "transport"})
-    check(interim, "a kind change removes the groups of the old kind", false,
-      group_exists(f1_renamed_req) or group_exists(f1_renamed_hold) or group_exists(f1_req) or group_exists(f1_hold))
-    check(interim, "a kind change keeps the request section in place", '["iron-plate",100,"planet","nauvis"]',
-      slot_json(f1_transport_req, "iron-plate"))
-    check(interim, "after the rename and kind change the hub keeps exactly the mod's groups", table.concat({
-      f1_transport_req, f2_transport_req
-    }, "|"), table.concat(v2_groups(platform), "|"))
+    check(interim, "a kind change removes the lock of the former reserve", "1 transport req nauvis|2 transport req nauvis",
+      marks_of(platform))
+    check(interim, "a kind change keeps the request section in place", true, section_of(platform, 1, "req", "nauvis") == reserve_request)
+    check(interim, "a kind change keeps the item in the request section", '["iron-plate",100,"planet","nauvis"]',
+      slot_json(platform, 1, "req", "nauvis", "iron-plate"))
     remote.call("shm-orbital-ui-tests", "debug_board_set", player.index, platform.index, 3, 1,
       { {name = "copper-plate", min = 50} })
     check(interim, "an item kept by another assignment is not added", "0/0",
       #registry_assignment(probe(), platform.index, 3).items .. "/" .. #registry_assignment(probe(), platform.index, 3).blocks[1].items)
-    check(interim, "the refused pick writes no section", false, group_exists(f3_req))
+    check(interim, "the refused pick writes no section", "1 transport req nauvis|2 transport req nauvis", marks_of(platform))
   end},
   {id = "select-first", locate_at = 1100, click_at = 1120, element = function(player)
     return element(player, "shm_ol_assignment_name_" .. platform.index .. "_1")
@@ -897,8 +951,7 @@ scenario.actions = {
     check(interim, "the source radio switches the intake to platforms", "platforms",
       registry_assignment(probe(), platform.index, 1).source)
     check(interim, "only the chosen source radio is checked", "false,true,false", source_states(player))
-    check(interim, "platform intake writes no sections for the assignment", f2_transport_req,
-      table.concat(v2_groups(platform), "|"))
+    check(interim, "platform intake writes no sections for the assignment", "2 transport req nauvis", marks_of(platform))
   end},
   {id = "source-planets", locate_at = 1370, click_at = 1390, element = function(player)
     return element(player, "shm_ol_v2_source_" .. platform.index .. "_1__1")
@@ -916,9 +969,8 @@ scenario.actions = {
       #group.children .. "/" .. table.concat(states, ","))
     check(interim, "the delivery radio switches the transport to platforms", "platforms",
       registry_assignment(probe(), platform.index, 1).sink)
-    check(interim, "the delivery switch leaves the sections of an empty To alone", table.concat({
-      f1_transport_req, f2_transport_req
-    }, "|"), table.concat(v2_groups(platform), "|"))
+    check(interim, "the delivery switch leaves the sections of an empty To alone",
+      "1 transport req nauvis|2 transport req nauvis", marks_of(platform))
     local column = group and group.parent and group.parent.parent or nil
     check(interim, "the delivery radio sits in the To column under its picker", "true/true",
       tostring(column ~= nil and find(column, "shm_ol_v2_to_" .. platform.index .. "_1") ~= nil) .. "/"
@@ -951,7 +1003,7 @@ scenario.actions = {
       (board_slot(row, board, 1) or {}).sprite .. "," .. (board_slot(row, board, 2) or {}).sprite)
     check(interim, "the swap rewrites the hub section with the same values",
       '["iron-plate",100,"planet","nauvis"]|["copper-plate",50,"planet","nauvis"]',
-      slot_json(f1_transport_req, "iron-plate") .. "|" .. slot_json(f1_transport_req, "copper-plate"))
+      slot_json(platform, 1, "req", "nauvis", "iron-plate") .. "|" .. slot_json(platform, 1, "req", "nauvis", "copper-plate"))
     local filter = registry_assignment(probe(), platform.index, 1)
     check(interim, "the registry keeps the swapped order and positions in the block", "iron-plate@1,copper-plate@2",
       filter.blocks[1].items[1].name .. "@" .. tostring(filter.blocks[1].items[1].pos) .. ","
@@ -976,9 +1028,8 @@ scenario.actions = {
     check(interim, "an unknown name creates a vanilla logistic group and links the group to it", "Iron renamed", linked_group)
     check(interim, "the vanilla group carries the items on their slots", "copper-plate@2/50,iron-plate@1/100", group_items(linked_group))
     check(interim, "the vanilla group is not attached to the hub", 0, hub_group_sections(linked_group))
-    check(interim, "the link leaves the mod's sections alone", table.concat({
-      f1_transport_req, f2_transport_req
-    }, "|"), table.concat(v2_groups(platform), "|"))
+    check(interim, "the link leaves the sections of the assignments alone",
+      "1 transport req nauvis|2 transport req nauvis", marks_of(platform))
     local label = find(row, "shm_ol_v2_block_name" .. block_id)
     check(interim, "the group header names the linked group", "Iron renamed", label and label.caption or "<missing>")
   end},
@@ -1013,8 +1064,8 @@ scenario.actions = {
     check(interim, "the checkbox switches the block off in the registry", false, filter.blocks[1].active)
     check(interim, "the checkbox is unchecked", false,
       (find(card(player, platform), "shm_ol_v2_block_active" .. block_id) or {}).state)
-    check(interim, "an off block requests nothing: the sections of the assignment are gone", false,
-      group_exists(f1_transport_req) or group_exists(f1_transport_hold))
+    check(interim, "an off block requests nothing: the sections of the assignment are gone", "2 transport req nauvis",
+      marks_of(platform))
     check(interim, "an off block keeps the vanilla group", "copper-plate@2/50,iron-plate@1/100", group_items(linked_group))
   end},
   {id = "on", locate_at = 2000, click_at = 2020, element = function(player)
@@ -1022,10 +1073,10 @@ scenario.actions = {
   end, after = function()
     local filter = registry_assignment(probe(), platform.index, 1)
     check(interim, "the checkbox switches the block back on", true, filter.blocks[1].active)
-    check(interim, "an on block requests again", true, group_exists(f1_transport_req))
-    check(interim, "a transport with an empty To has no lock section", false, group_exists(f1_transport_hold))
+    check(interim, "an on block requests again", "1 transport req nauvis|2 transport req nauvis", marks_of(platform))
+    check(interim, "a transport with an empty To has no lock section", false, section_of(platform, 1, "hold") ~= nil)
     check(interim, "the re-enabled section lists the items in board order", '["iron-plate",100,"planet","nauvis"]',
-      slot_json(f1_transport_req, "iron-plate"))
+      slot_json(platform, 1, "req", "nauvis", "iron-plate"))
   end},
   {id = "block-trash", locate_at = 2090, click_at = 2110, element = function(player)
     return element(player, "shm_ol_v2_block_trash_" .. platform.index .. "_1_2")
@@ -1051,9 +1102,8 @@ scenario.actions = {
   end, after = function(player)
     check(interim, "the trash removes the assignment from the registry", 2, #probe().v2[tostring(platform.index)].filters)
     check(interim, "the trash removes its row at once", 2, assignment_row_count(card(player, platform), platform.index))
-    check(interim, "the trash leaves the other assignments' groups alone", table.concat({
-      f1_transport_req, f2_transport_req
-    }, "|"), table.concat(v2_groups(platform), "|"))
+    check(interim, "the trash leaves the sections of the other assignments alone",
+      "1 transport req nauvis|2 transport req nauvis", marks_of(platform))
   end},
   {id = "collapse", locate_at = 2360, click_at = 2380, element = function(player)
     local row = assert(find(card(player, platform), "shm_ol_assignment_name_" .. platform.index .. "_1"), "Renamed row is missing")
@@ -1069,6 +1119,7 @@ scenario.actions = {
       find(card(player, plain), "shm_ol_assignment_add_" .. plain.index) ~= nil)
     check(interim, "the player's groups on the plain hub stay as they are", "true/true",
       tostring(has_group(plain, PLAIN_RESERVE)) .. "/" .. tostring(has_group(plain, PLAIN_DEPOT)))
+    force_groups = #player.force.get_logistic_groups()
   end},
   {id = "add-first", locate_at = 2540, click_at = 2560, element = function(player)
     return assert(find(card(player, plain), "shm_ol_assignment_add_" .. plain.index), "Production add button is missing")
@@ -1079,8 +1130,10 @@ scenario.actions = {
     check(interim, "the new assignment starts with the default name", "Assignment 1", registry_assignment(state, plain.index, 1).name)
     check(interim, "the player's reserve group stays on the hub", true, has_group(plain, PLAIN_RESERVE))
     check(interim, "the player's depot group stays on the hub", true, has_group(plain, PLAIN_DEPOT))
-    check(interim, "an empty first filter leaves no service groups", "",
-      table.concat(v2_groups(plain), "|") .. table.concat(plain_service_groups(plain), "|"))
+    check(interim, "an empty first filter leaves no section and no service group", "/0",
+      marks_of(plain) .. "/" .. #plain_service_groups(plain))
+    check(interim, "adding an assignment adds no group to the force", force_groups,
+      #player.force.get_logistic_groups())
     check(interim, "the new filter is listed at once", 1, assignment_row_count(row, plain.index))
     check(interim, "the new selected row is a toggled button", true,
       (find(row, "shm_ol_assignment_name_" .. plain.index .. "_1") or {}).toggled)
@@ -1178,7 +1231,7 @@ scenario.actions = {
     quality_view = (slot and slot.sprite or "<none>") .. "/" .. tostring(slot and slot.quality and slot.quality.name) .. "/"
       .. tostring(slot and slot.elem_tooltip and slot.elem_tooltip.name) .. "/" .. slot_counts(row, board, 2) .. "/"
       .. ((entry and (entry.name .. "|" .. tostring(entry.quality) .. "/" .. tostring(entry.min))) or "<none>") .. "/"
-      .. hub_slot_quality(plain, "req_vulcanus", "iron-plate")
+      .. hub_slot_quality(plain, "req", "vulcanus", "iron-plate")
     return assert(slot, "Slot of the rare plate is missing")
   end, after = function(player)
     local window = player.gui.screen.shm_ol_amount
@@ -1198,7 +1251,7 @@ scenario.actions = {
     local board = "shm_ol_v2_quota_" .. plain.index .. "_1_1"
     local slot = board_slot(row, board, 2)
     quality_changed = tostring(epic) .. "/" .. tostring(normal) .. "/" .. tostring(slot and slot.quality and slot.quality.name) .. "/"
-      .. hub_slot_quality(plain, "req_vulcanus", "iron-plate")
+      .. hub_slot_quality(plain, "req", "vulcanus", "iron-plate")
   end},
   {id = "pipette-item", locate_at = 3350, click_at = 3370, control = "pipette", hooks = remote_drag_window, element = function(player)
     return assert(board_slot(card(player, plain), "shm_ol_v2_quota_" .. plain.index .. "_1_1", 2), "Slot of the epic plate is missing")
@@ -1255,9 +1308,10 @@ function scenario.before(player)
   check(checks, "production mod is loaded", true, script.active_mods[OWNER] ~= nil)
   check(checks, "the single on_tick dispatcher runs model, engine, button and focus without errors", 0,
     select(2, pcall(remote.call, OWNER, "on_game_tick")))
+  seed_service_group(platform)
   check(checks, "expanded platform row belongs to the production mod", OWNER, row.get_mod())
   check(checks, "platform row is expanded by native input", true, find(row, "shm_ol_row_detail") ~= nil)
-  check(checks, "rediscovery registered the seeded filters", 2, assignment_row_count(row, platform.index))
+  check(checks, "the adapter registered the seeded filters", 2, assignment_row_count(row, platform.index))
   check(checks, "the first row is selected and toggled", true,
     (find(row, "shm_ol_assignment_name_" .. platform.index .. "_1") or {}).toggled)
   check(checks, "no name field is mounted before a click", true,
@@ -1278,7 +1332,14 @@ function scenario.before(player)
   check(checks, "the pane has no big remove button", true, find(row, "shm_ol_v2_remove_" .. platform.index .. "_1") == nil)
   check(checks, "the old panel giving block is gone", true, find(row, "shm_ol_now") == nil)
   check(checks, "hub providing starts from the seeded state", false, hub.providing_to_other_platforms)
-  check(checks, "the iron request slot survived rediscovery with its source planet", '["iron-plate",100,"planet","nauvis"]', slot_json(f1_req, "iron-plate"))
+  check(checks, "the hub carries the four sections of the two seeded assignments, each under its marker",
+    "1 reserve hold|1 reserve req nauvis|2 depot hold|2 depot req nauvis", marks_of(platform))
+  check(checks, "every service section of the hub is unnamed and the force lists no service group of the mod", "0/0",
+    service_sections_named(platform) .. "/" .. service_groups(platform))
+  check(checks, "the iron request slot carries its source planet behind the marker", '["iron-plate",100,"planet","nauvis"]',
+    slot_json(platform, 1, "req", "nauvis", "iron-plate"))
+  check(checks, "the name button of an assignment carries the tooltip key of its kind with the kind name as its parameter, no section name",
+    "shm-orbital-logistics.assignment-tooltip-reserve/shm-orbital-logistics.kind-reserve", assignment_tooltip(player, 1))
   check(checks, "the item board shows the items and the empty rest of the row", 10, board_slot_count(row, board))
   check(checks, "the board lists the items by name", "item/copper-plate,item/iron-plate",
     (board_slot(row, board, 1) or {}).sprite .. "," .. (board_slot(row, board, 2) or {}).sprite)
@@ -1492,6 +1553,11 @@ function scenario.checks(player, observed)
     amount_location or "<missing>")
   check(checks, "the linked vanilla group stays in the force without hub sections", "0/2",
     hub_group_sections(linked_group) .. "/" .. group_filter_count(linked_group))
+  check(checks, "the hub ends with the two request sections of the transport assignments and no lock",
+    "1 transport req nauvis|2 transport req nauvis", marks_of(platform))
+  check(checks, "the force lists no service group of the mod at the end", 0, service_groups(platform))
+  check(checks, "the name button of the depot row carries the tooltip key of the depot kind",
+    "shm-orbital-logistics.assignment-tooltip-depot/shm-orbital-logistics.kind-depot", depot_tooltip or "<missing>")
   local state = probe()
   check(checks, "the registry ends with the two seeded filters", 2, #state.v2[tostring(platform.index)].filters)
   check(checks, "the plain platform ends with one filter", 1, #state.v2[tostring(plain.index)].filters)

@@ -9,7 +9,7 @@ local PlatformDetail = require('src.gui.modal.feat.platform_detail_gui')
 local function assignment(id, kind)
   local name = 'Order ' .. id
   return {
-    index = id, kind = kind or 'reserve', name = name, caption = name, group = name,
+    index = id, kind = kind or 'reserve', name = name, caption = name, tooltip = name .. ' tooltip',
     status_caption = 'Ready', status_icon = '', incoming = 0, intake_open = true,
     blocks = { { index = 1, active = true, items = {}, live = {} } },
   }
@@ -416,5 +416,22 @@ describe('Orbital assignment editor', function()
     row.notices = { second }
     view:rows({ row })
     assert_eq(view:find(notice).caption[2][3], 'Rare iron')
+  end)
+
+  it('gives every assignment row a tooltip that names the assignment and its kind, never a section', function()
+    local kinds = { 'reserve', 'transport', 'depot' }
+    local filters = {}
+    for id, kind in ipairs(kinds) do
+      filters[id] = { id = id, kind = kind, name = 'Order ' .. id, from = {}, to = {}, items = {}, blocks = {} }
+    end
+    storage = { v2 = { [7] = { next_id = 4, filters = filters } } }
+    local rows = detail_model.build({ index = 7, force = { name = 'crew' } }, { location = nil, contents = {}, incoming = {} })
+    local tooltips = {}
+    for id, kind in ipairs(kinds) do
+      tooltips[id] = { 'shm-orbital-logistics.assignment-tooltip-' .. kind, { 'shm-orbital-logistics.kind-' .. kind } }
+      assert_eq(rows.assignments[id].tooltip, tooltips[id])
+      assert_eq(rows.list[id].tooltip, tooltips[id])
+    end
+    storage = nil
   end)
 end)

@@ -8,16 +8,18 @@ local function roles_of(plan)
 end
 
 describe('the assignment entity (code name filter)', function()
-  it('parses its own group names, splits a request role into planet, and rejects foreign ones', function()
+  it('parses the service group names of the 1.0.3 scheme for the fallback by name and the cleanup, splits a request role into planet, and rejects foreign ones', function()
     local parsed = assert(filters.parse('⚙ Orbital Logistics — v2 p3 f2 reserve hold · Медь'))
     assert_eq({ parsed.platform_index, parsed.id, parsed.kind, parsed.base, parsed.place, parsed.name },
       { 3, 2, 'reserve', 'hold', nil, 'Медь' })
     local request = assert(filters.parse('⚙ Orbital Logistics — v2 p3 f2 reserve req_nauvis · Медь'))
     assert_eq({ request.role, request.base, request.place }, { 'req_nauvis', 'req', 'nauvis' })
-    assert_eq(filters.parse('⚙ Orbital Logistics — v2 p3 f2 reserve lock · Медь').base, 'lock')
-    assert_eq(filters.parse('⚙ Orbital Logistics — v2 p3 f2 reserve req · Медь').base, 'req')
+    assert_eq({ filters.parse('⚙ Orbital Logistics — v2 p3 f2 reserve lock · Медь').role,
+      filters.parse('⚙ Orbital Logistics — v2 p3 f2 reserve req · Медь').role }, { 'lock', 'req' })
     assert_nil(filters.parse('UI depot [depot:nauvis]'))
     assert_nil(filters.parse('⚙ Orbital Logistics — v2 p3 f9 unknown req · x'))
+    assert_nil(filters.parse('⚙ Orbital Logistics — v2 leftover'))
+    assert_true(filters.is_service('⚙ Orbital Logistics — v2 leftover'))
     assert_true(filters.is_service('⚙ Orbital Logistics — v2 p3 f2 reserve req_nauvis · Медь'))
     assert_false(filters.is_service('UI depot [depot:nauvis]'))
   end)
@@ -192,41 +194,37 @@ describe('the assignment entity (code name filter)', function()
     assert_eq(filters.deficit(rare, { ['iron-plate|rare'] = 40 }, {}), 60)
   end)
 
-  it('transition: a rename moves every written role and drops the former scheme roles', function()
+  it('transition: a rename keeps every written role and invents no drop of a former scheme role', function()
     local before = { id = 1, kind = 'reserve', source = 'planet', name = 'Iron', from = { nauvis = true },
       items = { { name = 'iron-plate', min = 10 } } }
     local renamed = { id = 1, kind = 'reserve', source = 'planet', name = 'Steel', from = { nauvis = true },
       items = before.items }
-    assert_eq(filters.transition(before, renamed, 3),
-      { req_nauvis = 'move', hold = 'move', pull = 'drop', lock = 'drop', req = 'drop' })
+    assert_eq(filters.transition(before, renamed), { req_nauvis = 'write', hold = 'write' })
     local edited = { id = 1, kind = 'reserve', source = 'planet', name = 'Iron', from = { nauvis = true },
       items = { { name = 'iron-plate', min = 20 } } }
-    assert_eq(filters.transition(before, edited, 3),
-      { req_nauvis = 'write', hold = 'write', pull = 'drop', lock = 'drop', req = 'drop' })
+    assert_eq(filters.transition(before, edited), { req_nauvis = 'write', hold = 'write' })
   end)
 
   it('transition: a planet dropped from From drops its request section, an added one is written', function()
     local before = { id = 4, kind = 'reserve', source = 'planet', name = '', from = { nauvis = true, fulgora = true },
       items = { { name = 'coal', min = 5 } } }
     local narrowed = { id = 4, kind = 'reserve', source = 'planet', name = '', from = { nauvis = true }, items = before.items }
-    assert_eq(filters.transition(before, narrowed, 3),
-      { req_fulgora = 'drop', req_nauvis = 'write', hold = 'write', pull = 'drop', lock = 'drop', req = 'drop' })
+    assert_eq(filters.transition(before, narrowed), { req_fulgora = 'drop', req_nauvis = 'write', hold = 'write' })
     local widened = { id = 4, kind = 'reserve', source = 'planet', name = '', from = { nauvis = true, fulgora = true, aquilo = true },
       items = before.items }
-    assert_eq(filters.transition(before, widened, 3),
-      { req_aquilo = 'write', req_fulgora = 'write', req_nauvis = 'write', hold = 'write', pull = 'drop', lock = 'drop', req = 'drop' })
+    assert_eq(filters.transition(before, widened),
+      { req_aquilo = 'write', req_fulgora = 'write', req_nauvis = 'write', hold = 'write' })
   end)
 
   it('transition: a kind or source change drops or creates roles', function()
     local reserve = { id = 2, kind = 'reserve', source = 'planet', name = '', from = { nauvis = true },
       items = { { name = 'coal', min = 5 } } }
     local down = { id = 2, kind = 'depot', supply = 'planet', name = '', from = { nauvis = true }, items = reserve.items }
-    assert_eq(filters.transition(reserve, down, 3), { req_nauvis = 'drop', hold = 'move', pull = 'drop', lock = 'drop', req = 'drop' })
+    assert_eq(filters.transition(reserve, down), { req_nauvis = 'drop', hold = 'write' })
     local up = { id = 2, kind = 'depot', supply = 'platform', name = '', from = { nauvis = true }, items = reserve.items }
-    assert_eq(filters.transition(reserve, up, 3),
-      { req_nauvis = 'move', hold = 'move', pull = 'drop', lock = 'drop', req = 'drop' })
+    assert_eq(filters.transition(reserve, up), { req_nauvis = 'write', hold = 'write' })
     local pods = { id = 2, kind = 'reserve', source = 'platforms', name = '', from = { nauvis = true }, items = reserve.items }
-    assert_eq(filters.transition(reserve, pods, 3), { req_nauvis = 'drop', hold = 'write', pull = 'drop', lock = 'drop', req = 'drop' })
+    assert_eq(filters.transition(reserve, pods), { req_nauvis = 'drop', hold = 'write' })
   end)
 
   it('one item — one assignment: the smaller id keeps the item, the other assignment drops it', function()
@@ -264,8 +262,8 @@ describe('the assignment entity (code name filter)', function()
       items = { { name = 'coal', min = 5 } } }
     local empty = { id = 3, kind = 'transport', source = 'planet', name = '', from = { nauvis = true }, to = { aquilo = true },
       items = {} }
-    assert_eq(filters.transition(before, empty, 3), { req_nauvis = 'drop', hold = 'drop', pull = 'drop', lock = 'drop', req = 'drop' })
-    assert_eq(filters.transition(nil, before, 3), { req_nauvis = 'write', hold = 'write', pull = 'drop', lock = 'drop', req = 'drop' })
+    assert_eq(filters.transition(before, empty), { req_nauvis = 'drop', hold = 'drop' })
+    assert_eq(filters.transition(nil, before), { req_nauvis = 'write', hold = 'write' })
   end)
 
   it('board positions travel with the items and never reach the sections', function()

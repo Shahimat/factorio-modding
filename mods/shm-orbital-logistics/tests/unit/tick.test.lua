@@ -45,7 +45,7 @@ local function sandbox(with_driver, debug_setting)
     ['mod-gui'] = {},
     ['tests.ui.adapter'] = { register = function() end },
     ['prototypes.controller'] = {
-      SLICE_TICKS = 10, slice = record('slice'), pass = record('pass'),
+      SLICE_TICKS = 10, slice = record('slice'), pass = record('pass'), first_tick = record('first-tick'),
       on_platform_changed = record('controller.state'), on_setting_changed = record('setting'),
       on_configuration_changed = record('controller.configure'),
     },
@@ -123,13 +123,16 @@ describe('Orbital event registration', function()
     assert_eq(world.events.on_tick, world.remote.on_game_tick)
     world.env.game.tick = 1
     assert_eq(world.remote.on_game_tick(), 0)
-    assert_eq(world.calls, { 'gui', 'focus', 'drag', 'pipette' })
+    assert_eq(world.calls, { 'first-tick', 'gui', 'focus', 'drag', 'pipette' })
     for tick = 2, 60 do
       world.env.game.tick = tick
       world.events.on_tick({ tick = tick })
     end
-    assert_eq(world.player_visits, 2)
-    assert_eq(world.cleanups, 1)
+    local first_ticks = 0
+    for _, name in ipairs(world.calls) do
+      if name == 'first-tick' then first_ticks = first_ticks + 1 end
+    end
+    assert_eq({ world.player_visits, world.cleanups, first_ticks }, { 2, 1, 1 })
     world.init()
     world.configure()
     assert_eq(world.player_visits, 6)
@@ -152,6 +155,7 @@ describe('Orbital event registration', function()
     world.modules['prototypes.items_available'].invalidate = function(name) invalidated[#invalidated + 1] = name end
     local force = { valid = true, name = 'crew' }
     local section = { valid = true, owner = { valid = true, force = force } }
+    world.modules['prototypes.filters'].on_slot_changed = function() return false end
     world.modules['prototypes.filters'].on_group_changed = function()
       section.valid, section.owner = false, nil
       return true
@@ -202,7 +206,7 @@ describe('Orbital event registration', function()
     assert_eq(destruction(roots), { 1, 1, 1 })
     assert_eq(destruction(kept), { 0, 0, 0 })
     assert_eq(destruction(foreign), { 0, 0, 0 })
-    assert_eq(world.calls, { 'gui', 'focus', 'drag', 'pipette' })
+    assert_eq(world.calls, { 'first-tick', 'gui', 'focus', 'drag', 'pipette' })
   end)
 
   it('never reads the old roots again after the first tick', function()
@@ -249,7 +253,7 @@ describe('Orbital event registration', function()
     world.events.on_tick({ tick = 0 })
     assert_eq(world.cleanups, 1)
     assert_eq(destruction(roots), { 1, 1, 1 })
-    assert_eq(world.calls, { 'init', 'gui', 'focus', 'drag', 'pipette' })
+    assert_eq(world.calls, { 'init', 'first-tick', 'gui', 'focus', 'drag', 'pipette' })
     world.env.game.tick = 1
     world.events.on_tick({ tick = 1 })
     assert_eq(world.cleanups, 1)
@@ -265,17 +269,48 @@ describe('Orbital event registration', function()
     assert_eq(world.cleanups, 1)
   end)
 
-  it('does not retry a cleanup that failed', function()
+  it('hands the first tick to the controller once, before the other passes', function()
+    local world = sandbox(false)
+    local order = {}
+    world.modules['prototypes.controller'].first_tick = function() order[#order + 1] = 'first-tick' end
+    world.modules['src.gui.engine'].on_tick = function() order[#order + 1] = 'gui' end
+    world.modules['src.gui.modal.shared.apply'].on_tick = function() order[#order + 1] = 'focus' end
+    world.env.game.tick = 5
+    world.events.on_tick({ tick = 5 })
+    world.env.game.tick = 6
+    world.events.on_tick({ tick = 6 })
+    assert_eq(order, { 'first-tick', 'gui', 'focus', 'gui', 'focus' })
+  end)
+
+  it('does not retry a cleanup that failed and still hands the first tick over', function()
     local world = sandbox(false)
     world.remove_legacy = function()
       error('cleanup failed')
     end
     world.env.game.tick = 1
     assert_error(function() world.events.on_tick({ tick = 1 }) end, 'cleanup failed')
+    assert_eq(world.calls, { 'first-tick' })
     world.env.game.tick = 2
     world.events.on_tick({ tick = 2 })
     assert_eq(world.cleanups, 1)
-    assert_eq(world.calls, { 'gui', 'focus', 'drag', 'pipette' })
+    assert_eq(world.calls, { 'first-tick', 'gui', 'focus', 'drag', 'pipette' })
+  end)
+
+  it('cleans the old roots on the next tick when the hand-over of the first tick fails, and does not repeat it', function()
+    local world = sandbox(false)
+    local gui, roots = fake_gui(OWNER)
+    world.env.game.players = { [2] = { index = 2, gui = gui } }
+    world.modules['prototypes.controller'].first_tick = function()
+      world.calls[#world.calls + 1] = 'first-tick'
+      error('hand-over failed')
+    end
+    world.env.game.tick = 1
+    assert_error(function() world.events.on_tick({ tick = 1 }) end, 'hand-over failed')
+    assert_eq({ world.cleanups, world.calls, destruction(roots) }, { 0, { 'first-tick' }, { 0, 0, 0 } })
+    world.env.game.tick = 2
+    world.events.on_tick({ tick = 2 })
+    assert_eq({ world.cleanups, world.calls, destruction(roots) },
+      { 1, { 'first-tick', 'gui', 'focus', 'drag', 'pipette' }, { 1, 1, 1 } })
   end)
 
   it('reaches the cleanup only through the tick dispatcher', function()
@@ -305,7 +340,7 @@ describe('Orbital event registration', function()
     assert_false(ok)
     assert_true(err == cause)
     assert_eq(world.logs, {})
-    assert_eq(world.calls, {})
+    assert_eq(world.calls, { 'first-tick' })
   end)
 
   it('runs GUI, focus, drag and pipette through the hooks the simulation actually registers', function()

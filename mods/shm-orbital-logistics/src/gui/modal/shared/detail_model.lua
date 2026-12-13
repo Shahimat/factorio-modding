@@ -145,7 +145,7 @@ local function assignment_rows(platform, snap)
       force_name = platform.force.name,
       name = filter.name,
       caption = filter.name ~= '' and filter.name or { constants.PREFIX .. '.assignment-unnamed', id },
-      group = filters.group_name(platform.index, filter, filters.HOLD),
+      tooltip = { constants.PREFIX .. '.assignment-tooltip-' .. filter.kind, { constants.PREFIX .. '.kind-' .. filter.kind } },
       kind = filter.kind,
       from_names = from_names,
       to_names = to_names,
@@ -169,7 +169,7 @@ end
 function detail_model.project(rows, warnings)
   local list, assignments = {}, {}
   for index, row in ipairs(rows) do
-    list[index] = { index = row.index, name = row.name, caption = row.caption, group = row.group, kind = row.kind }
+    list[index] = { index = row.index, name = row.name, caption = row.caption, tooltip = row.tooltip, kind = row.kind }
     assignments[row.index] = row
   end
   return { list = list, assignments = assignments, warnings = warnings }

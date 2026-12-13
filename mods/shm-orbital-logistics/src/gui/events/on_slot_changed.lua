@@ -7,7 +7,8 @@ local function handle(event)
   local owner = section and section.valid and section.owner
   local force = owner and owner.valid and owner.force
   local name = force and force.name
-  if name and filters.on_group_changed(event) then
+  local marked = filters.on_slot_changed(event)
+  if name and (marked or filters.on_group_changed(event)) then
     model.refresh_watched(name)
   end
 end

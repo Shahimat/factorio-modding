@@ -14,7 +14,21 @@ import { runProcess, type LineProgress, type ProcessResult } from '../../../../p
 import type { Check } from '../../../../packages/ui-test-engine/src/protocol.ts';
 import { blockingClock, captureWindow, hasWindowCapture, runSteps, saveGameSteps, stepFailureDetail, type Step, type StepFailure, type XdTools } from '../../../../packages/ui-test-engine/src/x-steps.ts';
 
-type SaveKind = 'manual' | 'autosave';
+type SaveKind = 'manual' | 'autosave' | 'upgrade';
+
+const SAVE_FILES: Record<SaveKind, string> = {
+  manual: 'orbital-manual.zip', autosave: '_autosave-orbital.zip', upgrade: '_autosave-upgrade.zip',
+};
+
+const FACTORIO_WINDOW = '^Factorio(: Space Age)? 2\\.1\\.';
+/** Points of the 1280×720 game window at GUI scale 1: the Logistics tab of the hub window and its section list. */
+const HUB_LOGISTICS_TAB = { x: 348, y: 300 };
+const HUB_SECTION_LIST = { x: 410, y: 470 };
+const HUB_PARKED_CURSOR = { x: 700, y: 20 };
+const HUB_LIST_WHEEL_NOTCHES = 10;
+const HUB_TAB_RENDER_MS = 300;
+/** The name button of the first assignment row of the mod window of the 1280×720 game window at GUI scale 1. */
+const ASSIGNMENT_NAME_BUTTON = { x: 370, y: 208 };
 
 /** The writer is accepted only for a protocol `complete` with nothing left to report: a fatal journal line fails it even after the verdict. */
 export function writerSucceeded(writer: ProcessResult, ready: boolean, bytes: number): boolean {
@@ -79,7 +93,7 @@ interface MissedStep {
 /** Every xdotool step of the Save game menu is confirmed by its effect; a miss ends the sequence with its name, cause and the frame if one was captured. */
 function saveFromMenu(env: NodeJS.ProcessEnv, output: string, journal: RunJournal, progress: LineProgress): MissedStep | undefined {
   const xdo = (...args: string[]) => execFileSync('xdotool', args, { env, encoding: 'utf8', timeout: 5000 }).trim();
-  const window = xdo('search', '--sync', '--onlyvisible', '--name', '^Factorio(: Space Age)? 2\\.1\\.');
+  const window = xdo('search', '--sync', '--onlyvisible', '--name', FACTORIO_WINDOW);
   if (!/^\d+$/.test(window)) throw new Error('Expected exactly one Factorio window on the test display');
   let latest: PNG | undefined;
   const tools: XdTools = { xdo, frame: () => (latest = captureWindow(window, env))};
@@ -107,18 +121,55 @@ function saveFromMenu(env: NodeJS.ProcessEnv, output: string, journal: RunJourna
   return { failure, frame };
 }
 
+/** The hub window of the writer on the test display: Logistics tab, section list scrolled to its last sections; the file name, or undefined. */
+function captureHubWindow(env: NodeJS.ProcessEnv, output: string, kind: SaveKind): string | undefined {
+  const clock = blockingClock();
+  const xdo = (...args: string[]): string => execFileSync('xdotool', args, { env, encoding: 'utf8', timeout: 5000 }).trim();
+  try {
+    const window = xdo('search', '--sync', '--onlyvisible', '--name', FACTORIO_WINDOW);
+    if (!/^\d+$/.test(window)) return undefined;
+    xdo('windowfocus', '--sync', window);
+    xdo('mousemove', '--window', window, String(HUB_LOGISTICS_TAB.x), String(HUB_LOGISTICS_TAB.y), 'click', '1');
+    clock.sleep(HUB_TAB_RENDER_MS);
+    xdo('mousemove', '--window', window, String(HUB_SECTION_LIST.x), String(HUB_SECTION_LIST.y),
+      'click', '--repeat', String(HUB_LIST_WHEEL_NOTCHES), '5');
+    xdo('mousemove', '--window', window, String(HUB_PARKED_CURSOR.x), String(HUB_PARKED_CURSOR.y));
+    clock.sleep(HUB_TAB_RENDER_MS);
+    const file = `hub-${kind}-window.png`;
+    writeFileSync(join(output, file), PNG.sync.write(captureWindow(window, env)));
+    return file;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Parks the cursor of the test display on the name button of the first assignment row, so that the game shows and saves its tooltip. */
+function pointAtAssignment(env: NodeJS.ProcessEnv): boolean {
+  const xdo = (...args: string[]): string => execFileSync('xdotool', args, { env, encoding: 'utf8', timeout: 5000 }).trim();
+  try {
+    const window = xdo('search', '--sync', '--onlyvisible', '--name', FACTORIO_WINDOW);
+    if (!/^\d+$/.test(window)) return false;
+    xdo('windowfocus', '--sync', window);
+    xdo('mousemove', '--window', window, String(ASSIGNMENT_NAME_BUTTON.x), String(ASSIGNMENT_NAME_BUTTON.y));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function runSaveLoad(binary: string, output: string, timeoutMs: number, negative: boolean, version: string): Promise<number> {
   const runId = basename(output);
   const mods = join(output, 'mods');
   const args = ['--config', join(output, 'config.ini'), '--mod-directory', mods];
   const checks: Check[] = [];
+  const hubWindows: Partial<Record<SaveKind, string>> = {};
 
   async function roundTrip(kind: SaveKind, env: NodeJS.ProcessEnv): Promise<void> {
     const scenario = join(mods, 'shm-ui-test-engine', 'scenarios', kind);
     await mkdir(scenario, { recursive: true });
     await writeFile(join(scenario, 'control.lua'), '');
     const marker = `ORBITAL_SAVE ${runId} ${kind}`;
-    const filename = kind === 'manual' ? 'orbital-manual.zip' : '_autosave-orbital.zip';
+    const filename = SAVE_FILES[kind];
     const archive = join(output, 'saves', filename);
     let ready = false;
     let missed: MissedStep | undefined;
@@ -127,6 +178,14 @@ export async function runSaveLoad(binary: string, output: string, timeoutMs: num
       binary, cwd: output, env, timeoutMs, noEventMs: NO_EVENT_TIMEOUT_MS, stallMs: STALL_TIMEOUT_MS,
       args: [...args, '--disable-audio', '--window-size', '1280x720', '--load-scenario', `shm-ui-test-engine/${kind}`],
       onLine(line, progress) {
+        if (line.endsWith(`${marker} hub window shown`)) {
+          const file = captureHubWindow(env, output, kind);
+          if (file !== undefined) hubWindows[kind] = file;
+          console.log(`Hub window of the ${kind} writer on the test display: ${file ?? 'not captured'}`);
+        }
+        if (line.endsWith(`${marker} tooltip shown`)) {
+          console.log(`Cursor of the ${kind} writer parked on its first assignment row: ${pointAtAssignment(env)}`);
+        }
         if (line.endsWith(`${marker} ready`)) {
           if (ready) throw new Error('Fixture was seeded twice');
           ready = true;
@@ -181,14 +240,16 @@ export async function runSaveLoad(binary: string, output: string, timeoutMs: num
     await withTestDisplay(output, async (env) => {
       await roundTrip('manual', env);
       await roundTrip('autosave', env);
+      await roundTrip('upgrade', env);
     });
   } catch (error) {
     checks.push({ name: 'save-load fixture', passed: false, detail: String(error) });
   }
-  const passed = checks.length === 4 && checks.every((check) => check.passed);
+  const passed = checks.length === 6 && checks.every((check) => check.passed);
   await writeFile(join(output, 'report.json'), JSON.stringify({
     schema: 1, runId, scenario: 'orbital-assignment-save-load', suite: 'save-load', owner: 'ui-test-engine',
     context: 'ordinary-world-control', version, negative, passed, checks,
+    ...(Object.keys(hubWindows).length === 0 ? {} : { hubWindows }),
   }, null, 2) + '\n');
   for (const check of checks) console.log(`${check.passed ? 'PASS' : 'FAIL'} ${check.name}: ${check.detail}`);
   return passed ? 0 : 1;

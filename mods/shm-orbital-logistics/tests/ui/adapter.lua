@@ -11,7 +11,144 @@ local gui_engine = require('src.gui.engine')
 local drag = require('src.gui.modal.shared.drag')
 local pipette = require('src.gui.modal.shared.pipette')
 local save_fixture = require('tests.ui.save-fixture')
+local legacy_seed = require('tests.ui.legacy-seed')
+local hover = require('src.gui.modal.shared.hover')
+local marker = require('prototypes.marker')
+local section_cleanup = require('prototypes.section_cleanup')
 local adapter = {}
+
+local REGISTRY_FIELDS = { 'id', 'name', 'kind', 'source', 'sink', 'supply', 'proxy', 'broken', 'collectors' }
+local NAME_PREFIX = 'shm_ol_assignment_name_'
+local slot_writes = { hub = nil, counts = {} }
+local hovered = { tick = nil }
+local cleanup = { runs = {}, fault = nil }
+
+local production_enter = hover.enter
+hover.enter = function(player_index, element)
+  if element and element.valid and type(element.name) == 'string' and string.sub(element.name, 1, #NAME_PREFIX) == NAME_PREFIX then
+    hovered.tick = game.tick
+  end
+  return production_enter(player_index, element)
+end
+
+local function written_kind(section, index)
+  local slot = section.get_slot(index)
+  return slot and slot.value and 'set' or 'clear'
+end
+
+local applies = {}
+local production_apply = assignments.apply
+local function counting_apply(platform)
+  applies[platform.index] = (applies[platform.index] or 0) + 1
+  return production_apply(platform)
+end
+assignments.apply = counting_apply
+
+local production_slots = assignments.on_slot_changed
+assignments.on_slot_changed = function(event)
+  local section = event.section
+  local owner = section and section.valid and section.owner
+  if owner and owner.valid then
+    local unit = owner.unit_number
+    local counts = slot_writes.counts[unit] or { set = 0, clear = 0 }
+    local kind = written_kind(section, event.slot_index)
+    counts[kind] = counts[kind] + 1
+    slot_writes.counts[unit] = counts
+  end
+  return production_slots(event)
+end
+
+local production_reclaim = assignments.reclaim
+assignments.reclaim = function(hub, ...)
+  if cleanup.fault == hub.unit_number then
+    error('injected cleanup failure', 0)
+  end
+  return production_reclaim(hub, ...)
+end
+
+local production_run = section_cleanup.run
+section_cleanup.run = function(origin)
+  local count = production_run(origin)
+  cleanup.runs[#cleanup.runs + 1] = count
+  return count
+end
+
+local function take_writes(unit_number)
+  local counts = slot_writes.counts[unit_number] or { set = 0, clear = 0 }
+  slot_writes.counts[unit_number] = nil
+  return { set = counts.set, clear = counts.clear }
+end
+
+local function own_mark(section, platform_index)
+  local mark = marker.read(section)
+  if not mark or not section.is_manual or mark.platform_index ~= platform_index then
+    return nil
+  end
+  local place = mark.base == 'req' and marker.place(section) or nil
+  return tostring(mark.id) .. ' ' .. mark.kind .. ' ' .. mark.base .. (place and ' ' .. place or '')
+end
+
+local function role_mark(section, platform_index, id, role)
+  local base, place = assignments.role_parts(role)
+  local mark = marker.read(section)
+  if not mark or not section.is_manual or mark.platform_index ~= platform_index or mark.id ~= id or mark.base ~= base
+    or (base ~= assignments.HOLD and marker.place(section) ~= place) then
+    return nil
+  end
+  return tostring(id) .. ' ' .. mark.kind .. ' ' .. base .. (place and ' ' .. place or '')
+end
+
+local function stable(value)
+  local kind = type(value)
+  if kind ~= 'table' then
+    return kind == 'string' and '"' .. value .. '"' or tostring(value)
+  end
+  local keys, parts = {}, {}
+  for key in pairs(value) do keys[#keys + 1] = key end
+  table.sort(keys, function(a, b)
+    if type(a) == type(b) then return a < b end
+    return type(a) < type(b)
+  end)
+  for _, key in ipairs(keys) do parts[#parts + 1] = tostring(key) .. '=' .. stable(value[key]) end
+  return '{' .. table.concat(parts, ',') .. '}'
+end
+
+local function registry_text(platform_index)
+  local entry = storage.v2 and storage.v2[platform_index]
+  if not entry then return 'none' end
+  local out = { next_id = entry.next_id, applied_location = entry.applied_location, location = entry.location,
+    filters = {}, sections = {} }
+  local order, tokens = {}, 0
+  for _, filter in ipairs(assignments.list({ index = platform_index })) do
+    local copy = {}
+    for _, field in ipairs(REGISTRY_FIELDS) do copy[field] = filter[field] end
+    copy.from, copy.to, copy.items, copy.duplicates = filter.from, filter.to, filter.items, filter.duplicates
+    copy.blocks = {}
+    for index, block in ipairs(assignments.blocks_of(filter)) do
+      local token = block.token
+      if order[token] == nil then
+        tokens = tokens + 1
+        order[token] = tokens
+      end
+      copy.blocks[index] = { group = block.group, active = block.active, items = block.items, token = order[token] }
+    end
+    out.filters[filter.id] = copy
+  end
+  for id, refs in pairs(entry.sections or {}) do
+    out.sections[id] = {}
+    for role, section in pairs(refs) do
+      if section == false then
+        out.sections[id][role] = false
+      elseif not section or not section.valid then
+        out.sections[id][role] = 'lost'
+      else
+        out.sections[id][role] = role_mark(section, platform_index, id, role)
+          or (section.group == '' and 'unnamed' or 'named')
+      end
+    end
+  end
+  return stable(out)
+end
 
 local hub_reads = 0
 local read_hub = snapshot.of_hub
@@ -70,15 +207,16 @@ end
 local function platform_traces()
   local traces = {}
   for _, force in pairs(game.forces) do
-    for index, platform in pairs(force.platforms) do
+    for _, platform in pairs(force.platforms) do
       if platform.valid and platform.hub and platform.hub.valid then
         local groups = {}
         local sections = platform.hub.get_logistic_sections()
         for position = 1, sections.sections_count do
-          local section = sections.get_section(position)
-          groups[#groups + 1] = section.group
+          local group = sections.get_section(position).group
+          if group ~= '' then groups[#groups + 1] = group end
         end
-        traces[tostring(index)] = { unit = platform.hub.unit_number, groups = groups }
+        table.sort(groups)
+        traces[tostring(platform.index)] = { unit = platform.hub.unit_number, groups = groups }
       end
     end
   end
@@ -89,6 +227,17 @@ function adapter.register()
   remote.add_interface('shm-orbital-ui-tests', {
     persistence_setup = save_fixture.setup,
     persistence_check = save_fixture.check,
+    persistence_probe = save_fixture.probe,
+    persistence_after_load = function(player_index, platform_index)
+      return save_fixture.after_load(player_index, platform_index, applies[platform_index] or 0)
+    end,
+    persistence_perturb = save_fixture.perturb,
+    persistence_deref = save_fixture.deref,
+    persistence_unmark = save_fixture.unmark,
+    persistence_hub_open = save_fixture.hub_open,
+    persistence_hub_capture = save_fixture.hub_capture,
+    persistence_hub_back = save_fixture.hub_back,
+    persistence_hub_close = save_fixture.hub_close,
     prepare_player = function(player_index)
       local player = assert(game.get_player(player_index))
       return open_button.ensure(player).get_mod()
@@ -189,6 +338,180 @@ function adapter.register()
     debug_migrate = function()
       controller.migrate()
     end,
+    debug_v2_legacy = function(hub, specs, damage)
+      local platform = hub.surface.platform
+      legacy_seed.v2(platform, specs, damage)
+      return platform.index
+    end,
+    debug_v2_dress = function(hub, marks)
+      return legacy_seed.dress(hub.surface.platform, marks == true)
+    end,
+    debug_v2_dress_all = function()
+      local dressed = 0
+      for _, force in pairs(game.forces) do
+        for _, platform in pairs(force.platforms) do
+          if platform.valid and platform.hub and platform.hub.valid and storage.v2 and storage.v2[platform.index] then
+            dressed = dressed + legacy_seed.dress(platform)
+          end
+        end
+      end
+      return dressed
+    end,
+    debug_cleanup_run = function()
+      return section_cleanup.run()
+    end,
+    debug_cleanup_runs = function()
+      return cleanup.runs
+    end,
+    debug_cleanup_pending = function()
+      return section_cleanup.pending()
+    end,
+    debug_cleanup_fault = function(hub_unit_number)
+      cleanup.fault = hub_unit_number
+    end,
+    debug_first_tick = function()
+      return controller.first_tick()
+    end,
+    persistence_neighbour = function(player_index)
+      local player = assert(game.get_player(player_index), 'Missing fixture player')
+      local neighbour = assert(player.force.create_space_platform{
+        name = 'Persistence neighbour', planet = 'nauvis', starter_pack = 'space-platform-starter-pack',
+      }, 'Could not create the neighbouring platform')
+      neighbour.apply_starter_pack()
+      neighbour.paused = true
+      neighbour.hub.destructible = false
+      neighbour.hub.request_missing_construction_materials = false
+      local sections = neighbour.hub.get_logistic_sections()
+      for index = sections.sections_count, 1, -1 do
+        if sections.get_section(index).is_manual then sections.remove_section(index) end
+      end
+      return neighbour.index
+    end,
+    persistence_upgrade_seed = function(player_index, platform_index, neighbour_index, keep_flag)
+      return save_fixture.upgrade_seed(player_index, platform_index, neighbour_index, keep_flag == true)
+    end,
+    persistence_upgrade_state = function(player_index, platform_index, neighbour_index)
+      return save_fixture.upgrade_state(player_index, platform_index, neighbour_index)
+    end,
+    debug_registry = function(platform_index)
+      return registry_text(platform_index)
+    end,
+    debug_registry_lost = function(platform_index)
+      local kept = {}
+      for index, entry in pairs(storage.v2 or {}) do
+        if index ~= platform_index then kept[index] = entry end
+      end
+      storage.v2 = kept
+    end,
+    debug_held = function(platform_index, id)
+      local entry = storage.v2 and storage.v2[platform_index]
+      local filter = entry and entry.filters[id]
+      local refs = entry and entry.sections and entry.sections[id] or {}
+      local parts, broken = {}, {}
+      for role in pairs(filter and assignments.compiled(filter) or {}) do
+        local ref = refs[role]
+        parts[#parts + 1] = role .. '=' .. (ref == false and 'full' or ref and ref.valid and ref.index or 'none')
+      end
+      for role in pairs(filter and filter.broken or {}) do broken[#broken + 1] = role end
+      table.sort(parts)
+      table.sort(broken)
+      return table.concat(parts, ','), table.concat(broken, ',')
+    end,
+    debug_hover_tick = function()
+      local tick = hovered.tick
+      hovered.tick = nil
+      return tick
+    end,
+    debug_sections = function()
+      local problems = {}
+      for _, force in pairs(game.forces) do
+        for index, platform in pairs(force.platforms) do
+          local entry = platform.valid and platform.hub and platform.hub.valid and storage.v2 and storage.v2[index] or nil
+          if entry then
+            local held, found, lines = {}, {}, {}
+            for id, refs in pairs(entry.sections or {}) do
+              for role, ref in pairs(refs) do
+                if ref and ref ~= false and ref.valid then
+                  local key = role_mark(ref, index, id, role)
+                  if key then
+                    held[key] = (held[key] or 0) + 1
+                  else
+                    lines[#lines + 1] = 'a held section of assignment ' .. id .. ' carries no marker of role ' .. role
+                  end
+                end
+              end
+            end
+            local sections = platform.hub.get_logistic_sections()
+            for position = 1, sections.sections_count do
+              local section = sections.get_section(position)
+              local key = own_mark(section, index)
+              if key then
+                found[key] = (found[key] or 0) + 1
+                if section.group ~= '' then
+                  lines[#lines + 1] = key .. ' is left in a named group'
+                end
+              end
+            end
+            for key, count in pairs(held) do
+              if found[key] ~= count then
+                lines[#lines + 1] = key .. ' held ' .. count .. ', marked ' .. tostring(found[key] or 0)
+              end
+            end
+            for key, count in pairs(found) do
+              if held[key] ~= count then
+                lines[#lines + 1] = key .. ' marked ' .. count .. ', held ' .. tostring(held[key] or 0)
+              end
+            end
+            if #lines > 0 then
+              table.sort(lines)
+              problems['p' .. index] = table.concat(lines, '; ')
+            end
+          end
+        end
+      end
+      return helpers.table_to_json(problems)
+    end,
+    debug_slot_writes = function(hub_unit_number)
+      if hub_unit_number ~= nil then
+        slot_writes.hub = hub_unit_number
+        return take_writes(hub_unit_number)
+      end
+      local unit_number = slot_writes.hub
+      slot_writes.hub = nil
+      return unit_number and take_writes(unit_number) or { set = 0, clear = 0 }
+    end,
+    debug_apply_cost = function(hub_unit_number, repeats)
+      local target = nil
+      for _, force in pairs(game.forces) do
+        for _, platform in pairs(force.platforms) do
+          if platform.valid and platform.hub and platform.hub.valid and platform.hub.unit_number == hub_unit_number then
+            target = platform
+          end
+        end
+      end
+      local sink = 0
+      local function run(kind, body)
+        collectgarbage('collect')
+        local profiler = helpers.create_profiler(true)
+        profiler.restart()
+        local ok, message = pcall(function()
+          for _ = 1, repeats do sink = sink + (body() or 0) end
+        end)
+        profiler.stop()
+        log({ '', 'OL_PERF micro-' .. kind .. ' micro total=', profiler, ok and 'ok' or tostring(message) })
+      end
+      local entry = target and storage.v2[target.index]
+      local section = entry and entry.sections and entry.sections[1] and entry.sections[1].hold
+      local filter = entry and entry.filters[1]
+      run('apply-empty', function() return 0 end)
+      run('apply', function() assignments.apply(target) return 0 end)
+      run('apply-hub-read', function() return target.hub.get_logistic_sections().sections_count end)
+      run('apply-group', function() return section.group == '' and 1 or 0 end)
+      run('apply-slot', function() local slot = section.get_slot(1) return slot.min end)
+      run('apply-mark', function() return marker.matches(section, target.index, filter.id, filter.kind, assignments.HOLD) and 1 or 0 end)
+      run('apply-valid', function() return section.valid and 1 or 0 end)
+      return sink
+    end,
     debug_legacy_seed = function(platform_index, hub_unit_number, held)
       storage.platforms = { [platform_index] = { released = { [held] = true }, owned_off = { [held] = { true } } } }
       storage.depot_hubs = { [hub_unit_number] = { entries = {}, guards = {} } }
@@ -250,6 +573,7 @@ function adapter.register()
     end,
     perf_start = function()
       perf_running = true
+      assignments.apply = production_apply
       controller.meter = part_meter
       dispatcher.meter = part_meter
       script.on_event(defines.events.on_tick, perf_tick)
@@ -257,6 +581,7 @@ function adapter.register()
     end,
     perf_stop = function()
       perf_running = false
+      assignments.apply = counting_apply
       controller.meter = nil
       dispatcher.meter = nil
     end,

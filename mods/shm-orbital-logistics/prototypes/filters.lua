@@ -1,9 +1,13 @@
 local SETTING = 'shm-orbital-logistics-enabled'
 local EMPTY = {}
+local WARNING = 'Orbital Logistics: section marker refused: '
+local REPLACED = 'Orbital Logistics: request section replaced: '
 local vanilla_groups = require('prototypes.vanilla_groups')
 local pods = require('prototypes.pods')
 local item = require('prototypes.item')
 local board = require('prototypes.board')
+local marker = require('prototypes.marker')
+local legacy_cleanup = require('prototypes.legacy_cleanup')
 
 local filters = {}
 
@@ -13,8 +17,14 @@ filters.KINDS = { reserve = true, transport = true, depot = true }
 filters.SOURCES = { planet = true, platforms = true, any = true }
 filters.SINKS = { planet = true, platforms = true, any = true }
 filters.HOLD = 'hold'
-filters.LEGACY_ROLES = { pull = true, lock = true, req = true }
 filters.changed_hook = nil
+
+local writing = 0
+local stale = true
+local warned = {}
+local lookup = { done = true }
+local known = nil
+local confirmed = {}
 
 local function name_of(value)
   return type(value) == 'string' and value or value and value.name
@@ -43,11 +53,6 @@ function filters.role_parts(role)
   return role, nil
 end
 
-function filters.group_name(platform_index, filter, role)
-  return filters.PREFIX .. 'p' .. platform_index .. ' f' .. filter.id .. ' '
-    .. filter.kind .. ' ' .. role .. ' · ' .. (filter.name or '')
-end
-
 local PATTERN = '^⚙ Orbital Logistics — v2 p(%-?%d+) f(%-?%d+) (%a+) ([%w_-]+) · (.*)$'
 
 function filters.parse(group)
@@ -72,6 +77,10 @@ end
 
 function filters.is_service(group)
   return type(group) == 'string' and string.sub(group, 1, #filters.PREFIX) == filters.PREFIX
+end
+
+function filters.own_group(name)
+  return filters.parse(name) ~= nil or legacy_cleanup.is_service(name)
 end
 
 local function managed()
@@ -517,7 +526,7 @@ function filters.written_roles(plan)
   return roles
 end
 
-function filters.transition(previous, filter, platform_index)
+function filters.transition(previous, filter)
   local moves = {}
   local before = previous and filters.written_roles(filters.compile(previous, filters.all_planets())) or {}
   local after = filters.written_roles(filters.compile(filter, filters.all_planets()))
@@ -526,15 +535,8 @@ function filters.transition(previous, filter, platform_index)
       moves[role] = 'drop'
     end
   end
-  for _, role in ipairs(sorted_names(after)) do
-    if before[role] and filters.group_name(platform_index, previous, role) ~= filters.group_name(platform_index, filter, role) then
-      moves[role] = 'move'
-    else
-      moves[role] = 'write'
-    end
-  end
-  for role in pairs(filters.LEGACY_ROLES) do
-    moves[role] = 'drop'
+  for role in pairs(after) do
+    moves[role] = 'write'
   end
   return moves
 end
@@ -584,29 +586,133 @@ local function normalize(filter)
   return filter
 end
 
-local function find_section(hub, group)
-  local sections = hub.get_logistic_sections()
-  for index = 1, sections.sections_count do
-    local section = sections.get_section(index)
-    if section.is_manual and section.group == group then
-      return section, sections, index
-    end
-  end
-  return nil, sections
+local function live(section)
+  return section ~= nil and section ~= false and section.valid
 end
 
-local function role_section(hub, platform_index, filter, role, entry)
-  local name = filters.group_name(platform_index, filter, role)
-  entry.sections = entry.sections or {}
-  local refs = entry.sections[filter.id] or {}
-  local section = refs[role]
-  if section and section.valid and section.group == name then
-    return section
+local function while_writing(operation, ...)
+  writing = writing + 1
+  local ok, first, second = pcall(operation, ...)
+  writing = writing - 1
+  if not ok then
+    error(first, 0)
   end
-  section = find_section(hub, name) or false
-  refs[role] = section
-  entry.sections[filter.id] = refs
-  return section or nil
+  return first, second
+end
+
+local function role_key(id, role)
+  return id .. '/' .. role
+end
+
+local function own_key(platform_index, id, role)
+  return platform_index .. '/' .. id .. '/' .. role
+end
+
+local function refs_of(entry, id)
+  entry.sections = entry.sections or {}
+  local refs = entry.sections[id]
+  if not refs then
+    refs = {}
+    entry.sections[id] = refs
+  end
+  return refs
+end
+
+local function remember(hub, entry)
+  entry.section_count = hub.get_logistic_sections().sections_count
+end
+
+local function set_broken(filter, role)
+  filter.broken = filter.broken or {}
+  filter.broken[role] = true
+end
+
+local function flag_unmarked(entry, key)
+  entry.unmarked = entry.unmarked or {}
+  entry.unmarked[key] = true
+end
+
+local function unmark(entry, filter, role, key)
+  if entry.unmarked then
+    entry.unmarked[key] = nil
+    if not next(entry.unmarked) then
+      entry.unmarked = nil
+    end
+  end
+  if filter.broken then
+    filter.broken[role] = nil
+    if not next(filter.broken) then
+      filter.broken = nil
+    end
+  end
+end
+
+local function warn(head, platform_index, filter, role, reason)
+  local key = head .. platform_index .. '/' .. filter.id .. '/' .. role
+  if warned[key] then
+    return
+  end
+  warned[key] = true
+  log(head .. 'platform ' .. platform_index .. ', assignment ' .. filter.id .. ', section ' .. role .. ': '
+    .. tostring(reason))
+end
+
+local function release_group(force, name)
+  if not filters.own_group(name) then
+    return
+  end
+  local group = force.get_logistic_group(name)
+  if group and #group.members == 0 then
+    force.delete_logistic_group(name)
+  end
+end
+
+local function force_of(section)
+  local owner = section.owner
+  return owner and owner.valid and owner.force or nil
+end
+
+local function detach(section, force, spare_group)
+  local group = section.group
+  if group == '' then
+    return false
+  end
+  while_writing(function() section.group = '' end)
+  if not spare_group then
+    release_group(force, group)
+  end
+  return true
+end
+
+function filters.strip_marker(section)
+  if section.valid and marker.read(section) then
+    while_writing(function() section.clear_slot(marker.SLOT) end)
+  end
+end
+
+function filters.dismiss_group(force, name)
+  local group = force.get_logistic_group(name)
+  for _, member in ipairs(group and group.members or {}) do
+    filters.strip_marker(member)
+  end
+  force.delete_logistic_group(name)
+end
+
+local function role_of(entry, id, kind, base, place)
+  local filter = entry.filters[id]
+  if not filter or filter.kind ~= kind then
+    return nil
+  end
+  local role
+  if base == filters.HOLD then
+    role = filters.HOLD
+  elseif base == 'req' and place then
+    role = filters.req_role(place)
+  end
+  if not role then
+    return nil
+  end
+  return filters.compiled(filter)[role] and role or nil
 end
 
 local function forget_sections(platform_index, id)
@@ -619,88 +725,357 @@ end
 local function same_slots(part, section)
   local count = 0
   for slot_index, slot in pairs(section.filters) do
-    count = count + 1
-    local expected = part.slots[slot_index]
-    local value = slot.value
-    if expected == nil or value == nil or value.name ~= expected.name
-      or (value.quality or item.NORMAL_QUALITY) ~= expected.quality
-      or (slot.min or 0) ~= (expected.min or 0)
-      or name_of(slot.import_from) ~= expected.import_from
-      or (slot.request_from or 'planet') ~= (part.role == filters.HOLD and 'all' or 'planet') then
-      return false
+    local value = slot and slot.value
+    if slot_index > marker.SLOT and value ~= nil then
+      count = count + 1
+      local expected = part.slots[slot_index - marker.SLOT]
+      if expected == nil or value.name ~= expected.name
+        or (value.quality or item.NORMAL_QUALITY) ~= expected.quality
+        or (slot.min or 0) ~= (expected.min or 0)
+        or name_of(slot.import_from) ~= expected.import_from
+        or (slot.request_from or 'planet') ~= (part.role == filters.HOLD and 'all' or 'planet') then
+        return false
+      end
     end
   end
   return count == #part.slots
 end
 
-local function write_section(hub, platform_index, filter, part)
-  local group = filters.group_name(platform_index, filter, part.role)
-  local section = find_section(hub, group)
-  if not section then
-    section = hub.get_logistic_sections().add_section(group)
-    if not section then
-      return nil
-    end
+local function rewrite(section, part, marker_slot)
+  for slot_index = section.filters_count, 1, -1 do
+    section.clear_slot(slot_index)
   end
-  if not same_slots(part, section) then
-    for slot_index = section.filters_count, 1, -1 do
-      section.clear_slot(slot_index)
-    end
-    for slot_index, slot in ipairs(part.slots) do
-      section.set_slot(slot_index, {
-        value = { type = 'item', name = slot.name, quality = slot.quality, comparator = '=' },
-        min = slot.min,
-        request_from = part.role == filters.HOLD and 'all' or 'planet',
-        import_from = slot.import_from,
-      })
-    end
+  if marker_slot then
+    section.set_slot(marker.SLOT, marker_slot)
   end
-  return section
+  for index, slot in ipairs(part.slots) do
+    section.set_slot(index + marker.SLOT, {
+      value = { type = 'item', name = slot.name, quality = slot.quality, comparator = '=' },
+      min = slot.min,
+      request_from = part.role == filters.HOLD and 'all' or 'planet',
+      import_from = slot.import_from,
+    })
+  end
 end
 
-local function remove_role_sections(hub, platform_index, filter, role)
-  local group = filters.group_name(platform_index, filter, role)
-  local section, sections, index = find_section(hub, group)
-  if section then
-    sections.remove_section(index)
+local function replace_marker(section, marker_slot)
+  local first = section.get_slot(marker.SLOT)
+  if first and first.value then
+    section.clear_slot(marker.SLOT)
   end
-  local group_entity = hub.force.get_logistic_group(group)
-  if group_entity and #group_entity.members == 0 then
-    hub.force.delete_logistic_group(group)
+  section.set_slot(marker.SLOT, marker_slot)
+end
+
+local function refill(platform_index, filter, role, part, section)
+  local marker_slot, reason = marker.filter(filter.kind, role, platform_index, filter.id)
+  if not same_slots(part, section) then
+    while_writing(rewrite, section, part, marker_slot)
+  elseif marker_slot and not marker.matches(section, platform_index, filter.id, filter.kind, role) then
+    while_writing(replace_marker, section, marker_slot)
   end
+  return marker_slot, marker_slot ~= nil and marker.matches(section, platform_index, filter.id, filter.kind, role), reason
+end
+
+local function bound(refs, section, role)
+  for other, ref in pairs(refs or EMPTY) do
+    if ref == section and other ~= role then
+      return true
+    end
+  end
+  return false
+end
+
+local function scan(hub, platform_index, entry, sections)
+  sections = sections or hub.get_logistic_sections()
+  local found, dropped = {}, {}
+  local previous = entry.sections
+  for index = 1, sections.sections_count do
+    local section = sections.get_section(index)
+    local mark = marker.read(section)
+    local id, role, own = nil, nil, false
+    if mark then
+      own = mark.platform_index == platform_index and section.is_manual
+      if own then
+        local place = mark.base == 'req' and marker.place(section) or nil
+        id, role = mark.id, role_of(entry, mark.id, mark.kind, mark.base, place)
+      elseif section.is_manual and section.group == '' then
+        filters.strip_marker(section)
+      end
+    elseif section.is_manual then
+      local parsed = filters.parse(section.group)
+      if parsed and parsed.platform_index == platform_index then
+        id, role = parsed.id, role_of(entry, parsed.id, parsed.kind, parsed.base, parsed.place)
+        own = role ~= nil
+      end
+    end
+    local refs = id and previous and previous[id] or nil
+    if role and not bound(refs, section, role) then
+      local key = role_key(id, role)
+      local kept = found[key]
+      if not kept then
+        found[key] = section
+      elseif refs and refs[role] == section then
+        dropped[kept.index] = true
+        found[key] = section
+      else
+        dropped[index] = true
+      end
+    elseif own then
+      dropped[index] = true
+    end
+  end
+  for index = sections.sections_count, 1, -1 do
+    if dropped[index] then
+      local group = sections.get_section(index).group
+      sections.remove_section(index)
+      release_group(hub.force, group)
+    end
+  end
+  local unmarked = entry.unmarked
+  local carried, taken = nil, {}
+  for _, section in pairs(found) do taken[section.index] = true end
+  entry.sections, entry.dirty = {}, nil
+  for id, filter in pairs(entry.filters) do
+    local refs = {}
+    for role in pairs(filters.compiled(filter)) do
+      local key = role_key(id, role)
+      local section = found[key]
+      if not section then
+        local cached = previous and previous[id] and previous[id][role]
+        local kept = unmarked and unmarked[key] or nil
+        if live(cached) and not taken[cached.index]
+          and (kept or confirmed[own_key(platform_index, id, role)] == cached) then
+          section = cached
+          if kept then
+            carried = carried or {}
+            carried[key] = true
+          end
+        end
+      end
+      if section then
+        refs[role] = section
+        taken[section.index] = true
+        confirmed[own_key(platform_index, id, role)] = section
+      end
+    end
+    entry.sections[id] = refs
+  end
+  entry.unmarked = carried
+  remember(hub, entry)
+end
+
+local function keep(platform_index, filter, role, part, entry, section)
+  if section.group ~= '' then
+    detach(section, force_of(section))
+    refill(platform_index, filter, role, part, section)
+  end
+  if marker.matches(section, platform_index, filter.id, filter.kind, role) then
+    if filter.broken or entry.unmarked then
+      unmark(entry, filter, role, role_key(filter.id, role))
+    end
+    return section, false
+  end
+  local key = role_key(filter.id, role)
+  if entry.unmarked and entry.unmarked[key] then
+    return section, false, 'unmarked'
+  end
+  local marker_slot, reason = marker.filter(filter.kind, role, platform_index, filter.id)
+  local base = marker.base_of(role)
+  local failure = nil
+  if marker_slot and not marker.placed(section, platform_index, filter.id, filter.kind, base) then
+    local ok
+    ok, failure = pcall(while_writing, function()
+      local first = section.get_slot(marker.SLOT)
+      if first and first.value and first.value.type == 'item' then
+        rewrite(section, part, marker_slot)
+      else
+        replace_marker(section, marker_slot)
+      end
+    end)
+  end
+  if not marker.matches(section, platform_index, filter.id, filter.kind, role) then
+    if marker.placed(section, platform_index, filter.id, filter.kind, base) then
+      entry.dirty = true
+      warn(REPLACED, platform_index, filter, role, 'the import planet of the section was changed in the hub')
+      return section, false
+    end
+    flag_unmarked(entry, key)
+    warn(WARNING, platform_index, filter, role, failure or marker_slot and 'the hub did not keep it' or reason)
+    return section, false, 'unmarked'
+  end
+  unmark(entry, filter, role, key)
+  return section, false
+end
+
+local function prepare(hub, platform_index, entry)
+  local sections = hub.get_logistic_sections()
+  lookup.done = not (stale or entry.dirty or entry.section_count ~= sections.sections_count)
+  if not lookup.done then
+    scan(hub, platform_index, entry, sections)
+    lookup.done = true
+  end
+end
+
+local function write_section(hub, platform_index, filter, part, entry)
+  local role = part.role
+  local refs = entry.sections and entry.sections[filter.id]
+  local section = refs and refs[role]
+  local created = not live(section)
+  if created then
+    section = hub.get_logistic_sections().add_section()
+    if not section then
+      refs_of(entry, filter.id)[role] = false
+      remember(hub, entry)
+      return nil, false, 'full'
+    end
+  else
+    detach(section, hub.force)
+  end
+  local marker_slot, placed, reason = refill(platform_index, filter, role, part, section)
+  if marker_slot and not placed then
+    hub.get_logistic_sections().remove_section(section.index)
+    refs_of(entry, filter.id)[role] = false
+    remember(hub, entry)
+    return nil, created, 'refused'
+  end
+  if marker_slot then
+    unmark(entry, filter, role, role_key(filter.id, role))
+  else
+    flag_unmarked(entry, role_key(filter.id, role))
+    warn(WARNING, platform_index, filter, role, reason)
+    refs_of(entry, filter.id)[role] = section
+    confirmed[own_key(platform_index, filter.id, role)] = section
+    remember(hub, entry)
+    return section, created, 'unmarked'
+  end
+  refs_of(entry, filter.id)[role] = section
+  confirmed[own_key(platform_index, filter.id, role)] = section
+  remember(hub, entry)
+  return section, created
+end
+
+function filters.reclaim(hub, platform_index, section, parsed)
+  local entry = storage.v2 and storage.v2[platform_index]
+  local filter = entry and entry.filters[parsed.id]
+  local part = filter and filter.kind == parsed.kind and filters.compiled(filter)[parsed.role] or nil
+  local refs = entry and entry.sections and entry.sections[parsed.id]
+  local function forget()
+    for role, ref in pairs(refs or EMPTY) do
+      if ref == section then
+        refs[role] = nil
+      end
+    end
+  end
+  local held = refs and refs[parsed.role]
+  if not part or live(held) and held ~= section or bound(refs, section, parsed.role) then
+    forget()
+    return false
+  end
+  local ok, failure = pcall(function()
+    detach(section, hub.force, true)
+    refill(platform_index, filter, parsed.role, part, section)
+  end)
+  if not ok or not marker.matches(section, platform_index, filter.id, filter.kind, parsed.role) then
+    local _, reason = marker.filter(filter.kind, parsed.role, platform_index, filter.id)
+    forget()
+    return nil, tostring(failure or reason or 'the hub did not keep the marker')
+  end
+  refs_of(entry, parsed.id)[parsed.role] = section
+  confirmed[own_key(platform_index, parsed.id, parsed.role)] = section
+  unmark(entry, filter, parsed.role, role_key(parsed.id, parsed.role))
+  remember(hub, entry)
+  return true
+end
+
+local function role_section(hub, platform_index, filter, part, entry)
+  local refs = entry.sections and entry.sections[filter.id]
+  local section = refs and refs[part.role]
+  if live(section) then
+    return keep(platform_index, filter, part.role, part, entry, section)
+  end
+  if section == false then
+    return nil
+  end
+  return write_section(hub, platform_index, filter, part, entry)
+end
+
+local function role_of_section(section, platform_index, id, role)
+  if not section.is_manual then
+    return false
+  end
+  local mark = marker.read(section)
+  if not mark then
+    local parsed = filters.parse(section.group)
+    return parsed ~= nil and parsed.platform_index == platform_index and parsed.id == id and parsed.role == role
+  end
+  if mark.platform_index ~= platform_index or mark.id ~= id then
+    return false
+  end
+  local base, place = filters.role_parts(role)
+  if base == filters.HOLD then
+    return mark.base == filters.HOLD
+  end
+  return place ~= nil and mark.base == 'req' and marker.place(section) == place
+end
+
+local function remove_role_sections(hub, platform_index, id, role)
+  local entry = storage.v2 and storage.v2[platform_index]
+  local sections = hub.get_logistic_sections()
+  for index = sections.sections_count, 1, -1 do
+    local section = sections.get_section(index)
+    if role_of_section(section, platform_index, id, role) then
+      local group = section.group
+      sections.remove_section(index)
+      release_group(hub.force, group)
+    end
+  end
+  local refs = entry and entry.sections and entry.sections[id]
+  if refs then
+    refs[role] = nil
+  end
+  confirmed[own_key(platform_index, id, role)] = nil
+  if entry then
+    remember(hub, entry)
+  end
+end
+
+local function ours(section, platform_index, id)
+  if not section.is_manual then
+    return false
+  end
+  local mark = marker.read(section)
+  if mark and mark.platform_index == platform_index and (id == nil or mark.id == id) then
+    return true
+  end
+  local parsed = filters.parse(section.group)
+  return parsed ~= nil and parsed.platform_index == platform_index and (id == nil or parsed.id == id)
 end
 
 local function remove_filter_sections(hub, platform_index, filter)
   local sections = hub.get_logistic_sections()
   for index = sections.sections_count, 1, -1 do
     local section = sections.get_section(index)
-    local parsed = filters.parse(section.group)
-    if section.is_manual and parsed and parsed.platform_index == platform_index and parsed.id == filter.id then
+    if ours(section, platform_index, filter.id) then
       local group = section.group
       sections.remove_section(index)
-      local left = hub.force.get_logistic_group(group)
-      if left and #left.members == 0 then
-        hub.force.delete_logistic_group(group)
-      end
+      release_group(hub.force, group)
     end
+  end
+  for role in pairs(filters.compiled(filter)) do
+    confirmed[own_key(platform_index, filter.id, role)] = nil
+  end
+  local entry = storage.v2 and storage.v2[platform_index]
+  if entry then
+    remember(hub, entry)
   end
 end
 
-local function move_role_section(hub, platform_index, previous, filter, role)
-  local old_group = filters.group_name(platform_index, previous, role)
-  local section, sections = find_section(hub, old_group)
-  if not section then
-    return
-  end
-  local new_group = filters.group_name(platform_index, filter, role)
-  if hub.force.get_logistic_group(new_group) then
-    sections.remove_section(section.index)
-  else
-    section.group = new_group
-  end
-  local left = hub.force.get_logistic_group(old_group)
-  if left and #left.members == 0 then
-    hub.force.delete_logistic_group(old_group)
+local function release_hub(hub, platform_index)
+  local sections = hub.get_logistic_sections()
+  for index = sections.sections_count, 1, -1 do
+    if ours(sections.get_section(index), platform_index) then
+      sections.remove_section(index)
+    end
   end
 end
 
@@ -738,6 +1113,14 @@ function filters.locate(platform)
   filters.hub_of(platform)
 end
 
+local function settle(filter, role, section, problem, entry)
+  if not section or problem then
+    set_broken(filter, role)
+  elseif filter.broken or entry.unmarked then
+    unmark(entry, filter, role, role_key(filter.id, role))
+  end
+end
+
 function filters.apply(platform)
   local entry = storage.v2 and storage.v2[platform.index]
   if not entry then
@@ -752,30 +1135,30 @@ function filters.apply(platform)
   end
   local location = entry.location
   local moved = entry.applied_location ~= location
+  prepare(hub, platform.index, entry)
   local contents, incoming = nil, nil
   for _, filter in pairs(entry.filters) do
     local plan = filters.compiled(filter)
     local shortage = filters.needs_deficit(filter, location)
-    if moved or shortage then
-      local deficit
-      if shortage then
-        if not contents then
-          contents, incoming = pods.read(hub)
+    for role, part in pairs(plan) do
+      local section, created, problem = role_section(hub, platform.index, filter, part, entry)
+      settle(filter, role, section, problem, entry)
+      if section and (moved or shortage or created) then
+        local active
+        if role == filters.HOLD then
+          active = filters.hold_active(filter, location, filter.collectors == true)
+        else
+          local deficit
+          if shortage then
+            if not contents then
+              contents, incoming = pods.read(hub)
+            end
+            deficit = filters.deficit(filter, contents, incoming) > 0
+          end
+          active = filters.req_active(filter, part.place, location, deficit)
         end
-        deficit = filters.deficit(filter, contents, incoming) > 0
-      end
-      for role, part in pairs(plan) do
-        local section = role_section(hub, platform.index, filter, role, entry)
-        if section then
-          local active
-          if role == filters.HOLD then
-            active = filters.hold_active(filter, location, filter.collectors == true)
-          else
-            active = filters.req_active(filter, part.place, location, deficit)
-          end
-          if section.active ~= active then
-            section.active = active
-          end
+        if section.active ~= active then
+          section.active = active
         end
       end
     end
@@ -795,12 +1178,18 @@ end
 function filters.apply_hold(platform, filter)
   local entry = storage.v2 and storage.v2[platform.index]
   local hub = filters.hub_of(platform)
-  if not entry or not hub or not hub.valid or not filters.compiled(filter)[filters.HOLD] then
+  local part = entry and hub and hub.valid and filters.compiled(filter)[filters.HOLD] or nil
+  if not part then
     return
   end
-  local section = role_section(hub, platform.index, filter, filters.HOLD, entry)
+  prepare(hub, platform.index, entry)
+  local section, _, problem = role_section(hub, platform.index, filter, part, entry)
+  settle(filter, filters.HOLD, section, problem, entry)
+  if not section then
+    return
+  end
   local active = filters.hold_active(filter, filters.location_of(platform), filter.collectors == true)
-  if section and section.active ~= active then
+  if section.active ~= active then
     section.active = active
   end
 end
@@ -904,10 +1293,11 @@ end
 
 function filters.write(platform, filter, previous)
   local entry = entry_of(platform)
-  if entry then
-    entry.version = (entry.version or 0) + 1
-    entry.applied_location = false
+  if not entry then
+    return
   end
+  entry.version = (entry.version or 0) + 1
+  entry.applied_location = false
   if not filters.enabled() then
     return
   end
@@ -916,28 +1306,32 @@ function filters.write(platform, filter, previous)
     return
   end
   filters.locate(platform)
+  prepare(hub, platform.index, entry)
   local plan = filters.compiled(filter)
-  local moves = filters.transition(previous, filter, platform.index)
+  local moves = filters.transition(previous, filter)
   for _, role in ipairs(sorted_names(moves)) do
     if moves[role] == 'drop' then
-      remove_role_sections(hub, platform.index, previous or filter, role)
-    elseif moves[role] == 'move' then
-      move_role_section(hub, platform.index, previous, filter, role)
+      remove_role_sections(hub, platform.index, (previous or filter).id, role)
     end
   end
   local broken = nil
   for _, role in ipairs(sorted_names(plan)) do
-    if not write_section(hub, platform.index, filter, plan[role]) then
+    local section, _, problem = write_section(hub, platform.index, filter, plan[role], entry)
+    if not section or problem then
       broken = broken or {}
       broken[role] = true
     end
   end
   filter.broken = broken
-  forget_sections(platform.index, filter.id)
+  remember(hub, entry)
   filters.apply(platform)
   if filters.changed_hook then
     filters.changed_hook(platform)
   end
+end
+
+function filters.circle_done()
+  stale = false
 end
 
 function filters.rewrite_all()
@@ -1192,6 +1586,34 @@ function filters.on_group_changed(event)
   return false
 end
 
+function filters.on_slot_changed(event)
+  if writing > 0 or vanilla_groups.busy then
+    return false
+  end
+  local section = event.section
+  local owner = section and section.valid and section.owner
+  local platform = owner and owner.valid and owner.type == 'space-platform-hub' and owner.surface.platform or nil
+  local entry = platform and storage.v2 and storage.v2[platform.index]
+  if not entry then
+    return false
+  end
+  entry.dirty = true
+  if event.slot_index ~= marker.SLOT then
+    return false
+  end
+  for id, refs in pairs(entry.sections or {}) do
+    local filter = entry.filters[id]
+    for role, ref in pairs(refs) do
+      local part = filter and live(ref) and ref.index == section.index and filters.compiled(filter)[role] or nil
+      if part then
+        keep(platform.index, filter, role, part, entry, section)
+        return true
+      end
+    end
+  end
+  return false
+end
+
 function filters.remove(platform, id)
   local entry = storage.v2 and storage.v2[platform.index]
   local filter = entry and entry.filters[id]
@@ -1223,63 +1645,90 @@ function filters.release_all(keep_hub_flags)
       platform = force.platforms[index] or platform
     end
     if platform and platform.valid and platform.hub and platform.hub.valid then
-      for _, filter in pairs(entry.filters) do
-        remove_filter_sections(platform.hub, index, filter)
-      end
+      release_hub(platform.hub, index)
       if not keep_hub_flags then
         platform.hub.providing_to_other_platforms = true
       end
     end
   end
   for _, force in pairs(game.forces) do
-    for _, group in pairs(force.get_logistic_groups()) do
-      if filters.is_service(group) then
-        force.delete_logistic_group(group)
+    for _, name in pairs(force.get_logistic_groups()) do
+      if filters.own_group(name) then
+        filters.dismiss_group(force, name)
       end
     end
   end
   for _, entry in pairs(managed()) do
     entry.sections = {}
+    entry.section_count = nil
+    entry.unmarked = nil
     entry.applied_location = false
     for _, filter in pairs(entry.filters) do
       filter.collectors = nil
       filter.broken = nil
     end
   end
+  confirmed = {}
 end
 
-local function rediscover_items(platform_index, group)
-  for _, force in pairs(game.forces) do
-    local platform = force.platforms[platform_index]
-    if platform and platform.valid and platform.hub and platform.hub.valid then
-      local section = find_section(platform.hub, group)
-      if section then
-        local items, from = {}, {}
-        for _, slot in pairs(section.filters) do
-          local value = slot.value
-          if value and value.name then
-            items[#items + 1] = { name = value.name, quality = item.quality_of(value), min = slot.min or 0 }
-            local import_from = name_of(slot.import_from)
-            if import_from then
-              from[import_from] = true
-            end
-          end
-        end
-        table.sort(items, function(a, b) return item.key_of(a) < item.key_of(b) end)
-        return items, from
+local function rediscover_items(section)
+  local items, from = {}, {}
+  for _, slot in pairs(section.filters) do
+    local value = slot and slot.value
+    if value and value.name and (value.type == nil or value.type == 'item') then
+      items[#items + 1] = { name = value.name, quality = item.quality_of(value), min = slot.min or 0 }
+      local import_from = name_of(slot.import_from)
+      if import_from then
+        from[import_from] = true
       end
     end
   end
-  return {}, {}
+  table.sort(items, function(a, b) return item.key_of(a) < item.key_of(b) end)
+  return items, from
+end
+
+local function rediscover(platform, entry)
+  local sections = platform.hub.get_logistic_sections()
+  local found = {}
+  for index = 1, sections.sections_count do
+    local section = sections.get_section(index)
+    local mark = marker.read(section)
+    if mark and section.is_manual and mark.platform_index == platform.index and not entry.filters[mark.id] then
+      local record = found[mark.id]
+      if not record then
+        record = { kind = mark.kind, from = {}, req = nil, hold = nil }
+        found[mark.id] = record
+      end
+      local place = mark.base == 'req' and marker.place(section) or nil
+      if mark.kind == record.kind and (mark.base == filters.HOLD or place) then
+        local items, from = rediscover_items(section)
+        if place then
+          for name in pairs(from) do record.from[name] = true end
+          record.req = record.req or items
+        else
+          record.hold = record.hold or items
+        end
+      end
+    end
+  end
+  local top = entry.next_id or 1
+  for id, record in pairs(found) do
+    entry.filters[id] = normalize({
+      id = id, kind = record.kind, items = record.req or record.hold or {}, from = record.from,
+      source = record.req and 'planet' or 'platforms',
+      supply = record.req and 'platform' or 'planet',
+    })
+    top = math.max(top, id + 1)
+  end
+  entry.next_id = top
 end
 
 function filters.migrate()
   local registry = managed()
   local alive = {}
   for _, force in pairs(game.forces) do
-    for _, platform in pairs(force.platforms) do
-      alive[platform.index] = true
-      registry_entry(platform)
+    for index, platform in pairs(force.platforms) do
+      alive[index] = platform
     end
   end
   for index in pairs(registry) do
@@ -1287,46 +1736,17 @@ function filters.migrate()
       registry[index] = nil
     end
   end
-  local found, order, next_ids = {}, {}, {}
-  for _, force in pairs(game.forces) do
-    for _, group in pairs(force.get_logistic_groups()) do
-      local parsed = filters.parse(group)
-      if parsed then
-        local key = parsed.platform_index .. '/' .. parsed.id
-        local record = found[key]
-        if not record then
-          record = { parsed = parsed, from = {}, req = nil, hold = nil }
-          found[key] = record
-          order[#order + 1] = key
-        end
-        local items, from = rediscover_items(parsed.platform_index, group)
-        if parsed.base == 'req' then
-          for name in pairs(from) do
-            record.from[name] = true
-          end
-          record.req = record.req or items
-        elseif parsed.base == filters.HOLD then
-          record.hold = record.hold or items
-        end
-        if record.parsed.id >= (next_ids[record.parsed.platform_index] or 0) then
-          next_ids[record.parsed.platform_index] = record.parsed.id + 1
-        end
+  for index in pairs(alive) do
+    registry_entry({ index = index })
+  end
+  if known ~= registry then
+    known = registry
+    for index, entry in pairs(registry) do
+      local platform = alive[index]
+      if next(entry.filters) == nil and platform.valid and platform.hub and platform.hub.valid then
+        rediscover(platform, entry)
       end
     end
-  end
-  for _, key in ipairs(order) do
-    local record = found[key]
-    local platform = { index = record.parsed.platform_index }
-    local entry = registry_entry(platform)
-    if not entry.filters[record.parsed.id] then
-      entry.filters[record.parsed.id] = normalize({
-        id = record.parsed.id, name = record.parsed.name, kind = record.parsed.kind,
-        items = record.req or record.hold or {}, from = record.from,
-        source = record.req and 'planet' or 'platforms',
-        supply = record.req and 'platform' or 'planet',
-      })
-    end
-    entry.next_id = math.max(filters.next_id(platform), next_ids[platform.index] or 1)
   end
   for index, entry in pairs(registry) do
     if next(entry.filters) == nil then

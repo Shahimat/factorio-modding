@@ -65,7 +65,26 @@ verified_note: >-
   корень; маркер в журнале показывает первый. После перевода профилей orbital и
   orbital-v2 на завершение по готовности прогоны стенда повторены 2026-12-11
   с теми же вердиктами.
+  С 2026-12-13 (тикет ol-section-cleanup) тот же первый тик `tick.lua` передаёт
+  `controller.first_tick()` — одноразовой чистке именованных служебных секций по
+  флагу в storage. У передачи и у очистки корней разные одноразовые флаги: ошибка
+  одной не отменяет другую, отложенная выполняется на следующем тике и тоже один
+  раз; закреплено unit-тестами `hands the first tick to the controller once, before
+  the other passes` и `cleans the old roots on the next tick when the hand-over of
+  the first tick fails` (tests/unit/tick.test.lua). Регрессия: во всех трёх холодных
+  загрузках набора save-load (run-save-load-Xam4WQ) маркер `first tick: legacy
+  panel already removed` стоит на первом тике, профили orbital и orbital-v2 PASS;
+  строк `OL-…-ERROR` в журналах нет.
 evidence:
+  - date: "2026-12-13"
+    source: run-5YZJUn
+    result: "Регрессия после тикета ol-section-cleanup, финальный прогон — профиль orbital PASS, код 0, 50 проверок (27 в checkpoint и 23 в результате)."
+  - date: "2026-12-13"
+    source: run-D8ms76
+    result: "Профиль orbital-v2 того же прогона — PASS, код 0, 192 утверждения результата."
+  - date: "2026-12-13"
+    source: .work/ui-test-engine/run-save-load-Xam4WQ
+    result: "Три холодные загрузки (ручной сейв, автосейв, автосейв upgrade) финального прогона после тикета ol-section-cleanup: маркер `first tick: legacy panel already removed` на первом тике каждой, строк OL-…-ERROR в журналах нет."
   - date: "2026-12-10"
     source: run-save-load-0yzPbP
     result: "Повтор с проверкой владельца зонда — PASS 4/4: обе записи и обе холодные загрузки; в обоих журналах загрузки маркер `first tick: legacy panel already removed`, строк OL-…-ERROR нет."

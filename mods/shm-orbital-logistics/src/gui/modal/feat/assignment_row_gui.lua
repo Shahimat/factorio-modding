@@ -64,7 +64,7 @@ local AssignmentRow = {
     else
       name = {
         type = 'button', key = 'name', name = 'shm_ol_assignment_name' .. id, caption = row.caption,
-        tooltip = row.group, toggled = props.selected, tags = { card = props.platform_index, section = row.index },
+        tooltip = row.tooltip, toggled = props.selected, tags = { card = props.platform_index, section = row.index },
         on_click = 'select', raise_hover_events = true, style = 'button',
         style_mods = { width = name_width, height = layout.ITEM + 6, padding = 2, horizontal_align = 'left' },
       }

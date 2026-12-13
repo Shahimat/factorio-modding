@@ -146,7 +146,56 @@ local function micro()
   run('micro-platform-hub', function() return platform.hub ~= nil and 1 or 0 end)
   run('micro-space-location', function() return platform.space_location ~= nil and 1 or 0 end)
   run('micro-hub-flag', function() return hub.providing_to_other_platforms and 1 or 0 end)
-  log({ '', 'OL_PERF micro-sink sink=', sink })
+  remote.call(TESTS, 'debug_apply_cost', takers[1].unit_number, 1000)
+end
+
+local function timed(kind, body)
+  collectgarbage('collect')
+  local profiler = helpers.create_profiler(true)
+  profiler.restart()
+  local ok, message = pcall(body)
+  profiler.stop()
+  log({ '', 'OL_PERF ' .. kind .. ' once total=', profiler, ok and ' ok' or ' ' .. tostring(message) })
+  return ok
+end
+
+local function scheme_left()
+  local named, marked = 0, 0
+  local function count_hub(entity)
+    local sections = entity.get_logistic_sections()
+    for position = 1, sections.sections_count do
+      local section = sections.get_section(position)
+      if section.group ~= '' then named = named + 1 end
+      local slot = section.get_slot(1)
+      local value = slot and slot.value
+      if value and value.type == 'virtual' and slot.min >= 2 ^ 29 then marked = marked + 1 end
+    end
+  end
+  for _, entity in ipairs(givers) do count_hub(entity) end
+  for _, entity in ipairs(takers) do count_hub(entity) end
+  return named .. "/" .. marked
+end
+
+local function upgrade_cost()
+  local stock = {name = "stock", kind = "reserve", source = "planet", from = {nauvis = true, fulgora = true},
+    items = {{"copper-plate", QUOTA}, {"steel-plate", 500}}}
+  for _, list in ipairs({givers, takers}) do
+    for _, entity in ipairs(list) do assign(entity, stock) end
+  end
+  local total = 4 * (#givers + #takers)
+  local dressed = remote.call(TESTS, "debug_v2_dress_all")
+  local before = scheme_left()
+  local cleaned = timed("upgrade-cleanup", function() return remote.call(TESTS, "debug_cleanup_run") end)
+  local after = scheme_left()
+  local rewritten = timed("upgrade-rewrite", function() remote.call(TESTS, "debug_migrate") end)
+  local redressed = remote.call(TESTS, "debug_v2_dress_all")
+  local migrated = timed("upgrade-migrate", function() remote.call(TESTS, "debug_migrate") end)
+  check("every section of the platforms takes the name of the old scheme", total .. "/" .. total, dressed .. "/" .. redressed)
+  check("before the cleanup every section carries a service name, after it none and every one a marker",
+    total .. "/0|0/" .. total, before .. "|" .. after)
+  check("the one-time cleanup and the two migrations finished", "true/true/true",
+    tostring(cleaned) .. "/" .. tostring(rewritten) .. "/" .. tostring(migrated))
+  check("the migration ends with the same nameless marked sections", "0/" .. total, scheme_left())
 end
 
 script.on_event(defines.events.on_cargo_pod_started_ascending, function(event)
@@ -193,6 +242,7 @@ script.on_event(defines.events.on_tick, function()
       check("the saturated dispatcher rotated over every recipient", #takers, served_count())
       check("the idle dispatcher launched no pod", 0, launched_idle)
       check("physical iron conservation", introduced, ledger())
+      upgrade_cost()
       emit{type = "result", checks = checks}
     elseif age == RESULT_AT + 30 then capture("after")
     elseif age == RESULT_AT + 31 then emit{type = "complete"}
