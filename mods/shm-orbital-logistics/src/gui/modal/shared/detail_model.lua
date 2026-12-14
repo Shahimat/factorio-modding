@@ -79,7 +79,42 @@ function detail_model.restore_row(row, force_name)
   for index, block in ipairs(row.blocks or {}) do block.guard = filters.block_guard(block, index) end
 end
 
-local function assignment_rows(platform, snap)
+local function read_planet_supply(force, location)
+  local planet = game.planets and game.planets[location]
+  if not planet then return false end
+  local supply = { networks = {}, counts = {} }
+  local surface = planet.surface
+  if not surface then return supply end
+  for _, silo in ipairs(surface.find_entities_filtered{ type = 'rocket-silo', force = force }) do
+    if silo.use_transitional_requests then
+      local point = silo.get_logistic_point(defines.logistic_member_index.rocket_silo_requester)
+      local network = point and point.valid and point.logistic_network
+      if network and network.valid then supply.networks[network.network_id] = network end
+    end
+  end
+  return supply
+end
+
+local function available_on_planet(supplies, force, location, entry, key)
+  local supply = supplies[location]
+  if supply == nil then
+    supply = read_planet_supply(force, location)
+    supplies[location] = supply
+  end
+  if not supply then return nil end
+  local count = supply.counts[key]
+  if count == nil then
+    count = 0
+    local pair = { name = entry.name, quality = item.quality_of(entry) }
+    for _, network in pairs(supply.networks) do
+      count = math.max(count, network.get_item_count(pair))
+    end
+    supply.counts[key] = count
+  end
+  return count
+end
+
+local function assignment_rows(platform, snap, planet_supplies)
   local assignments = filters.list(platform)
   local by_id = {}
   local rows = {}
@@ -93,7 +128,9 @@ local function assignment_rows(platform, snap)
       incoming = incoming + (snap.incoming[item.key_of(quota)] or 0)
     end
     local status, caption = status_of(filter, snap.location)
-    local intake_open = filters.takes_from_planet(filter, snap.location) or filters.takes_pods(filter, snap.location)
+    local at_source = filters.takes_from_planet(filter, snap.location)
+    local intake_open = at_source or filters.takes_pods(filter, snap.location)
+    local planet_intake = at_source and filters.planet_intake(filter)
     local notices = {}
     for key, holder in pairs(filter.duplicates or {}) do
       local name, quality = item.split(key)
@@ -114,16 +151,22 @@ local function assignment_rows(platform, snap)
     end
     local blocks = {}
     for index, block in ipairs(filters.blocks_of(filter)) do
+      local active = block.active ~= false
       local items = filters.block_items(platform, block)
       local live = {}
       for _, entry in ipairs(items or {}) do
         local key = item.key_of(entry)
         if entry.name and live[key] == nil then
           local prototype = prototypes.item[entry.name]
+          local on_planet
+          if active and planet_intake and prototype and prototypes.quality[item.quality_of(entry)] then
+            on_planet = available_on_planet(planet_supplies, platform.force, snap.location, entry, key)
+          end
           live[key] = {
             label = prototype and prototype.localised_name or entry.name,
             stored = snap.contents[key] or 0,
             incoming = snap.incoming[key] or 0,
+            on_planet = on_planet,
           }
         end
       end
@@ -131,7 +174,7 @@ local function assignment_rows(platform, snap)
         index = index,
         guard = filters.block_guard(block, index),
         group = block.group,
-        active = block.active ~= false,
+        active = active,
         items = items or {},
         missing = block.group ~= nil and items == nil,
         live = live,
@@ -175,8 +218,8 @@ function detail_model.project(rows, warnings)
   return { list = list, assignments = assignments, warnings = warnings }
 end
 
-function detail_model.build(platform, snap)
-  return detail_model.project(assignment_rows(platform, snap))
+function detail_model.build(platform, snap, planet_supplies)
+  return detail_model.project(assignment_rows(platform, snap, planet_supplies or {}))
 end
 
 return detail_model

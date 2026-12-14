@@ -24,6 +24,7 @@ end
 
 local AssignmentBoard = {
   name = 'AssignmentBoard',
+  version = 2,
   state = { picker_versions = {}, pressed = false },
   props = {
     name = 'shm_ol_board',
@@ -117,14 +118,18 @@ local AssignmentBoard = {
         local quality = item.quality_of(entry)
         local live = (ctx.props.live or {})[item.key(entry.name, quality)] or {}
         local incoming = live.incoming or 0
+        local on_planet = live.on_planet ~= nil and counts.format(live.on_planet) or '—'
         local state = slot_state.of(live.stored, incoming, entry.min, ctx.props.accepts)
         local inactive = state == slot_state.INACTIVE
         local tooltip = {
           '', '[img=item/' .. entry.name .. '] ',
           quality ~= item.NORMAL_QUALITY and ('[item=' .. entry.name .. ',quality=' .. quality .. ']') or (live.label or entry.name), '\n',
-          { constants.PREFIX .. '.slot-counts', counts.format(live.stored or 0), counts.format(incoming) }, '\n',
+          { 'description.logistic-request-tooltip-satisfaction' }, { 'colon' }, ' ' .. counts.format(live.stored) .. '\n',
+          { 'entity-status.on-the-way' }, { 'colon' }, ' ' .. counts.format(incoming) .. '\n',
+          { 'description.logistic-request-tooltip-on-planet' }, { 'colon' }, ' ' .. on_planet .. '\n',
           { constants.PREFIX .. '.board-slot-tooltip' },
         }
+        local elem_tooltip = { type = 'item', name = entry.name, quality = quality }
         tags.board_filled, tags.board_item, tags.board_quality = true, entry.name, quality
         cell[1] = {
           type = 'sprite-button', key = 'item', name = ctx.props.name .. '__slot_' .. pos,
@@ -134,7 +139,7 @@ local AssignmentBoard = {
           enabled = ctx.props.enabled and not inactive,
           raise_hover_events = true,
           tooltip = tooltip,
-          elem_tooltip = { type = 'item', name = entry.name, quality = quality },
+          elem_tooltip = elem_tooltip,
           tags = tags,
           on_click = 'slot',
           style = slot_state.STYLE[state],
@@ -156,6 +161,7 @@ local AssignmentBoard = {
             type = 'sprite-button', key = 'hit', name = ctx.props.name .. '__hit_' .. pos,
             style = 'universe_planet_button',
             tooltip = tooltip,
+            elem_tooltip = elem_tooltip,
             tags = tags,
             raise_hover_events = true,
             on_click = 'slot',

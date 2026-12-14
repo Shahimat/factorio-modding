@@ -23,6 +23,17 @@ local function find(node, name)
   end
 end
 
+local function assert_iron_tooltip(slot, title, stored, incoming, planet)
+  assert_eq(slot.tooltip, {
+    '', '[img=item/iron-plate] ', title, '\n',
+    { 'description.logistic-request-tooltip-satisfaction' }, { 'colon' }, ' ' .. stored .. '\n',
+    { 'entity-status.on-the-way' }, { 'colon' }, ' ' .. incoming .. '\n',
+    { 'description.logistic-request-tooltip-on-planet' }, { 'colon' }, ' ' .. planet .. '\n',
+    { 'shm-orbital-logistics.board-slot-tooltip' },
+  })
+  assert_eq({ slot.elem_tooltip.type, slot.elem_tooltip.name }, { 'item', 'iron-plate' })
+end
+
 local function picker_at(view, board, pos)
   local found
   local function walk(node)
@@ -182,9 +193,10 @@ describe('Orbital assignment editor', function()
     end)
   end)
 
-  it('renders no component for an unselected stock change and shows the latest stock when selected', function()
+  it('skips an unselected stock change, shows it on selection and updates a planet-only change in the same slot', function()
     local first, other = assignment(3), assignment(42)
-    local live = { stored = 10 }
+    local title = { 'item-name.iron-plate' }
+    local live = { label = title, stored = 10, incoming = 12300, on_planet = 1000000 }
     other.blocks[1].items = { { name = 'iron-plate', pos = 1, min = 50 } }
     other.blocks[1].live['iron-plate|normal'] = live
     local view = editor({ first, other })
@@ -198,13 +210,18 @@ describe('Orbital assignment editor', function()
       return counts
     end
     local before, creates = renders(), view.adapter.creates
-    live.stored = 75
+    live.stored = 1500
     assert_true(view:rows({ first, other }))
     assert_eq(renders(), before)
     assert_eq(view.adapter.creates, creates)
 
     view:send('shm_ol_assignment_name_7_42')
-    assert_eq(view:find(slot).tooltip[5][2], '75')
+    local shown = view:find(slot)
+    assert_iron_tooltip(shown, title, '1.5k', '12.3k', '1.0M')
+    live.on_planet = nil
+    assert_true(view:rows({ first, other }))
+    assert_true(view:find(slot) == shown)
+    assert_iron_tooltip(shown, title, '1.5k', '12.3k', '—')
   end)
 
   it('uses the place presentation in the assignment and sends the chosen places, supply and false proxy', function()
@@ -338,7 +355,8 @@ describe('Orbital assignment editor', function()
 
   it('sends the displayed slot and expected pair from the inactive hit target without rewriting the board', function()
     local row = assignment(3)
-    row.blocks[2] = { index = 2, active = false, items = { { pos = 4, name = 'iron-plate', quality = 'rare', min = 5 } } }
+    row.blocks[2] = { index = 2, active = false, items = { { pos = 4, name = 'iron-plate', quality = 'rare', min = 5 } },
+      live = { ['iron-plate|rare'] = { stored = 7, incoming = 3 } } }
     local view = editor({ row })
     local prefix = 'shm_ol_v2_quota_7_3_2'
     local slot = view:find(prefix .. '__slot_4')
@@ -349,6 +367,9 @@ describe('Orbital assignment editor', function()
     assert_true(view:find(slot.name) == slot and view:find(overlay.name) == overlay)
     assert_false(slot.enabled)
     assert_true(overlay.raise_hover_events)
+    assert_iron_tooltip(overlay, '[item=iron-plate,quality=rare]', '7', '3', '—')
+    assert_eq(slot.tooltip, overlay.tooltip)
+    assert_eq(slot.elem_tooltip, overlay.elem_tooltip)
     local removed, opened
     with_commands({
       board_remove = function(player, platform, id, block, pos, name, quality)

@@ -103,6 +103,8 @@ local rename_writes
 local force_groups
 local depot_tooltip
 local LOCATOR = require("locator")
+local create_planet_stock = require("__shm-orbital-logistics__/tests/e2e/support/planet_stock")
+local planet_stock
 local aim = {}
 
 local function name_of(value)
@@ -240,13 +242,29 @@ local function board_slot_count(root, prefix)
   return count
 end
 
-local function slot_counts(root, prefix, row)
-  local slot = board_slot(root, prefix, row)
-  local tooltip = slot and slot.tooltip or nil
-  if type(tooltip) ~= "table" or type(tooltip[5]) ~= "table" then
-    return "<missing>"
-  end
-  return tostring(tooltip[5][2]) .. "/" .. tostring(tooltip[5][3])
+local function tooltip_text(value)
+  if type(value) ~= "table" then return tostring(value) end
+  if value[1] ~= "" then return "{" .. value[1] .. "}" end
+  local parts = {}
+  for index = 2, #value do parts[#parts + 1] = tooltip_text(value[index]) end
+  return table.concat(parts)
+end
+
+local function check_stock_lines(checks, name, slot, stored, incoming, on_planet)
+  local text = tooltip_text(slot and slot.tooltip)
+  local expected = table.concat({
+    "{description.logistic-request-tooltip-satisfaction}{colon} " .. stored,
+    "{entity-status.on-the-way}{colon} " .. incoming,
+    "{description.logistic-request-tooltip-on-planet}{colon} " .. on_planet,
+    "{shm-orbital-logistics.board-slot-tooltip}",
+  }, "\n")
+  check(checks, name, expected, text:match("^[^\n]+\n(.*)$") or text)
+end
+
+local function native_item_tooltip(slot)
+  local tip = slot and slot.elem_tooltip
+  if not tip then return "<missing>" end
+  return tostring(tip.type) .. "/" .. tostring(tip.name)
 end
 
 local function picker_add(root, prefix)
@@ -756,6 +774,8 @@ function scenario.setup(player, options)
   local owner = remote.call("shm-orbital-ui-tests", "prepare_player", player.index)
   assert(owner == OWNER, "Setup did not create the production overview button")
   player.force.research_all_technologies()
+  planet_stock = create_planet_stock(player.force)
+  assert(planet_stock.insert{name = "iron-plate", quality = "rare", count = 63} == 63)
   local value = assert(player.force.create_space_platform{
     name = "UI v2 probe", planet = "nauvis", starter_pack = "space-platform-starter-pack"
   })
@@ -816,6 +836,7 @@ scenario.actions = {
   end, after = function(player)
     local before = remote.call("shm-orbital-ui-tests", "debug_overview_counts", player.index)
     assert(hub.get_inventory(defines.inventory.hub_main).remove{name = "iron-plate", quality = "normal", count = 1} == 1)
+    assert(planet_stock.insert{name = "iron-plate", quality = "normal", count = 31} == 31)
     remote.call("shm-orbital-ui-tests", "debug_refresh_overview", player.force.name)
     local after = remote.call("shm-orbital-ui-tests", "debug_overview_counts", player.index)
     check(interim, "a hidden balance change reads no hub inventories", 0, after.reads - before.reads)
@@ -827,7 +848,7 @@ scenario.actions = {
     local row = card(player, platform)
     local name = "shm_ol_v2_quota" .. block_id
     local slot = board_slot(row, name, 2)
-    check(interim, "expansion reads the balance changed while hidden", "99/0", slot_counts(row, name, 2))
+    check_stock_lines(interim, "expansion reads the hub and silo network balances changed while hidden", slot, "99", "0", "31")
     local plain_row = card(player, plain)
     local before = remote.call("shm-orbital-ui-tests", "debug_overview_counts", player.index)
     assert(hub.get_inventory(defines.inventory.hub_main).insert{name = "iron-plate", quality = "normal", count = 1} == 1)
@@ -836,7 +857,8 @@ scenario.actions = {
     check(interim, "an overview update reads only the expanded hub", 1, after.reads - before.reads)
     check(interim, "the native slot and its neighbouring row survive a balance change", true,
       slot ~= nil and slot.valid and board_slot(row, name, 2) == slot and card(player, plain) == plain_row)
-    check(interim, "the same native slot shows the new balance", "100/0", slot_counts(row, name, 2))
+    check_stock_lines(interim, "the same native slot shows the new hub balance", board_slot(row, name, 2), "100", "0", "31")
+    assert(planet_stock.remove{name = "iron-plate", quality = "normal", count = 17} == 17)
   end},
   {id = "select-depot", locate_at = 560, click_at = 590, hooks = {
     [628] = function(player) depot_tooltip = assignment_tooltip(player, 2) end,
@@ -1006,21 +1028,8 @@ scenario.actions = {
       "iron-plate=true/rocket-fuel=true/coin=nil/rocket-part=nil",
       "iron-plate=" .. tostring(offered["iron-plate"] ~= nil) .. "/rocket-fuel=" .. tostring(offered["rocket-fuel"] ~= nil)
         .. "/coin=" .. tostring(offered["coin"]) .. "/rocket-part=" .. tostring(offered["rocket-part"]))
-    local filled = board_slot(row, board, 1)
-    local tooltip_keys = {}
-    local function walk(value)
-      if type(value) == "table" then
-        for _, child in pairs(value) do
-          if type(child) == "string" then tooltip_keys[child] = true else walk(child) end
-        end
-      end
-    end
-    walk(filled and filled.tooltip)
-    check(interim, "a filled slot tooltip carries the stock line, the hints and the game's item tooltip",
-      "slot-counts=true/board-slot-tooltip=true/elem_tooltip=copper-plate",
-      "slot-counts=" .. tostring(tooltip_keys["shm-orbital-logistics.slot-counts"] ~= nil)
-        .. "/board-slot-tooltip=" .. tostring(tooltip_keys["shm-orbital-logistics.board-slot-tooltip"] ~= nil)
-        .. "/elem_tooltip=" .. tostring(filled and filled.elem_tooltip and filled.elem_tooltip.name or "nil"))
+    check_stock_lines(interim, "the filled copper slot shows three stock lines before the board hints", first, "0", "0", "0")
+    check(interim, "the filled slot keeps the native description of its item", "item/copper-plate", native_item_tooltip(first))
     remote.call("shm-orbital-ui-tests", "debug_assignment", player.index, platform.index,
       {id = 1, from = {fulgora = true, nauvis = true}})
   end},
@@ -1043,6 +1052,8 @@ scenario.actions = {
       registry_assignment(probe(), platform.index, 1).source)
     check(interim, "only the chosen source radio is checked", "false,true,false", source_states(player))
     check(interim, "platform intake writes no sections for the assignment", "2 transport req nauvis", marks_of(platform))
+    check_stock_lines(interim, "platform-only intake has no applicable planetary stock",
+      board_slot(card(player, platform), "shm_ol_v2_quota" .. block_id, 2), "100", "0", "—")
   end},
   {id = "source-planets", locate_at = 1370, click_at = 1390, element = function(player)
     return element(player, "shm_ol_v2_source_" .. platform.index .. "_1__1")
@@ -1158,6 +1169,8 @@ scenario.actions = {
     check(interim, "an off block requests nothing: the sections of the assignment are gone", "2 transport req nauvis",
       marks_of(platform))
     check(interim, "an off block keeps the vanilla group", "copper-plate@2/50,iron-plate@1/100", group_items(linked_group))
+    check_stock_lines(interim, "the hover target of a switched-off group has no planetary stock even at its source",
+      find(card(player, platform), "shm_ol_v2_quota" .. block_id .. "__hit_1"), "100", "0", "—")
   end},
   {id = "on", locate_at = 2000, click_at = 2020, element = function(player)
     return element(player, "shm_ol_v2_block_active" .. block_id)
@@ -1309,6 +1322,9 @@ scenario.actions = {
     end
     items[#items + 1] = { name = "iron-plate", quality = "rare", min = 150, pos = 2 }
     items[#items + 1] = { name = "iron-plate", quality = "normal", min = 10, pos = 4 }
+    local inventory = plain_hub.get_inventory(defines.inventory.hub_main)
+    assert(inventory.insert{name = "iron-plate", quality = "normal", count = 200} == 200)
+    assert(inventory.insert{name = "iron-plate", quality = "rare", count = 1500} == 1500)
     remote.call("shm-orbital-ui-tests", "debug_board_set", player.index, plain.index, 1, 1, items)
   end},
   {id = "quality", locate_at = 3170, click_at = 3190, hooks = remote_drag_cancel, element = function(player)
@@ -1319,8 +1335,12 @@ scenario.actions = {
     for _, held in ipairs(registry_assignment(probe(), plain.index, 1).blocks[1].items) do
       if held.name == "iron-plate" and held.quality == "rare" then entry = held end
     end
+    local hit = find(row, board .. "__hit_2")
+    check_stock_lines(interim, "the inactive hover target counts only rare iron and has no stock from this orbit", hit, "1.5k", "0", "—")
+    check(interim, "the inactive slot names the rare pair in its tooltip heading",
+      "[img=item/iron-plate] [item=iron-plate,quality=rare]", tooltip_text(hit and hit.tooltip):match("^[^\n]+"))
     quality_view = (slot and slot.sprite or "<none>") .. "/" .. tostring(slot and slot.quality and slot.quality.name) .. "/"
-      .. tostring(slot and slot.elem_tooltip and slot.elem_tooltip.name) .. "/" .. slot_counts(row, board, 2) .. "/"
+      .. native_item_tooltip(hit) .. "/"
       .. ((entry and (entry.name .. "|" .. tostring(entry.quality) .. "/" .. tostring(entry.min))) or "<none>") .. "/"
       .. hub_slot_quality(plain, "req", "vulcanus", "iron-plate")
     return assert(slot, "Slot of the rare plate is missing")
@@ -1440,7 +1460,9 @@ function scenario.before(player)
     first and (first.type .. "/" .. first.caption) or "<missing>")
   check(checks, "the second slot shows its minimum too", "label/100",
     second and (second.type .. "/" .. second.caption) or "<missing>")
-  check(checks, "the slot counts the normal-quality stock only, as the assignment does", "100/0", slot_counts(row, board, 2))
+  remote.call("shm-orbital-ui-tests", "debug_refresh_overview", player.force.name)
+  check_stock_lines(checks, "the open slot follows a planet-only stock change and omits the rare plates in both inventories",
+    board_slot(row, board, 2), "100", "0", "14")
   check(checks, "the minimum is the board caption, right-aligned in the slot by its style", "label/shm_ol_board_caption",
     first and (first.type .. "/" .. first.style.name) or "<missing>")
   check(checks, "a slot short of its minimum with nothing on the way is red", "red_slot_button", slot_style(row, board, 1))
@@ -1541,8 +1563,8 @@ function scenario.checks(player, observed)
     "true/false/false", inactive_closed or "<missing>")
   check(checks, "a press-and-hold drag moves the item to the third slot and opens no amount window",
     "item/copper-plate/choose-elem-button/true", drag_view or "<missing>")
-  check(checks, "a filter of another quality: the slot carries the quality mark, counts that quality, the registry and the hub hold the pair",
-    "item/iron-plate/rare/iron-plate/0/0/iron-plate|rare/150/normal/10,rare/150", quality_view or "<missing>")
+  check(checks, "a rare slot keeps the quality mark and native item description; the registry and the hub hold the pair",
+    "item/iron-plate/rare/item/iron-plate/iron-plate|rare/150/normal/10,rare/150", quality_view or "<missing>")
   check(checks, "the second modal of the filter names the pair and shows the quality choice",
     "iron-plate|rare/rare", quality_window or "<missing>")
   check(checks, "confirming closes the second modal", "true", quality_closed or "<missing>")

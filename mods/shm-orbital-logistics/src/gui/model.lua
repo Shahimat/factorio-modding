@@ -125,8 +125,8 @@ local function usable(platform)
     and platform.hub and platform.hub.valid
 end
 
-local function detail_of(platform)
-  return detail_model.build(platform, snapshot.of_hub(platform.hub))
+local function detail_of(platform, planet_supplies)
+  return detail_model.build(platform, snapshot.of_hub(platform.hub), planet_supplies)
 end
 
 local function refresh_catalog(force)
@@ -164,24 +164,25 @@ local function watched(opening_player)
   return forces
 end
 
-local function read_row(platform, expanded, previous)
+local function read_row(platform, expanded, previous, planet_supplies)
   local route, departure = model_route.build(platform, previous and previous.departure)
   return {
     header = { index = platform.index, name = platform.name, route = route },
     departure = departure,
-    detail = expanded and detail_of(platform) or nil,
+    detail = expanded and detail_of(platform, planet_supplies) or nil,
   }
 end
 
 local function rebuild(force, expanded)
   local previous = data.forces[force.name]
   local ids, rows = {}, {}
+  local planet_supplies = {}
   local has_assignments = false
   for _, platform in pairs(force.platforms) do
     if usable(platform) then
       local index = platform.index
       ids[#ids + 1] = index
-      local row = read_row(platform, expanded[index], previous and previous.rows and previous.rows[index])
+      local row = read_row(platform, expanded[index], previous and previous.rows and previous.rows[index], planet_supplies)
       rows[index] = row
       if row.detail and #row.detail.list > 0 then has_assignments = true end
     end
