@@ -2,8 +2,12 @@ local ADAPTER = 'shm-orbital-ui-tests'
 local LEGACY_ROOTS = { { 'relative', 'shm_ol_panel' }, { 'screen', 'shm_ol_panel' }, { 'screen', 'shm_ol_lines' } }
 local SAVE_PROBE = { 'relative', 'shm_ol_save_probe' }
 local HUB_OPEN_AT, HUB_SHOWN_AT, HUB_TIP_AT, SAVE_AT = 20, 26, 400, 760
+local LOST_AT, LOST_DONE_AT = 10, 90
 local UPGRADE_WRITES = '4/2'
 local RUNS_AFTER_LOAD = { manual = '0', autosave = '0', upgrade = '1:2/1/3/0/0' }
+local RELAY_COPY = 'copper-plate|uncommon@1/43'
+local LOST_BLOCK = '-/false/' .. RELAY_COPY .. '/'
+local LOST_WINDOW = 'shm-orbital-logistics.block-unassigned/false/item/copper-plate/43'
 local options = require('run-options')
 local first_tick
 
@@ -51,6 +55,22 @@ local function upgrade_sections(phase)
     .. (ok and (same and 'same' or 'different') or 'refused: ' .. tostring(text)) .. ' expected=' .. tostring(expected) .. ' got=' .. tostring(text))
   if ok and same then return nil end
   return 'Sections of the 1.0.3 state at ' .. phase .. ': expected ' .. tostring(expected) .. ', got ' .. tostring(text)
+end
+
+local function lose_group()
+  local hub = game.get_player(storage.player).force.platforms[storage.platform].hub
+  remote.call(ADAPTER, 'debug_slot_writes', hub.unit_number)
+  local deleted = remote.call(ADAPTER, 'persistence_lose_group', storage.player, storage.platform)
+  log('ORBITAL_SAVE ' .. options.run_id .. ' ' .. storage.kind .. ' lost group deleted: ' .. tostring(deleted))
+  if deleted then return nil end
+  return 'The group of the fixture was not deleted after the cold load'
+end
+
+local function lost(phase, step, expected)
+  local ok, text = pcall(remote.call, ADAPTER, 'persistence_' .. step, storage.player, storage.platform)
+  log('ORBITAL_SAVE ' .. options.run_id .. ' ' .. storage.kind .. ' lost group ' .. phase .. ': ' .. (ok and tostring(text) or 'refused: ' .. tostring(text)))
+  if ok and text == expected then return nil end
+  return 'The ' .. phase .. ' after the cold load: expected ' .. expected .. ', got ' .. tostring(text)
 end
 
 local function hub_window(step, ...)
@@ -103,7 +123,7 @@ end
 local function prepare(kind, player)
   assert(kind == 'manual' or kind == 'autosave' or kind == 'upgrade', 'Unexpected save scenario: ' .. kind)
   storage.player = player.index
-  storage.platform = remote.call(ADAPTER, 'persistence_setup', player.index)
+  storage.platform = remote.call(ADAPTER, 'persistence_setup', player.index, kind == 'upgrade')
   storage.run_id, storage.kind = options.run_id, kind
   if kind == 'upgrade' then
     storage.neighbour = remote.call(ADAPTER, 'persistence_neighbour', player.index)
@@ -122,6 +142,7 @@ local function request_save(kind)
     remote.call(ADAPTER, 'persistence_perturb', storage.player, storage.platform)
     if kind == 'autosave' then remote.call(ADAPTER, 'persistence_unmark', storage.player, storage.platform) end
     if kind == 'manual' then remote.call(ADAPTER, 'persistence_deref', storage.player, storage.platform) end
+    remote.call(ADAPTER, 'persistence_drop_copy', storage.player, storage.platform)
   end
   probe_sections('before save')
   mark('ready', kind)
@@ -201,6 +222,19 @@ script.on_event(defines.events.on_tick, function(event)
     add(storage.first_upgrade)
     add(not checked and failure or nil)
     add(storage.first_check)
+    assert(#problems == 0, table.concat(problems, ' | '))
+    storage.lost_at = event.tick + LOST_AT
+  elseif storage.lost_at and event.tick == storage.lost_at then
+    storage.lost = lose_group()
+  elseif storage.lost_at and event.tick == storage.lost_at + LOST_DONE_AT then
+    local problems = {}
+    local function add(text)
+      if text then problems[#problems + 1] = tostring(text) end
+    end
+    add(storage.lost)
+    add(lost('block of the deleted group', 'lost_group', LOST_BLOCK))
+    add(lost('window of the deleted group', 'lost_window', LOST_WINDOW))
+    add(slot_writes('after the lost group'))
     assert(#problems == 0, table.concat(problems, ' | '))
     mark('verified', kind)
     script.finish_test(true)

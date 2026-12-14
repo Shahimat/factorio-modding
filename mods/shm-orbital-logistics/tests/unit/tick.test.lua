@@ -156,6 +156,8 @@ describe('Orbital event registration', function()
     local force = { valid = true, name = 'crew' }
     local section = { valid = true, owner = { valid = true, force = force } }
     world.modules['prototypes.filters'].on_slot_changed = function() return false end
+    local merged = {}
+    world.modules['prototypes.filters'].on_forces_merged = function(destination) merged[#merged + 1] = destination end
     world.modules['prototypes.filters'].on_group_changed = function()
       section.valid, section.owner = false, nil
       return true
@@ -165,6 +167,7 @@ describe('Orbital event registration', function()
     world.events.on_forces_merged({ destination = force, source_name = 'old-crew' })
     assert_eq(forces, { 'crew', 'crew', 'crew' })
     assert_eq(invalidated, { 'crew', 'old-crew', 'crew' })
+    assert_eq(merged, { force })
   end)
 
   it('repairs a drifted menu button in place and removes only its own legacy button', function()

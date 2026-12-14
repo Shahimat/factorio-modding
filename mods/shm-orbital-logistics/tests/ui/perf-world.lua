@@ -198,6 +198,20 @@ local function upgrade_cost()
   check("the migration ends with the same nameless marked sections", "0/" .. total, scheme_left())
 end
 
+local function recover_cost()
+  local plain = remote.call(TESTS, "debug_recover_cost", "plain", PLATFORMS, 200)
+  for _, list in ipairs({givers, takers}) do
+    for _, entity in ipairs(list) do
+      remote.call(TESTS, "debug_group", player.index, entity.surface.platform.index, 1, 1, "Perf stock", false)
+    end
+  end
+  local linked = remote.call(TESTS, "debug_recover_cost", "linked", PLATFORMS, 200)
+  check("the cost probe reads the same platforms before and after their first assignments are linked to one vanilla group",
+    "0/" .. PLATFORMS, plain .. "/" .. linked)
+  local group = assert(player.force.get_logistic_group("Perf stock"))
+  check("rechecking 300 links to the same group never collapses or duplicates their memberships", PLATFORMS, #group.members)
+end
+
 script.on_event(defines.events.on_cargo_pod_started_ascending, function(event)
   if age >= SATURATED_AT and age < SETTLE_AT then
     launched = launched + 1
@@ -243,6 +257,7 @@ script.on_event(defines.events.on_tick, function()
       check("the idle dispatcher launched no pod", 0, launched_idle)
       check("physical iron conservation", introduced, ledger())
       upgrade_cost()
+      recover_cost()
       emit{type = "result", checks = checks}
     elseif age == RESULT_AT + 30 then capture("after")
     elseif age == RESULT_AT + 31 then emit{type = "complete"}

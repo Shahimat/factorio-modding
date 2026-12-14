@@ -3,6 +3,7 @@ local pods = require('prototypes.pods')
 local dispatcher = require('prototypes.dispatcher')
 local legacy_cleanup = require('prototypes.legacy_cleanup')
 local section_cleanup = require('prototypes.section_cleanup')
+local group_holders = require('prototypes.group_holders')
 
 local controller = {}
 
@@ -16,7 +17,7 @@ controller.meter = nil
 local portions = nil
 local unscanned = controller.SLICES
 
-local function rebuild_portions(all)
+local function rebuild_portions(all, names)
   local managed = {}
   for part = 0, controller.SLICES - 1 do
     managed[part] = {}
@@ -28,6 +29,9 @@ local function rebuild_portions(all)
     if filters.managed(platform) then
       local list = managed[index % controller.SLICES]
       list[#list + 1] = platform
+      if names then
+        filters.recover(platform, names)
+      end
       dispatcher.index(platform)
     end
   end
@@ -70,6 +74,7 @@ local function sweep()
     alive[platform.index] = true
   end
   dispatcher.prune(alive)
+  group_holders.prune(alive)
   return list
 end
 
@@ -89,7 +94,7 @@ function controller.pass()
     return
   end
   local all = sweep()
-  rebuild_portions(all)
+  rebuild_portions(all, {})
   for _, platform in ipairs(all) do
     apply(platform)
   end
@@ -106,7 +111,7 @@ function controller.slice(event)
   if slice == 0 then
     local meter = controller.meter and controller.meter('slice-circle')
     local all = sweep()
-    rebuild_portions(all)
+    rebuild_portions(all, {})
     if meter then meter() end
   end
   if not portions then
@@ -154,7 +159,9 @@ function controller.release_all()
 end
 
 function controller.first_tick()
-  return section_cleanup.first_tick()
+  local result = section_cleanup.first_tick()
+  filters.restore_group_usage()
+  return result
 end
 
 function controller.migrate()

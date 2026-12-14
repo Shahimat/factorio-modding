@@ -317,6 +317,12 @@ function engine_api.on_player_removed(event)
   engine.store:set({ 'players', index }, nil)
 end
 
+function engine_api.groups_recovered(platform)
+  if platform.force then
+    model.refresh_watched(platform.force.name, platform.index)
+  end
+end
+
 local function update_windows(check_each_tick)
   if not engine then return end
   engine_api.place_popups()

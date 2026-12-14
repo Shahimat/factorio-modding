@@ -71,6 +71,18 @@ local MARKER_SIGNALS = {
   depot = {hold = "signal-hourglass", req = "signal-input"},
 }
 local LEGACY_SUMMARY = "deleted=hold,req_fulgora joined=1/0 copied=2 renamed=3/1 full=100/<> registry only=hold,req_fulgora"
+local LOST_GROUPS = {
+  { "Shared stock", { { IRON, 100, 4 }, { COPPER, 50, 1 }, { "steel-plate", 20, 7, "rare" } } },
+  { "Window stock", { { "battery", 7, 2 } } },
+  { "Edited stock", { { "stone-brick", 4, 1 } } },
+  { "Renamed stock", { { "plastic-bar", 9, 3 } } },
+  { "Migrated stock", { { "steel-plate", 30, 5 } } },
+  { "Legacy stock", { { "wood", 8, 6 } } },
+  { "Quiet legacy", { { "uranium-ore", 3, 2 } } },
+}
+local LOST_FOLLOW = "Renamed elsewhere"
+local LOST_AT = 7600
+local LOST_SHARED = "copper-plate|normal@1/50,iron-plate|normal@4/100,steel-plate|rare@7/20"
 local PROBE_SHIFT_FILLED = "filled=1=iron-plate/10,2=copper-plate/10,3=steel-plate/10 count=3 array=3"
 local PROBE_SHIFT_CLEARED = "cleared=2=copper-plate/10,3=steel-plate/10 count=3 array=3"
 local PROBE_SHIFT_REPLACED = "replaced=1=iron-plate/7,2=copper-plate/10,3=steel-plate/10 count=3 array=3"
@@ -1742,6 +1754,239 @@ local ODD_NAME = SERVICE .. "leftover"
 local UNKNOWN_KIND = SERVICE .. "p3 f9 unknown req · x"
 local CLEANUP_ROLES = { "plain", "marked", "orphan", "joined", "copy hub", "stale", "forgotten", "renamed", "player" }
 
+local function vanilla_group(case, entity, spec)
+  local section = assert(entity.get_logistic_sections().add_section(spec[1]), "Could not seed the group " .. spec[1])
+  for _, entry in ipairs(spec[2]) do
+    local value = item_value(entry[1])
+    value.quality = entry[4] or "normal"
+    section.set_slot(entry[3], {value = value, min = entry[2]})
+  end
+  assert(entity.get_logistic_sections().remove_section(section.index))
+  return assert(case.force.get_logistic_group(spec[1]), "The group did not outlive its section: " .. spec[1])
+end
+
+local function block_state(entity, id)
+  local head = id .. ":"
+  for entry in string.gmatch(remote.call(ADAPTER, "debug_blocks", entity.surface.platform.index), "[^\n]+") do
+    if string.sub(entry, 1, #head) == head then return string.sub(entry, #head + 1) end
+  end
+  return "<missing>"
+end
+
+local function slot_writes()
+  local writes = remote.call(ADAPTER, "debug_slot_writes")
+  return writes.set .. "/" .. writes.clear
+end
+
+local function lost_case()
+  local case = new_case("linked group lost outside the mod")
+  local subject, other = hub(case, "subject"), hub(case, "other")
+  cell(case, nil)
+  for _, spec in ipairs(LOST_GROUPS) do vanilla_group(case, subject, spec) end
+  local member = assert(case.pad.get_logistic_sections().add_section("Shared stock"))
+  local function linked(entity, key, name, blocks)
+    player.force = case.force
+    local index = entity.surface.platform.index
+    local id = remote.call(ADAPTER, "debug_assignment_add", player.index, index)
+    remote.call(ADAPTER, "debug_assignment", player.index, index,
+      {id = id, name = name, kind = "reserve", source = "platforms", from = {}, to = {}, blocks = blocks})
+    case.filters[key] = id
+    return id
+  end
+  local function stock(name, active)
+    return {active = active ~= false, group = name}
+  end
+  local function own(item, minimum)
+    return {active = true, items = {{name = item, min = minimum}}}
+  end
+  linked(subject, "a", "Shared", {stock("Shared stock"), own("coal", 10)})
+  linked(subject, "e", "Window", {stock("Window stock")})
+  linked(subject, "f", "Edited", {stock("Edited stock")})
+  assign(case, subject, {key = "g", name = "G", kind = "reserve", source = "platforms", from = {}, items = {{"sulfur", 2}}})
+  linked(subject, "r", "Renamed", {stock("Renamed stock")})
+  linked(subject, "m", "Migrated", {stock("Migrated stock")})
+  linked(subject, "x", "Legacy", {stock("Legacy stock")})
+  linked(subject, "q", "Quiet legacy", {stock("Quiet legacy", false), own("copper-cable", 6)})
+  linked(other, "o", "Shared far", {stock("Shared stock", false), own("stone-brick", 4)})
+  local probe_section = assert(other.get_logistic_sections().add_section())
+  local written, detail = outcome(function()
+    probe_section.filters = { [2] = {value = item_value(COPPER), min = 3}, [4] = {value = item_value("coal"), min = 6} }
+    return "ok"
+  end)
+  case.lost_sparse = "write=" .. outcome_text(written, detail) .. " count=" .. tostring(probe_section.filters_count)
+    .. " slots=" .. filters_text(probe_section)
+  probe("P16 sparse filters write", { case.lost_sparse })
+  other.get_logistic_sections().remove_section(probe_section.index)
+  local function sections()
+    return section_slots(subject) .. "|" .. section_slots(other)
+  end
+  local function between_circles(first, action, verify)
+    for at = first, first + 62 do
+      case.at[at] = function(c)
+        if game.tick % 60 == 12 then
+          c.lost_acted = age
+          action(c)
+        elseif c.lost_acted and age == c.lost_acted + 3 then
+          verify(c)
+        end
+      end
+    end
+  end
+  case.late = true
+  case.at[LOST_AT] = function(c)
+    player.force = c.force
+    if options.negative then remote.call(ADAPTER, "debug_restore", false) end
+    c.lost_before = block_state(subject, c.filters.a) .. "|" .. block_state(other, c.filters.o)
+    c.lost_sections = sections()
+    remote.call(ADAPTER, "debug_slot_writes", subject.unit_number)
+    c.force.delete_logistic_group("Shared stock")
+    c.lost_gone = block_state(subject, c.filters.a)
+  end
+  case.at[LOST_AT + 70] = function(c)
+    c.lost_circle = block_state(subject, c.filters.a) .. "|" .. block_state(other, c.filters.o)
+    c.lost_writes = slot_writes()
+    c.lost_member = group_label(member.group) .. "/" .. filters_text(member)
+  end
+  between_circles(LOST_AT + 100, function(c)
+    remote.call(ADAPTER, "debug_slot_writes", subject.unit_number)
+    c.force.delete_logistic_group("Window stock")
+    c.lost_window_open = remote.call(ADAPTER, "debug_entity_open", player.index, subject.surface.platform.index)
+    remote.call(ADAPTER, "debug_entity_close", player.index)
+  end, function(c)
+    c.lost_window = block_state(subject, c.filters.e) .. "/" .. game.tick % 60 .. "/" .. slot_writes()
+  end)
+  case.at[LOST_AT + 200] = function(c)
+    remote.call(ADAPTER, "debug_slot_writes", subject.unit_number)
+    c.force.delete_logistic_group("Edited stock")
+    remote.call(ADAPTER, "debug_assignment", player.index, subject.surface.platform.index, {id = c.filters.g, name = "G renamed"})
+    c.lost_edit = block_state(subject, c.filters.f) .. "/" .. slot_writes()
+  end
+  case.at[LOST_AT + 260] = function(c)
+    vanilla_group(c, subject, {LOST_FOLLOW, {{"plastic-bar", 9, 3}}})
+    c.force.delete_logistic_group("Renamed stock")
+  end
+  case.at[LOST_AT + 330] = function(c)
+    local follow = c.force.get_logistic_group(LOST_FOLLOW)
+    c.lost_renamed = block_state(subject, c.filters.r) .. "/" .. tostring(follow ~= nil) .. "/" .. follow.filters[3].min
+  end
+  case.at[LOST_AT + 400] = function(c)
+    remote.call(ADAPTER, "debug_snapshot_drop", subject.surface.platform.index, c.filters.x, 1)
+    remote.call(ADAPTER, "debug_snapshot_drop", subject.surface.platform.index, c.filters.q, 1)
+    c.force.delete_logistic_group("Legacy stock")
+    c.force.delete_logistic_group("Quiet legacy")
+  end
+  case.at[LOST_AT + 470] = function(c)
+    c.lost_legacy = block_state(subject, c.filters.x)
+    c.lost_quiet = block_state(subject, c.filters.q)
+  end
+  case.at[FINISH_AT + 5] = function(c)
+    remote.call(ADAPTER, "debug_slot_writes", subject.unit_number)
+    c.force.delete_logistic_group("Migrated stock")
+    remote.call(ADAPTER, "debug_migrate")
+    c.lost_migrated = block_state(subject, c.filters.m) .. "/" .. slot_writes()
+    c.lost_sections_after = sections()
+  end
+  case.verify = function(c)
+    local what = c.name .. ": "
+    local shared = LOST_SHARED
+    local a_kept, o_kept = "-|true|false|" .. shared .. ";-|true|false|coal|normal@1/10",
+      "-|false|false|" .. shared .. ";-|true|false|stone-brick|normal@1/4"
+    check(what .. "before the deletion the window shows both blocks as linked to the group with its items and their positions",
+      "Shared stock|true|false|" .. shared .. ";-|true|false|coal|normal@1/10|Shared stock|false|false|" .. shared
+        .. ";-|true|false|stone-brick|normal@1/4", c.lost_before)
+    check(what .. "right after the script deleted the group the block reads as lost: its items are not read",
+      "Shared stock|true|true|;-|true|false|coal|normal@1/10", c.lost_gone)
+    check(what .. "by the next circle the blocks of both platforms are built-in with the same items, minimums and positions and their flags",
+      a_kept .. "|" .. o_kept, c.lost_circle)
+    check(what .. "the circle wrote no slot of the hub", "0/0", c.lost_writes)
+    check(what .. "the foreign member of the deleted group on the landing pad stays nameless with its filters",
+      "-/1=copper-plate/50,4=iron-plate/100,7=steel-plate/20", c.lost_member)
+    check(what .. "the hub window opens and closes by script", "true from=character with_character=true", c.lost_window_open)
+    check(what .. "closing the hub window makes the block built-in at once, before the next circle, without a written slot",
+      "-|true|false|battery|normal@2/7/15/0/0", c.lost_window)
+    check(what .. "an edit of another assignment recovers the lost block before the assignment is resolved: the item stays, no slot is written",
+      "-|true|false|stone-brick|normal@1/4/0/0", c.lost_edit)
+    check(what .. "a group renamed in a vanilla window is not followed: the block is built-in under the old items, the renamed group stays",
+      "-|true|false|plastic-bar|normal@3/9/true/9", c.lost_renamed)
+    check(what .. "a block without a copy, as in an old save, takes the merge of its assignment",
+      "-|true|false|wood|normal@1/8", c.lost_legacy)
+    check(what .. "a switched-off block without a copy stays empty and switched off next to the switched-on block of its assignment",
+      "-|false|false|;-|true|false|copper-cable|normal@1/6", c.lost_quiet)
+    check(what .. "the migration recovers the lost group before it rewrites the registry: no slot is written",
+      "-|true|false|steel-plate|normal@5/30/0/0", c.lost_migrated)
+    check(what .. "the service sections of both hubs are the same from the first deletion to the migration", c.lost_sections, c.lost_sections_after)
+    check(what .. "the engine compacts a bulk write of filters with gaps onto the first slots, so a new group cannot copy the positions of a board with a gap",
+      "write=ok count=2 slots=1=copper-plate/3,2=coal/6", c.lost_sparse)
+  end
+end
+
+local function group_usage_case()
+  local case = new_case("one use for each linked assignment block")
+  local subject = hub(case, "subject")
+  cell(case, nil)
+  local name = "Shared block count"
+  local native = assert(case.pad.get_logistic_sections().add_section(name))
+  native.set_slot(1, { value = item_value(COPPER), min = 17 })
+  native.active = false
+  local id = assign(case, subject, { kind = "reserve", items = {} })
+  local other = { force = game.create_force("orbital-holder-source"), name = "Incoming", filters = {}, roles = {}, entities = {} }
+  local moved = hub(other, "moved")
+  local moved_id = assign(other, moved, { kind = "reserve", items = {} })
+  other.force.create_logistic_group(name)
+  local unique = "Source force only"
+  vanilla_group(other, moved, { unique, { { "steel-plate", 5, 1 } } })
+  local function state()
+    local group = assert(case.force.get_logistic_group(name))
+    local disabled, owners = 0, {}
+    for _, member in pairs(group.members) do
+      local owner = member.owner
+      if owner.name == "shm-ol-group-holder" then
+        owners[owner.unit_number] = true
+        local point = owner.get_logistic_point(defines.logistic_member_index.logistic_container)
+        if not member.active and owner.force == case.force and case.force.get_surface_hidden(owner.surface)
+          and not owner.operable and #(point.filters or {}) == 0 then disabled = disabled + 1 end
+      end
+    end
+    local chests = 0
+    for _ in pairs(owners) do chests = chests + 1 end
+    return table.concat({ #group.members, disabled, chests, group.filters[1].min }, "/")
+  end
+  case.at[PROBE_AT + 400] = function(c)
+    local previous = player.force
+    local blocks = {}
+    for i = 1, (options.negative and 100 or 101) do blocks[i] = { active = false, group = name } end
+    patch(c, subject, nil, { blocks = blocks })
+    patch(other, moved, nil, { blocks = { { active = false, group = name }, { active = false, group = unique } } })
+    c.full = state()
+    c.source_uses = #other.force.get_logistic_group(name).members
+    player.force = previous
+    game.merge_forces(other.force, c.force)
+  end
+  case.at[PROBE_AT + 540] = function(c)
+    local previous = player.force
+    c.merged = state()
+    local group = c.force.get_logistic_group(unique)
+    c.unique = group and (#group.members .. "/" .. group.filters[1].min) or "gone"
+    player.force = c.force
+    remote.call(ADAPTER, "debug_assignment_remove", player.index, subject.surface.platform.index, id)
+    c.remaining = state()
+    remote.call(ADAPTER, "debug_assignment_remove", player.index, moved.surface.platform.index, moved_id)
+    player.force = previous
+    c.released = state()
+    c.native = native.valid and not native.active and native.group == name
+  end
+  case.verify = function(c)
+    local label = c.name .. ": "
+    check(label .. "101 linked but disabled blocks use two hidden chests, without requesting items", "102/101/2/17", c.full)
+    check(label .. "the other force has its own member of the identically named group", 1, c.source_uses)
+    check(label .. "a merged force's platform is counted once in the destination group", "103/102/2/17", c.merged)
+    check(label .. "the source-only group moves with its disabled block and its own filters", "1/5", c.unique)
+    check(label .. "removing one assignment leaves the other platform and the native member", "2/1/1/17", c.remaining)
+    check(label .. "removing the final block leaves the player's filters and native member", "1/0/0/17", c.released)
+    check(label .. "the player's original section is the same object with the same settings", true, c.native)
+  end
+end
+
 local function cleanup_brief(count)
   return table.concat({ count.unlinked, count.removed, count.groups, count.left, count.failed }, "/")
 end
@@ -2485,9 +2730,18 @@ local function build()
   local neighbour = hub(toggle, "neighbour")
   assign(toggle, switched, {kind = "transport", source = "planet", from = {"nauvis"}, to = {"fulgora"}, items = {{IRON, 200}}})
   cell(toggle, nil)
+  local counted_name = "Player stock"
+  local counted = assert(neighbour.get_logistic_sections().add_section(counted_name))
+  counted.active = false
+  counted.set_slot(1, { value = item_value(COPPER), min = 5 })
+  assign(toggle, switched, { key = "usage", kind = "reserve", items = {} })
+  local links = { { group = counted_name, active = false } }
+  if not options.negative then links[2] = { group = counted_name, active = false } end
+  patch(toggle, switched, "usage", { blocks = links })
   toggle.late = true
   toggle.at[FINISH_AT + 10] = function(c)
     c.sections_before = section_state(switched)
+    c.uses_on = #c.force.get_logistic_group(counted_name).members
     c.dressed = remote.call(ADAPTER, "debug_v2_dress", switched, true) .. "/" .. named_marks(switched) .. "/" .. force_groups(c.force).service
     c.copy = assert(neighbour.get_logistic_sections().add_section(service_section(switched, c.filters.transport, "hold").group))
     c.copy.active = false
@@ -2499,11 +2753,15 @@ local function build()
   end
   toggle.at[FINISH_AT + 310] = function(c)
     c.sections_off, c.flag_off = section_state(switched), switched.providing_to_other_platforms
+    c.uses_off = #c.force.get_logistic_group(counted_name).members
     patch(c, switched, nil, {items = {{IRON, 175}}})
     c.edited_off, c.edited_flag = section_state(switched), switched.providing_to_other_platforms
     remote.call("shm-orbital-ui-tests", "set_enabled", true)
   end
   toggle.verify = function(c)
+    local group = c.force.get_logistic_group(counted_name)
+    check(c.name .. ": off removes only assignment uses and on restores both disabled block links once", "3/1/3/5",
+      table.concat({ c.uses_on, c.uses_off, #group.members, counted.get_slot(1).min }, "/"))
     check(c.name .. ": the assignment had its two sections, the request on over its source planet", "hold=false,req_nauvis=true", c.sections_before)
     check(c.name .. ": the sections of the old scheme are named and marked, a hub and a landing pad joined their groups", "2/2/2|true/named/marked/iron-plate/0|true/named/marked/iron-plate/200", c.dressed .. "|" .. c.joined)
     check(c.name .. ": off takes the named sections of the old scheme and their service groups, the foreign members stay nameless with their filters and without the marker",
@@ -2692,6 +2950,8 @@ local function build()
   retry_case()
   odd_case()
   disabled_case()
+  lost_case()
+  group_usage_case()
 end
 
 local function verify_common(case)

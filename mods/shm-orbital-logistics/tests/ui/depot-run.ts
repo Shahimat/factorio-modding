@@ -16,7 +16,7 @@ type NativeEvent = import('../../../../packages/ui-test-engine/src/protocol.ts')
 
 const root = resolve(__dirname, '../../../..');
 const sources = __dirname;
-const suites = ['assignments', 'perf', 'save-load'] as const;
+const suites = ['assignments', 'perf', 'save-load', 'holder', 'assignment-holder'] as const;
 type Suite = typeof suites[number];
 interface Options {
   readonly suite: Suite;
@@ -43,8 +43,8 @@ async function usageText(): Promise<string> {
   const { NO_EVENT_TIMEOUT_MS, STALL_TIMEOUT_MS } = await import('../../../../packages/ui-test-engine/src/options.ts');
   const { FATAL_GRACE_MS } = await import('../../../../packages/ui-test-engine/src/process.ts');
   return `Usage: node mods/shm-orbital-logistics/tests/ui/depot-run.ts [options]
-  --suite assignments|perf|save-load  Scope (default: assignments)
-  --negative                     Change the minimum instead of the name of an assignment and remove a marked section before the recovery (assignments) or change To, the number in the probe section signal-0 and the marker of one service section before saving (save-load); for the cleanup cases: a stray obsolete section beside the named ones, the injected hub failure kept armed, the setting left on, the depot's registry record forgotten, the reserve's hub filled and a section of a name that does not parse unlinked; the upgrade save keeps the cleanup flag, so the first tick runs no cleanup and the run count stays at zero
+  --suite ${suites.join('|')}  Scope (default: assignments)
+  --negative                     Change the minimum instead of the name of an assignment and remove a marked section before the recovery (assignments) or change To, the number in the probe section signal-0 and the marker of one service section before saving (save-load); for the cleanup cases: a stray obsolete section beside the named ones, the injected hub failure kept armed, the setting left on, the depot's registry record forgotten, the reserve's hub filled and a section of a name that does not parse unlinked; the lost-group case runs with the recovery of lost groups switched off in the adapter; the manual and autosave saves lose the copy of the linked items before saving; the upgrade save keeps the cleanup flag, so the first tick runs no cleanup and the run count stays at zero
   --timeout <seconds>             Watchdog (30–900, default: 240). A run without a single protocol event
                                   stops after ${NO_EVENT_TIMEOUT_MS / 1000} s, one silent for ${STALL_TIMEOUT_MS / 1000} s after its first event, and a fatal
                                   journal line ${FATAL_GRACE_MS / 1000} s after it appears
@@ -58,6 +58,11 @@ async function usageText(): Promise<string> {
               the marker cases check slot 1 of every service section, the slot write counter,
               repair, the seeded 1.0.3 state, unnamed sections with an unchanged force group list,
               recovery from markers after a lost registry and the request planet edited in the hub.
+              The lost-group case deletes the vanilla groups of linked blocks by script and checks every
+              way the mod notices it: the next controller circle, the close of the hub window, an edit of
+              another assignment, a rename in the style of the vanilla window, a record without a copy
+              and the migration; the blocks become built-in with the same items, minimums, positions and
+              flags, no slot is written and the window shows no missing-group note.
               The cleanup cases dress the 1.0.3 state (named service sections, groups without sections,
               foreign members, obsolete roles, a service name that does not parse) and check the
               one-time cleanup through debug_migrate, the failure on one hub with its retry on the
@@ -71,20 +76,32 @@ async function usageText(): Promise<string> {
                At the end every platform gets a second assignment and is dressed into the old scheme:
                the one-time cleanup, the migration of an already cleaned map and the migration from
                the old scheme are logged as OL_PERF upgrade-cleanup, upgrade-rewrite and
-               upgrade-migrate (window once).
+               upgrade-migrate (window once). After that the first assignment of every platform is
+               linked to one vanilla group, and the group check of a controller circle is timed for
+               the same platforms without and with linked blocks (OL_PERF micro-recover-plain-* and
+               micro-recover-linked-*).
  save-load:   Single-player Save game dialog and autosave; cold-load each ZIP and check registry, editor and
               service sections read by their markers, with no slot written after the cold load.
               A third autosave carries the 1.0.3 state (named service sections without markers, a section
               without a registry record, a foreign member, a lost nameless section and a renamed group):
               the first tick after the cold load runs the cleanup and rewrites the two service sections once.
               At tick 60 the reader also checks the number of cleanup runs since the load: one for
-              upgrade, none for manual and autosave.
+              upgrade, none for manual and autosave. Then it deletes the vanilla group linked to the
+              switched-off block: the copy of its items survived the cold load, and by the next circle
+              the block is built-in, still switched off, with the same item; the window shows it as
+              unassigned.
               The writer keeps its hub window open for the xdotool snapshot hub-<kind>-window.png (Logistics tab
               scrolled to the last sections), then parks the cursor on its first assignment row so that the game
               saves the tooltip to script-output/ui-test/assignment-tooltip-<kind>.png; both are artifacts, not checks.
               Requires Linux, xdotool, ImageMagick import and Xvfb (or Xwayland in a Wayland session).
               Every xdotool step waits for its effect on the game window; a miss fails with the step name.
-PNG decoding is an artifact gate, NOT a visual GUI acceptance oracle.`;
+ holder:      Probe disabled requester-chest sections on a hidden surface, their life cycle and cold load.
+              Read the use counts in the vanilla hub group picker on an isolated X display.
+              --negative leaves the hidden sections unlinked; the same visual check must fail.
+ assignment-holder: With Orbital Logistics loaded, read SOME_DEL in the native hub picker:
+              0 → 1 → 2, cold-load its autosave in a second graphical process, then 2 → 1 → 0.
+              --negative links the disabled block to A Empty instead. The expected counts stay the same.
+PNG decoding alone is NOT a visual GUI acceptance oracle.`;
 }
 
 function parseOptions(args: readonly string[]): Options {
@@ -170,15 +187,21 @@ function summarizePerf(samples: readonly PerfSample[]): Record<string, PerfWindo
   return summary;
 }
 
+/** The holder probe observes the base game without the working mod. */
+function scenarioMods(suite: Suite): string[] {
+  return suite === 'holder' ? ['shm-ui-test-engine'] : ['shm-orbital-logistics', 'shm-ui-test-engine'];
+}
+
 /** Data-stage-safe too: native/data-final-fixes.lua still loads run-options. */
 function worldOptions(runId: string, options: Options): string {
   if (!/^run-[A-Za-z0-9-]+$/.test(runId)) throw new Error('Invalid generated run identity');
-  return `return {run_id=${JSON.stringify(runId)}, suite=${JSON.stringify(options.suite)}, negative=${options.negative}, display_scale=1, simulation_mods={"space-age", "shm-orbital-logistics", "shm-ui-test-engine"}}\n`;
+  const mods = ['space-age', ...scenarioMods(options.suite)].map((name) => JSON.stringify(name)).join(', ');
+  return `return {run_id=${JSON.stringify(runId)}, suite=${JSON.stringify(options.suite)}, negative=${options.negative}, display_scale=1, simulation_mods={${mods}}}\n`;
 }
 
-async function acceptanceMods(): Promise<{ mods: { name: string; enabled: boolean }[] }> {
+async function acceptanceMods(suite: Suite): Promise<{ mods: { name: string; enabled: boolean }[] }> {
   const { BUILTINS } = await import('../../../../packages/ui-test-engine/src/profiles.ts');
-  return { mods: ['base', ...BUILTINS, 'shm-orbital-logistics', 'shm-ui-test-engine']
+  return { mods: ['base', ...BUILTINS, ...scenarioMods(suite)]
     .map((name) => ({ name, enabled: true })) };
 }
 
@@ -202,12 +225,28 @@ async function selfTest(): Promise<void> {
   });
   test('mod registry contains the real mod and all required builtins, never FactorioTest', async () => {
     const { BUILTINS } = await import('../../../../packages/ui-test-engine/src/profiles.ts');
-    const names = (await acceptanceMods()).mods.filter((mod) => mod.enabled).map((mod) => mod.name);
+    const names = (await acceptanceMods('assignments')).mods.filter((mod) => mod.enabled).map((mod) => mod.name);
     for (const name of ['base', ...BUILTINS, 'shm-orbital-logistics', 'shm-ui-test-engine']) {
       assert.ok(names.includes(name));
     }
     assert.equal(new Set(names).size, names.length);
     assert.ok(!names.includes('factorio-test'));
+  });
+  test('the native holder counter is measured without Orbital Logistics loaded', async () => {
+    const mods = await acceptanceMods('holder');
+    assert.ok(!mods.mods.some((mod) => mod.name === 'shm-orbital-logistics'));
+    assert.ok(worldOptions('run-holder-test', parseOptions(['--suite', 'holder']))
+      .includes('simulation_mods={"space-age", "shm-ui-test-engine"}'));
+  });
+  test('the assignment-holder picker uses the production mod in both controls', async () => {
+    const mods = await acceptanceMods('assignment-holder');
+    assert.ok(mods.mods.some((mod) => mod.enabled && mod.name === 'shm-orbital-logistics'));
+    for (const extra of [[], ['--negative']]) {
+      const options = parseOptions(['--suite', 'assignment-holder', ...extra]);
+      assert.equal(options.negative, extra.length !== 0);
+      assert.ok(worldOptions('run-assignment-holder-test', options)
+        .includes('simulation_mods={"space-age", "shm-orbital-logistics", "shm-ui-test-engine"}'));
+    }
   });
   test('options supply the data-stage simulation_mods field even on the ordinary map', () => {
     const lua = worldOptions('run-assignment-test', parseOptions(['--suite', 'assignments']));
@@ -216,7 +255,7 @@ async function selfTest(): Promise<void> {
     assert.ok(!lua.includes('require('));
   });
   test('the world fixture observes production, never creates cargo pods or imports controller handlers', async () => {
-    for (const world of ['assignment-world.lua', 'perf-world.lua']) {
+    for (const world of ['assignment-world.lua', 'perf-world.lua', 'assignment-holder-world.lua']) {
       const text = await readFile(join(sources, world), 'utf8');
       assert.ok(text.includes('shm-orbital-ui-tests'), `${world} goes through the dev adapter of the mod`);
       assert.doesNotMatch(text, /\.create_cargo_pod\s*\(/);
@@ -317,20 +356,29 @@ async function runAcceptance(options: Options): Promise<number> {
   await mkdir(mods);
   await cp(join(root, 'packages', 'ui-test-engine', 'runtime'), driver, { recursive: true });
   const orbital = join(mods, 'shm-orbital-logistics');
-  await cp(join(root, 'mods', 'shm-orbital-logistics'), orbital, { recursive: true });
+  if (options.suite !== 'holder') await cp(join(root, 'mods', 'shm-orbital-logistics'), orbital, { recursive: true });
   const world = options.suite === 'assignments' ? 'assignment' : options.suite;
   await cp(join(sources, `${world}-world.lua`), join(driver, 'control.lua'));
   await writeFile(join(driver, 'scenarios', 'host', 'control.lua'), '');
   await writeFile(join(driver, 'run-options.lua'), worldOptions(runId, options));
-  await writeFile(join(mods, 'mod-list.json'), `${JSON.stringify(await acceptanceMods(), null, 2)}\n`);
+  await writeFile(join(mods, 'mod-list.json'), `${JSON.stringify(await acceptanceMods(options.suite), null, 2)}\n`);
   await writeFile(join(output, 'steam_appid.txt'), `${STEAM_APP_ID}\n`);
   const config = join(output, 'config.ini');
   await writeFile(config, runConfigIniText(gameReadData(binary), output, 1));
-  console.log(`Production assignment acceptance; ${options.suite}${options.negative ? ' (negative control)' : ''}; ${version.split('\n')[0]}`);
+  const scope = options.suite === 'holder' ? 'Vanilla logistic group probe' : 'Production assignment acceptance';
+  console.log(`${scope}; ${options.suite}${options.negative ? ' (negative control)' : ''}; ${version.split('\n')[0]}`);
   console.log(`Artifacts: ${relative(root, output)}`);
-  if (options.suite === 'save-load') {
+  if (options.suite === 'holder') {
+    const { runHolder } = await import('./holder.mts');
+    return runHolder(binary, output, options.timeoutMs, options.negative, version);
+  }
+  if (options.suite === 'save-load' || options.suite === 'assignment-holder') {
     const { copyLuaLibraries } = await import('../../../../tools/lib/lua-library.ts');
     await copyLuaLibraries(root, orbital, ['gui-engine']);
+    if (options.suite === 'assignment-holder') {
+      const { runAssignmentHolder } = await import('./holder.mts');
+      return runAssignmentHolder(binary, output, options.timeoutMs, options.negative, version);
+    }
     const { runSaveLoad } = await import('./save-load.mts');
     return runSaveLoad(binary, output, options.timeoutMs, options.negative, version);
   }

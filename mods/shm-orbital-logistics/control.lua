@@ -1,5 +1,6 @@
 local controller = require('prototypes.controller')
 local filters = require('prototypes.filters')
+local group_holders = require('prototypes.group_holders')
 local gui = require('src.gui.engine')
 local tick = require('src.gui.tick')
 local open_button = require('src.gui.btn-modal-open.button')
@@ -27,6 +28,7 @@ local on_research = require('src.gui.events.on_research')
 local constants = require('src.gui.modal.shared.constants')
 
 filters.changed_hook = controller.on_assignment_changed
+filters.recovered_hook = gui.groups_recovered
 
 script.on_event(defines.events.on_gui_click, on_gui_click.handle)
 script.on_event(defines.events.on_gui_selection_state_changed, on_gui_selection_changed.handle)
@@ -58,6 +60,7 @@ script.on_event(defines.events.on_research_finished, on_research.handle)
 script.on_event(defines.events.on_research_reversed, on_research.handle)
 script.on_event(defines.events.on_force_reset, on_research.handle)
 script.on_event(defines.events.on_forces_merged, on_research.handle)
+script.on_event(defines.events.on_force_created, guard.wrap('on_force_created', group_holders.on_force_created))
 
 script.on_event(defines.events.on_runtime_mod_setting_changed, guard.wrap('on_setting_changed', controller.on_setting_changed, 'OL-MODEL-ERROR'))
 

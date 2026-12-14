@@ -434,4 +434,36 @@ describe('Orbital assignment editor', function()
     end
     storage = nil
   end)
+
+  it('titles a block that lost its group as unassigned in the plain colour with its flag and board once the mod recovered it', function()
+    local filters = require('prototypes.filters')
+    local saved_prototypes = prototypes
+    prototypes = { item = {} }
+    local function registered(block)
+      storage = { v2 = { [7] = { next_id = 4, filters = { [3] = { id = 3, kind = 'reserve', name = 'Order', from = {}, to = {},
+        items = {}, duplicates = {}, blocks = { block } } } } } }
+    end
+    local platform = { index = 7, force = { name = 'crew', get_logistic_groups = function() return {} end, get_logistic_group = function() return nil end } }
+    local function rows()
+      return detail_model.build(platform, { location = nil, contents = {}, incoming = {} }).assignments[3]
+    end
+    registered({ active = false, group = 'Gone', snapshot = { { name = 'iron-plate', quality = 'normal', min = 50, pos = 4 } }, token = 1 })
+    local gone = rows()
+    local gone_view = editor({ gone })
+    local gone_label = gone_view:find('shm_ol_v2_block_name_7_3_1')
+    local lost = { gone.blocks[1].group, gone.blocks[1].missing, gone.blocks[1].items, gone_label.caption, gone_label.style.font_color,
+      gone_view:find('shm_ol_v2_block_active_7_3_1').state, gone_view:find('shm_ol_v2_quota_7_3_1__slot_4') }
+    local recovered, again = filters.recover(platform), filters.recover(platform)
+    local back = rows()
+    local kept_view = editor({ back })
+    local kept_label = kept_view:find('shm_ol_v2_block_name_7_3_1')
+    local slot = kept_view:find('shm_ol_v2_quota_7_3_1__slot_4')
+    local kept = { recovered, again, back.blocks[1].group, back.blocks[1].missing, back.blocks[1].active, back.blocks[1].items,
+      kept_label.caption, kept_label.style.font_color, kept_view:find('shm_ol_v2_block_active_7_3_1').state, slot.sprite, slot.enabled,
+      kept_view:find('shm_ol_v2_quota_7_3_1__count_4').caption }
+    storage, prototypes = nil, saved_prototypes
+    assert_eq(lost, { 'Gone', true, {}, { 'shm-orbital-logistics.block-missing' }, { 1, 0.3, 0.3 }, false, nil })
+    assert_eq(kept, { true, false, nil, false, false, { { name = 'iron-plate', quality = 'normal', min = 50, pos = 4 } },
+      { 'shm-orbital-logistics.block-unassigned' }, nil, false, 'item/iron-plate', false, '50' })
+  end)
 end)

@@ -21,6 +21,7 @@ local MARKER_TAG, MARKER_SPAN = 2 ^ 29, 2 ^ 13
 local NEIGHBOUR_NAME = 'Persistence neighbour'
 local RENAMED_GROUP = 'Player renamed'
 local LOST_ASSIGNMENT = 7
+local RELAY_COPY = 'copper-plate|uncommon@1/43'
 local UPGRADE_STATE = table.concat({
   '-/-/-/true',
   '-/copper-plate/5/-/true',
@@ -37,6 +38,7 @@ local FREIGHT_SECTIONS = {
   hold = { signal = 'signal-lock', minimum = 0 },
 }
 local filters = require('prototypes.filters')
+local group_holders = require('prototypes.group_holders')
 local marker = require('prototypes.marker')
 local gui = require('src.gui.engine')
 local legacy_seed = require('tests.ui.legacy-seed')
@@ -167,7 +169,8 @@ local function seed_legacy_roots(player)
   end
 end
 
-function fixture.setup(player_index)
+function fixture.setup(player_index, before_group_holders)
+  if before_group_holders then group_holders.sync = function() end end
   local player = assert(game.get_player(player_index), 'Missing fixture player')
   assert(not player.force.get_logistic_group(RELAY.group), 'Fixture group already exists: ' .. RELAY.group)
   seed_legacy_roots(player)
@@ -206,6 +209,14 @@ local function check_item(label, value, minimum, spec, expected_minimum)
   equal(label .. ' minimum', minimum, expected_minimum)
 end
 
+local function copy_text(items)
+  local parts = {}
+  for _, entry in ipairs(items or {}) do
+    parts[#parts + 1] = entry.name .. '|' .. tostring(entry.quality) .. '@' .. tostring(entry.pos) .. '/' .. tostring(entry.min)
+  end
+  return table.concat(parts, ',')
+end
+
 local function check_registry(platform)
   local assignments = filters.list(platform)
   equal('registry assignment count', #assignments, #ASSIGNMENTS)
@@ -233,8 +244,21 @@ local function check_registry(platform)
   end
 end
 
+local function check_copy(platform)
+  for _, spec in ipairs(ASSIGNMENTS) do
+    if spec.group then
+      local saved = filters.list(platform)[spec.id]
+      local block = only('registry assignment ' .. spec.id .. ' blocks', saved.blocks, 1)
+      equal('copy of the linked items of assignment ' .. spec.id, copy_text(block.snapshot), RELAY_COPY)
+    end
+  end
+end
+
 local function check_logistic_slots(platform)
   local group = assert(platform.force.get_logistic_group(RELAY.group), 'Missing force logistic group: ' .. RELAY.group)
+  local member = only('vanilla uses of the linked, switched-off relay block', group.members, 1)
+  equal('relay group holder', member.owner.name, 'shm-ol-group-holder')
+  equal('relay holder section active', member.active, false)
   local stock = only(RELAY.group .. ' filters', group.filters, RELAY.pos)
   check_item(RELAY.group, stock.value, stock.min, RELAY, RELAY.min)
 
@@ -359,6 +383,7 @@ function fixture.check(player_index, platform_index, close_after)
     check_registry(platform)
     check_logistic_slots(platform)
   end)
+  attempt(function() check_copy(platform) end)
   attempt(function() equal('probe sections', probe_sections(platform), PROBE_SECTIONS) end)
   if #problems == 0 then
     local row = open_card(player, platform_index)
@@ -479,6 +504,10 @@ end
 function fixture.upgrade_seed(player_index, platform_index, neighbour_index, keep_flag)
   local platform, neighbour = platforms_of(player_index, platform_index, neighbour_index)
   local index = platform.index
+  local members = #platform.force.get_logistic_group(RELAY.group).members
+  equal('uses in the save predating group holders', members, 0)
+  equal('no holder registry in the older save', storage.group_holders, nil)
+  storage.v2[index].group_counts = nil
   local dressed = legacy_seed.dress(platform)
   local stray = assert(platform.hub.get_logistic_sections().add_section(
     legacy_seed.group_name(index, { id = LOST_ASSIGNMENT, kind = 'transport', name = 'Lost' }, filters.HOLD)),
@@ -496,7 +525,7 @@ function fixture.upgrade_seed(player_index, platform_index, neighbour_index, kee
     storage[section_cleanup.DONE] = nil
   end
   local _, _, cleaned = fixture.upgrade_state(player_index, platform_index, neighbour_index)
-  return 'dressed=' .. dressed .. ' cleaned=' .. tostring(cleaned) .. ' pending=' .. tostring(section_cleanup.pending())
+  return 'group uses before upgrade=' .. members .. ' dressed=' .. dressed .. ' cleaned=' .. tostring(cleaned) .. ' pending=' .. tostring(section_cleanup.pending())
     .. ' state=' .. fixture.upgrade_state(player_index, platform_index, neighbour_index)
 end
 
@@ -516,6 +545,41 @@ function fixture.upgrade_state(player_index, platform_index, neighbour_index)
   table.sort(parts)
   local text = table.concat(parts, ';')
   return text, UPGRADE_STATE, text == UPGRADE_STATE
+end
+
+function fixture.lose_group(player_index, platform_index)
+  local player = assert(game.get_player(player_index), 'Missing fixture player')
+  assert(player.force.platforms[platform_index], 'Missing saved platform: ' .. tostring(platform_index))
+  assert(player.force.get_logistic_group(RELAY.group), 'Missing force logistic group before its deletion: ' .. RELAY.group)
+  player.force.delete_logistic_group(RELAY.group)
+  return player.force.get_logistic_group(RELAY.group) == nil
+end
+
+function fixture.lost_group(player_index, platform_index)
+  local platform = assert(game.get_player(player_index), 'Missing fixture player').force.platforms[platform_index]
+  local saved = filters.list(platform)[RELAY.id]
+  local block = only('registry assignment ' .. RELAY.id .. ' blocks', saved.blocks, 1)
+  return (block.group or '-') .. '/' .. tostring(block.active) .. '/' .. copy_text(block.items) .. '/' .. copy_text(block.snapshot)
+end
+
+function fixture.lost_window(player_index, platform_index)
+  local player = assert(game.get_player(player_index), 'Missing fixture player')
+  local row = open_card(player, platform_index)
+  local block = '_' .. platform_index .. '_' .. RELAY.id .. '_1'
+  local label = control(row, 'v2_block_name' .. block)
+  local caption = type(label.caption) == 'table' and tostring(label.caption[1]) or label.caption
+  return caption .. '/' .. tostring(control(row, 'v2_block_active' .. block).state)
+    .. '/' .. control(row, 'v2_quota' .. block .. '__slot_' .. RELAY.pos).sprite
+    .. '/' .. control(row, 'v2_quota' .. block .. '__count_' .. RELAY.pos).caption
+end
+
+function fixture.drop_copy(player_index, platform_index)
+  local platform = assert(game.get_player(player_index), 'Missing fixture player').force.platforms[platform_index]
+  local saved = filters.list(platform)[RELAY.id]
+  local block = only('registry assignment ' .. RELAY.id .. ' blocks', saved.blocks, 1)
+  local dropped = block.snapshot ~= nil
+  block.snapshot = nil
+  return dropped
 end
 
 return fixture

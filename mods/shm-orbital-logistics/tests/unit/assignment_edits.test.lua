@@ -1,9 +1,11 @@
 local filters = require('prototypes.filters')
 local marker = require('prototypes.marker')
 local vanilla_groups = require('prototypes.vanilla_groups')
+local detail_model = require('src.gui.modal.shared.detail_model')
 local apply = require('src.gui.modal.shared.apply')
 local controller = require('prototypes.controller')
 local section_cleanup = require('prototypes.section_cleanup')
+local holders = require('prototypes.group_holders')
 local seed = require('tests.ui.legacy-seed')
 
 local PLANETS = { nauvis = true, fulgora = true }
@@ -39,17 +41,17 @@ local function world()
       end
     end
   end
-  for index = 1, 2 do
+  local function attach_sections(hub)
     local sections = { sections_count = 0 }
-    local hub = { valid = true, type = 'space-platform-hub', force = force, providing_to_other_platforms = false }
+    local real_hub = hub.type == 'space-platform-hub'
     hub.get_logistic_sections = function() return sections end
     sections.get_section = function(i)
-      w.reads = w.reads + 1
+      if real_hub then w.reads = w.reads + 1 end
       return sections[i]
     end
     sections.add_section = function(name)
-      w.attempts = w.attempts + 1
-      if w.full then return nil end
+      if real_hub then w.attempts = w.attempts + 1 end
+      if (real_hub and w.full) or sections.sections_count >= 100 then return nil end
       local member = { link = '', owner = hub, valid = true, is_manual = true, active = true, slots = {},
         index = sections.sections_count + 1 }
       local function held()
@@ -124,13 +126,35 @@ local function world()
         if other == member then table.remove(group.members, position) break end
       end
     end
+  end
+  for index = 1, 2 do
+    local hub = { valid = true, name = 'space-platform-hub', type = 'space-platform-hub', force = force, providing_to_other_platforms = false }
+    attach_sections(hub)
     force.platforms[index] = { index = index, force = force, hub = hub, valid = true, scheduled_for_deletion = 0 }
     hub.surface = { platform = force.platforms[index] }
   end
   w.platform, w.other, w.player = force.platforms[1], force.platforms[2], { index = 1, force = force }
   storage = {}
   settings = { global = { [filters.SETTING] = { value = false } } }
-  game = { tick = 72, forces = { force }, get_player = function() return w.player end }
+  game = { tick = 72, forces = { force }, surfaces = {}, get_player = function() return w.player end }
+  force.set_surface_hidden = function(surface, hidden) surface.hidden = hidden end
+  game.create_surface = function(name)
+    local surface = { valid = true, name = name, is_chunk_generated = function() return true end }
+    game.surfaces[name] = surface
+    surface.create_entity = function(args)
+      assert_eq(args.name, holders.NAME)
+      local chest = { valid = true, name = args.name, type = 'logistic-container', force = args.force, surface = surface }
+      attach_sections(chest)
+      local sections = chest.get_logistic_sections()
+      sections.add_section()
+      chest.destroy = function()
+        for i = sections.sections_count, 1, -1 do sections.remove_section(i) end
+        chest.valid = false
+      end
+      return chest
+    end
+    return surface
+  end
   prototypes = { item = {}, space_location = {} }
   apply.refresh_force = function(...) w.refreshes[#w.refreshes + 1] = { ... } end
   apply.mount_amount = function(_, props) w.amount = props end
@@ -452,6 +476,126 @@ local function enabled()
   filters.circle_done()
   return w
 end
+
+describe('visible use count of a linked logistic group', function()
+  it('counts blocks rather than distinct groups, assignments, platforms or enabled flags', function()
+    local w = enabled()
+    local p, other = w.platform, w.other
+    local existing_surface = { valid = true, hidden = false }
+    game.surfaces['shm-orbital-logistics-groups'] = existing_surface
+    local id = filters.set(p, { kind = 'reserve', source = 'platforms', items = { { name = 'ore', min = 15 } } })
+    assert_true(filters.group_set(p, id, 1, 'SOME_DEL'))
+    local group = w.groups.SOME_DEL
+    local first = group.members[1]
+    assert_eq({ #group.members, first.owner.name, first.owner.surface.hidden, first.active }, { 1, holders.NAME, true, false })
+    assert_false(existing_surface.hidden)
+    assert_true(first.owner.surface ~= existing_surface)
+    assert_eq(group.filters[1].min, 15)
+    assert_true(filters.block_add(p, id))
+    assert_true(filters.group_set(p, id, 2, 'SOME_DEL'))
+    assert_true(filters.block_active(p, id, 2, false))
+    local third = filters.set(other, { kind = 'transport', blocks = { { group = 'SOME_DEL', active = false } } })
+    local vanilla = other.hub.get_logistic_sections().add_section('SOME_DEL')
+    vanilla.multiplier = 3
+    assert_eq(#group.members, 4)
+    assert_true(filters.patch(p, id, { name = 'Renamed assignment' }) == id)
+    assert_true(group.members[1] == first)
+    assert_true(filters.group_set(p, id, 1, ''))
+    assert_eq(#group.members, 3)
+    assert_true(filters.block_remove(p, id, 2))
+    assert_eq(#group.members, 2)
+    assert_true(filters.remove(other, third))
+    assert_eq({ #group.members, vanilla.valid, vanilla.active, vanilla.multiplier, vanilla.get_slot(1).min },
+      { 1, true, true, 3, 15 })
+    assert_true(group.members[1] == vanilla)
+  end)
+
+  it('moves only the selected use on rebinding, and keeps both player filters and uses on whole-group rename', function()
+    local w = enabled()
+    local p = w.platform
+    local id = filters.set(p, { kind = 'reserve', items = { { name = 'ore', min = 15 } } })
+    assert_true(filters.group_set(p, id, 1, 'Stock'))
+    assert_true(filters.block_add(p, id))
+    assert_true(filters.group_set(p, id, 2, 'Stock'))
+    local ordinary = w.other.hub.get_logistic_sections().add_section('Stock')
+    assert_eq(#w.groups.Stock.members, 3)
+    assert_true(filters.group_set(p, id, 2, 'Spare'))
+    assert_eq({ #w.groups.Stock.members, #w.groups.Spare.members, ordinary.group }, { 2, 1, 'Stock' })
+    assert_true(filters.group_set(p, id, 1, 'Renamed', true))
+    assert_nil(w.groups.Stock)
+    assert_eq({ #w.groups.Renamed.members, #w.groups.Spare.members, ordinary.group, ordinary.get_slot(1).min },
+      { 2, 1, 'Renamed', 15 })
+    assert_true(filters.group_delete(p.force, 'Spare'))
+    assert_nil(w.groups.Spare)
+    assert_nil(filters.block(p, id, 2).group)
+    assert_eq(filters.block(p, id, 2).items[1].min, 15)
+    assert_eq(#w.groups.Renamed.members, 2)
+  end)
+
+  it('backfills an existing save once, removes only owned uses while off and prunes a removed platform', function()
+    local w = world()
+    local p, other = w.platform, w.other
+    w.groups.Cargo = stocked_group()
+    local vanilla = p.hub.get_logistic_sections().add_section('Cargo')
+    for _, platform in ipairs({ p, other }) do
+      filters.set(platform, { kind = 'reserve', blocks = { { group = 'Cargo', active = false } } })
+      storage.v2[platform.index].group_counts = nil
+    end
+    assert_eq(#w.groups.Cargo.members, 1)
+    settings.global[filters.SETTING].value = true
+    controller.first_tick()
+    assert_eq(#w.groups.Cargo.members, 3)
+    controller.first_tick()
+    controller.pass()
+    assert_eq(#w.groups.Cargo.members, 3)
+    settings.global[filters.SETTING].value = false
+    controller.on_setting_changed({ setting = filters.SETTING })
+    assert_eq(#w.groups.Cargo.members, 1)
+    assert_true(w.groups.Cargo.members[1] == vanilla)
+    settings.global[filters.SETTING].value = true
+    controller.on_setting_changed({ setting = filters.SETTING })
+    assert_eq(#w.groups.Cargo.members, 3)
+    p.force.platforms[other.index] = nil
+    controller.slice({ tick = 60 })
+    assert_eq(#w.groups.Cargo.members, 2)
+    assert_true(vanilla.valid and vanilla.active)
+  end)
+
+  it('spills past the chest section limit and never recreates a deleted group', function()
+    local w = enabled()
+    local p, blocks = w.platform, {}
+    p.force.create_logistic_group('Cargo')
+    for i = 1, 101 do blocks[i] = { active = false, group = 'Cargo' } end
+    local id = filters.set(p, { kind = 'reserve', blocks = blocks })
+    local members = w.groups.Cargo.members
+    assert_eq(#members, 101)
+    assert_true(members[1].owner ~= members[101].owner)
+    for _, member in ipairs(members) do assert_false(member.active) end
+    assert_eq(p.hub.get_logistic_sections().sections_count, 0)
+    members[1].owner.destroy()
+    filters.apply(p)
+    assert_eq(#w.groups.Cargo.members, 101)
+    p.force.delete_logistic_group('Cargo')
+    assert_true(filters.recover(p))
+    assert_nil(w.groups.Cargo)
+    assert_nil(filters.block(p, id, 101).group)
+    assert_false(holders.tracks(p.index))
+  end)
+
+  it('releases old uses when the assignment registry is recovered from hub markers without block links', function()
+    local w = enabled()
+    local p = w.platform
+    w.groups.Cargo = stocked_group()
+    local vanilla = w.other.hub.get_logistic_sections().add_section('Cargo')
+    local id = filters.set(p, { kind = 'reserve', source = 'platforms', blocks = { { group = 'Cargo' } } })
+    assert_eq(#w.groups.Cargo.members, 2)
+    storage.v2 = {}
+    controller.pass()
+    assert_nil(filters.block(p, id, 1).group)
+    assert_eq(#w.groups.Cargo.members, 1)
+    assert_true(w.groups.Cargo.members[1] == vanilla)
+  end)
+end)
 
 local function marked(section, kind, role, platform_index, id)
   local slot, wanted = section.get_slot(1), marker.filter(kind, role, platform_index, id)
@@ -1015,6 +1159,254 @@ describe('service sections with a marker', function()
     assert_true(w.groups.Mine ~= nil)
     apply.assignment_remove(w.player, p.index, id)
     assert_eq({ hold.valid, p.hub.get_logistic_sections().sections_count, #filters.list(p) }, { false, 0, 0 })
+  end)
+end)
+
+local COPIED = { { name = 'coal', quality = 'normal', min = 20, pos = 1 }, { name = 'iron', quality = 'rare', min = 5, pos = 3 } }
+local MERGED = { { name = 'coal', quality = 'normal', min = 20 }, { name = 'iron', quality = 'rare', min = 5 } }
+
+local function linked(blocks, name)
+  local w = enabled()
+  name = name or 'Base'
+  w.groups[name] = { members = {}, filters = {
+    [3] = { value = { type = 'item', name = 'iron', quality = 'rare', comparator = '=' }, min = 5 },
+    [1] = { value = { type = 'item', name = 'coal', quality = 'normal', comparator = '=' }, min = 20 },
+  } }
+  local id = filters.set(w.platform, { kind = 'reserve', source = 'platforms', blocks = blocks or { { group = name } } })
+  return w, w.platform, id
+end
+
+local function block_of(p, id)
+  local block = filters.block(p, id, 1)
+  return { block.group, block.active, block.snapshot, block.items }
+end
+
+local function block_view(p, id)
+  local block = detail_model.build(p, { location = nil, contents = {}, incoming = {} }).assignments[id].blocks[1]
+  return { block.group, block.active, block.missing, block.items }
+end
+
+describe('a linked group lost outside the window of the mod', function()
+  it('keeps the last read copy of the items with their positions through edits of the assignment and reads of the group', function()
+    local w, p, id = linked()
+    assert_eq(block_of(p, id), { 'Base', true, COPIED, nil })
+    assert_eq(filters.list(p)[1].items, MERGED)
+    apply.assignment_patch(w.player, p.index, id, { name = 'Renamed' })
+    assert_eq(block_of(p, id), { 'Base', true, COPIED, nil })
+    w.groups.Base.filters[1].min = 25
+    assert_true(filters.on_group_changed({ section = { valid = true, group = 'Base', owner = p.hub } }))
+    assert_eq({ filters.block(p, id, 1).snapshot[1].min, filters.list(p)[1].items[1].min }, { 25, 25 })
+    local copy = filters.copy_blocks(filters.list(p)[1])
+    copy[1].snapshot[1].min = 99
+    assert_eq({ copy[1].items, filters.block(p, id, 1).snapshot[1].min }, { nil, 25 })
+  end)
+
+  it('becomes an inline block with the same items, positions and flag by the next circle, without a written slot, and tells the window once', function()
+    local w, p, id = linked({ { group = 'Base' }, { items = { { name = 'ore', min = 3 } } } })
+    local filter = filters.list(p)[1]
+    local hold = storage.v2[p.index].sections[id].hold
+    local written, told = w.writes, {}
+    filters.recovered_hook = function(platform) told[#told + 1] = platform.index end
+    p.force.delete_logistic_group('Base')
+    local before = { block_of(p, id), block_view(p, id) }
+    controller.slice({ tick = 60 })
+    local told_once = { told[1], told[2] }
+    controller.slice({ tick = 120 })
+    filters.recovered_hook = nil
+    assert_eq(before, { { 'Base', true, COPIED, nil }, { 'Base', true, true, {} } })
+    assert_eq({ told_once, told }, { { 1 }, { 1 } })
+    assert_eq(block_of(p, id), { nil, true, nil, COPIED })
+    assert_eq(block_view(p, id), { nil, true, false, COPIED })
+    assert_true(filters.list(p)[1] == filter)
+    assert_eq(filter.items, { { name = 'coal', quality = 'normal', min = 20 }, { name = 'iron', quality = 'rare', min = 5 }, { name = 'ore', quality = 'normal', min = 3 } })
+    assert_eq({ hold.valid, hold == storage.v2[p.index].sections[id].hold, hold.filters[3].value.name, hold.filters[3].min, w.writes - written },
+      { true, true, 'iron', 0, 0 })
+    assert_eq(p.hub.get_logistic_sections().sections_count, 1)
+  end)
+
+  it('keeps the flag of a switched-off linked block and its items out of the assignment', function()
+    local w, p, id = linked({ { group = 'Base', active = false }, { items = { { name = 'ore', min = 3 } } } })
+    local filter = filters.list(p)[1]
+    p.force.delete_logistic_group('Base')
+    controller.slice({ tick = 60 })
+    assert_eq(block_of(p, id), { nil, false, nil, COPIED })
+    assert_eq(block_view(p, id), { nil, false, false, COPIED })
+    assert_eq(filter.items, { { name = 'ore', quality = 'normal', min = 3 } })
+    assert_eq(filters.sorted_names(storage.v2[p.index].sections[id]), { 'hold' })
+  end)
+
+  it('gives a block without a copy, as in an old save, the merge of its assignment', function()
+    local w = enabled()
+    local p = w.platform
+    local iron, coal = { name = 'iron', quality = 'normal', min = 10 }, { name = 'coal', quality = 'normal', min = 3 }
+    storage.v2 = { [p.index] = { next_id = 2, sections = {}, applied_location = false, filters = { [1] = {
+      id = 1, name = 'Old', kind = 'reserve', from = {}, to = {}, source = 'platforms', sink = 'any', proxy = false,
+      supply = 'platform', items = { iron, coal }, duplicates = {},
+      blocks = { { active = true, group = 'Gone', token = 1 }, { active = true, items = { { name = 'coal', quality = 'normal', min = 3, pos = 1 } }, token = 2 } },
+    } } } }
+    assert_nil(storage.v2[p.index].links)
+    controller.slice({ tick = 60 })
+    assert_eq(block_of(p, 1), { nil, true, nil,
+      { { name = 'iron', quality = 'normal', min = 10, pos = 1 }, { name = 'coal', quality = 'normal', min = 3, pos = 2 } } })
+    assert_eq(filters.list(p)[1].items, { iron, coal })
+    assert_eq(filters.block(p, 1, 2).items, { { name = 'coal', quality = 'normal', min = 3, pos = 1 } })
+    assert_eq(storage.v2[p.index].links, 0)
+  end)
+
+  it('leaves a switched-off block without a copy empty: the merge of the assignment is only for a switched-on block', function()
+    local w = enabled()
+    local p = w.platform
+    local ore = { name = 'ore', quality = 'normal', min = 3 }
+    storage.v2 = { [p.index] = { next_id = 2, sections = {}, applied_location = false, filters = { [1] = {
+      id = 1, name = 'Old', kind = 'reserve', from = {}, to = {}, source = 'platforms', sink = 'any', proxy = false,
+      supply = 'platform', items = { ore }, duplicates = {},
+      blocks = { { active = false, group = 'Gone', token = 1 }, { active = true, items = { { name = 'ore', quality = 'normal', min = 3, pos = 1 } }, token = 2 } },
+    } } } }
+    controller.slice({ tick = 60 })
+    local block = filters.block(p, 1, 1)
+    assert_eq({ block.group, block.active, block.snapshot, block.items, #block.items }, { nil, false, nil, {}, 0 })
+    assert_eq(block_view(p, 1), { nil, false, false, {} })
+    assert_eq(filters.list(p)[1].items, { ore })
+  end)
+
+  it('does not follow a group renamed in a vanilla window and leaves the renamed group alone', function()
+    local w, p, id = linked()
+    p.force.create_logistic_group('Renamed')
+    w.groups.Renamed.filters = w.groups.Base.filters
+    p.force.delete_logistic_group('Base')
+    controller.slice({ tick = 60 })
+    assert_eq(block_of(p, id), { nil, true, nil, COPIED })
+    assert_eq({ w.groups.Renamed.filters[1].min, filters.list(p)[1].items }, { 20, MERGED })
+  end)
+
+  it('recovers the lost block before an edit resolves the assignment, so its items never drop and no section is written', function()
+    local w, p, id = linked()
+    local hold, written = storage.v2[p.index].sections[id].hold, w.writes
+    p.force.delete_logistic_group('Base')
+    apply.assignment_patch(w.player, p.index, id, { name = 'Renamed' })
+    assert_eq({ block_of(p, id), filters.list(p)[1].name, filters.list(p)[1].items }, { { nil, true, nil, COPIED }, 'Renamed', MERGED })
+    assert_eq({ hold.valid, hold == storage.v2[p.index].sections[id].hold, hold.filters[3].value.name, w.writes - written },
+      { true, true, 'iron', 0 })
+    local other = filters.add(w.other)
+    assert_true(apply.group_set(w.player, w.other.index, other, 1, 'Renamed', false))
+    p.force.delete_logistic_group('Renamed')
+    assert_true(apply.assignment_remove(w.player, w.other.index, other))
+    assert_eq(w.attempts, 2)
+    assert_true(w.groups.Renamed == nil)
+  end)
+
+  it('recovers lost groups before the migration rewrites the registry', function()
+    local w, p, id = linked()
+    local hold, written = storage.v2[p.index].sections[id].hold, w.writes
+    log = function() end
+    p.force.delete_logistic_group('Base')
+    controller.migrate()
+    assert_eq({ block_of(p, id), hold.valid, hold == storage.v2[p.index].sections[id].hold, w.writes - written },
+      { { nil, true, nil, COPIED }, true, true, 0 })
+    assert_eq(filters.list(p)[1].items, MERGED)
+    log = nil
+  end)
+
+  it('releases a lost link through the pencil with the copy of the items before any circle has run', function()
+    local w, p, id = linked()
+    p.force.delete_logistic_group('Base')
+    assert_true(apply.group_set(w.player, p.index, id, 1, '', false))
+    assert_eq(block_of(p, id), { nil, true, nil, COPIED })
+    assert_eq(filters.list(p)[1].items, MERGED)
+  end)
+
+  it('recovers at once when the player closes an entity, controller or logistic window and refreshes the watched row', function()
+    local w, p, id = linked()
+    local name = 'Second'
+    w.groups[name] = { members = {}, filters = { [2] = { value = { type = 'item', name = 'ore', quality = 'normal', comparator = '=' }, min = 7 } } }
+    local second = filters.set(w.other, { kind = 'reserve', source = 'platforms', blocks = { { group = name } } })
+    settings.startup, script = {}, { active_mods = {} }
+    defines = { gui_type = { entity = 'entity', controller = 'controller', logistic = 'logistic', custom = 'custom' } }
+    game.connected_players = {}
+    local model = require('src.gui.model')
+    model.attach({ state = { instances = {} }, refresh = function() end, window_open = function() return false end,
+      store = { set = function() return false end } }, { version = 2, forces = {}, players = {}, catalogs = {} })
+    filters.recovered_hook = require('src.gui.engine').groups_recovered
+    local closed = require('src.gui.events.on_gui_closed').handle
+    local refreshed = {}
+    local refresh = model.refresh_watched
+    model.refresh_watched = function(force_name, index) refreshed[#refreshed + 1] = force_name .. ':' .. tostring(index) end
+    p.force.delete_logistic_group('Base')
+    closed({ player_index = 1, gui_type = 'custom' })
+    local after_custom = { block_of(p, id)[1], refreshed[1] }
+    closed({ player_index = 1, gui_type = 'entity' })
+    local after_entity = { block_of(p, id), refreshed[1] }
+    p.force.delete_logistic_group(name)
+    closed({ player_index = 1, gui_type = 'controller' })
+    local after_controller = { block_of(w.other, second), refreshed[1], refreshed[2] }
+    closed({ player_index = 1, gui_type = 'logistic' })
+    closed({ player_index = 1, gui_type = 'entity' })
+    local after_idle = { refreshed[1], refreshed[2], refreshed[3] }
+    model.refresh_watched, filters.recovered_hook = refresh, nil
+    model.attach(nil, nil)
+    script, defines, game.connected_players = nil, nil, nil
+    assert_eq(after_custom, { 'Base', nil })
+    assert_eq(after_entity, { { nil, true, nil, COPIED }, 'player:1' })
+    assert_eq(after_controller, { { nil, true, nil, { { name = 'ore', quality = 'normal', min = 7, pos = 2 } } }, 'player:1', 'player:2' })
+    assert_eq(after_idle, { 'player:1', 'player:2', nil })
+  end)
+
+  it('restores the window of the mod before it recovers lost groups, so a failing recovery cannot cancel the restore', function()
+    local w = enabled()
+    settings.startup, script = {}, { active_mods = {} }
+    defines = { gui_type = { entity = 'entity', controller = 'controller', logistic = 'logistic', custom = 'custom' } }
+    local engine_api = require('src.gui.engine')
+    local closed = require('src.gui.events.on_gui_closed').handle
+    local calls = {}
+    local saved = { engine_api.window_location_saved, engine_api.window_set_props, engine_api.window_location_restore, engine_api.window_args }
+    local recover = filters.recover_force
+    engine_api.window_location_saved = function(key) calls[#calls + 1] = 'saved ' .. key; return true end
+    engine_api.window_set_props = function() calls[#calls + 1] = 'props' end
+    engine_api.window_args = function() return { props = {} } end
+    engine_api.window_location_restore = function(key) calls[#calls + 1] = 'restored ' .. key end
+    filters.recover_force = function(force)
+      calls[#calls + 1] = 'recovered ' .. force.name
+      error('recovery refused')
+    end
+    local ok, message = pcall(closed, { player_index = 1, gui_type = 'entity' })
+    local order = { calls[1], calls[2], calls[3], calls[4], calls[5] }
+    engine_api.window_location_saved, engine_api.window_set_props = saved[1], saved[2]
+    engine_api.window_location_restore, engine_api.window_args = saved[3], saved[4]
+    filters.recover_force = recover
+    script, defines = nil, nil
+    assert_false(ok)
+    assert_true(tostring(message):find('recovery refused', 1, true) ~= nil)
+    assert_eq(order, { 'saved shm_ol_modal1', 'props', 'restored shm_ol_modal1', 'recovered player' })
+  end)
+
+  it('reads the names of the force groups once per circle and per force, and only for a force with a linked block', function()
+    local w = enabled()
+    local p = w.platform
+    w.groups.Base = { members = {}, filters = { [1] = { value = { type = 'item', name = 'ore' }, min = 7 } } }
+    local reads = 0
+    local get = p.force.get_logistic_groups
+    p.force.get_logistic_groups = function()
+      reads = reads + 1
+      return get()
+    end
+    filters.set(p, { kind = 'reserve', source = 'platforms', items = { { name = 'ore', min = 12 } } })
+    local before = reads
+    controller.slice({ tick = 60 })
+    controller.slice({ tick = 70 })
+    assert_eq(reads, before)
+    local id = filters.set(p, { kind = 'reserve', source = 'platforms', blocks = { { group = 'Base' } } })
+    filters.set(w.other, { kind = 'reserve', source = 'platforms', blocks = { { group = 'Base' } } })
+    local links = { storage.v2[p.index].links, storage.v2[w.other.index].links }
+    reads = 0
+    controller.slice({ tick = 120 })
+    controller.slice({ tick = 130 })
+    local per_circle = reads
+    apply.assignment_patch(w.player, p.index, id, { name = 'Renamed' })
+    local per_edit = reads
+    p.force.delete_logistic_group('Base')
+    controller.slice({ tick = 180 })
+    apply.assignment_remove(w.player, w.other.index, 1)
+    assert_eq({ links, per_circle, per_edit, storage.v2[p.index].links, storage.v2[w.other.index].links }, { { 1, 1 }, 1, 2, 0, 0 })
   end)
 end)
 

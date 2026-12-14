@@ -4,8 +4,10 @@ local controller = require('prototypes.controller')
 local dispatcher = require('prototypes.dispatcher')
 local legacy_cleanup = require('prototypes.legacy_cleanup')
 local assignments = require('prototypes.filters')
+local group_holders = require('prototypes.group_holders')
 local snapshot = require('prototypes.snapshot')
 local model = require('src.gui.model')
+local detail_model = require('src.gui.modal.shared.detail_model')
 local tick = require('src.gui.tick')
 local gui_engine = require('src.gui.engine')
 local drag = require('src.gui.modal.shared.drag')
@@ -14,6 +16,7 @@ local save_fixture = require('tests.ui.save-fixture')
 local legacy_seed = require('tests.ui.legacy-seed')
 local hover = require('src.gui.modal.shared.hover')
 local marker = require('prototypes.marker')
+local board = require('prototypes.board')
 local section_cleanup = require('prototypes.section_cleanup')
 local adapter = {}
 
@@ -65,6 +68,16 @@ assignments.reclaim = function(hub, ...)
   end
   return production_reclaim(hub, ...)
 end
+
+local production_recover = assignments.recover_groups
+local recovering = true
+local function switched_recover(platform, cache)
+  if not recovering then
+    return false
+  end
+  return production_recover(platform, cache)
+end
+assignments.recover_groups = switched_recover
 
 local production_run = section_cleanup.run
 section_cleanup.run = function(origin)
@@ -223,6 +236,33 @@ local function platform_traces()
   return traces
 end
 
+local function platform_at(index)
+  for _, force in pairs(game.forces) do
+    local platform = force.platforms[index]
+    if platform and platform.valid and platform.hub and platform.hub.valid then
+      return platform
+    end
+  end
+  return nil
+end
+
+local function blocks_text(platform)
+  local parts = {}
+  for id, row in pairs(detail_model.build(platform, snapshot.of_hub(platform.hub)).assignments) do
+    local blocks = {}
+    for index, block in ipairs(row.blocks) do
+      local items, places = {}, board.positions(block.items)
+      for position, entry in ipairs(block.items) do
+        items[#items + 1] = entry.name .. '|' .. tostring(entry.quality) .. '@' .. tostring(places.position[position]) .. '/' .. tostring(entry.min)
+      end
+      blocks[index] = table.concat({ block.group or '-', tostring(block.active), tostring(block.missing), table.concat(items, ',') }, '|')
+    end
+    parts[#parts + 1] = id .. ':' .. table.concat(blocks, ';')
+  end
+  table.sort(parts)
+  return table.concat(parts, '\n')
+end
+
 function adapter.register()
   remote.add_interface('shm-orbital-ui-tests', {
     persistence_setup = save_fixture.setup,
@@ -238,6 +278,10 @@ function adapter.register()
     persistence_hub_capture = save_fixture.hub_capture,
     persistence_hub_back = save_fixture.hub_back,
     persistence_hub_close = save_fixture.hub_close,
+    persistence_lose_group = save_fixture.lose_group,
+    persistence_lost_group = save_fixture.lost_group,
+    persistence_lost_window = save_fixture.lost_window,
+    persistence_drop_copy = save_fixture.drop_copy,
     prepare_player = function(player_index)
       local player = assert(game.get_player(player_index))
       return open_button.ensure(player).get_mod()
@@ -417,6 +461,22 @@ function adapter.register()
       table.sort(broken)
       return table.concat(parts, ','), table.concat(broken, ',')
     end,
+    debug_blocks = function(platform_index)
+      return blocks_text(assert(platform_at(platform_index), 'No platform with a hub at index ' .. tostring(platform_index)))
+    end,
+    debug_restore = function(enabled)
+      recovering = enabled == true
+    end,
+    debug_snapshot_drop = function(platform_index, id, block)
+      local entry = assert(storage.v2 and storage.v2[platform_index], 'No registry of platform ' .. tostring(platform_index))
+      local record = assert(entry.filters[id], 'No assignment ' .. tostring(id))
+      local held = assert(assignments.blocks_of(record)[block or 1], 'No block of the assignment')
+      local dropped = held.snapshot ~= nil
+      held.snapshot = nil
+      return dropped
+    end,
+    debug_entity_open = save_fixture.hub_open,
+    debug_entity_close = save_fixture.hub_close,
     debug_hover_tick = function()
       local tick = hovered.tick
       hovered.tick = nil
@@ -512,6 +572,55 @@ function adapter.register()
       run('apply-valid', function() return section.valid and 1 or 0 end)
       return sink
     end,
+    debug_recover_cost = function(label, count, repeats)
+      local managed = {}
+      for _, force in pairs(game.forces) do
+        for _, platform in pairs(force.platforms) do
+          local entry = platform.valid and platform.hub and platform.hub.valid and storage.v2 and storage.v2[platform.index] or nil
+          if entry and entry.filters and next(entry.filters) then
+            managed[#managed + 1] = platform
+          end
+        end
+      end
+      table.sort(managed, function(a, b) return a.index < b.index end)
+      local selected, linked = {}, 0
+      for index = 1, math.min(count, #managed) do
+        local platform = managed[index]
+        selected[#selected + 1] = platform
+        if storage.v2[platform.index].links ~= 0 then
+          linked = linked + 1
+        end
+      end
+      local sink, force = 0, selected[1] and selected[1].force or nil
+      local function run(kind, body)
+        collectgarbage('collect')
+        local profiler = helpers.create_profiler(true)
+        profiler.restart()
+        local ok, message = pcall(function()
+          for _ = 1, repeats do sink = sink + (body() or 0) end
+        end)
+        profiler.stop()
+        log({ '', 'OL_PERF micro-recover-' .. label .. '-' .. kind .. ' micro total=', profiler, ok and 'ok' or tostring(message) })
+      end
+      run('empty', function() return 0 end)
+      run('names', function() return assignments.group_names(force) and 0 or 1 end)
+      run('circle', function()
+        local cache, changed = {}, 0
+        for _, platform in ipairs(selected) do
+          if production_recover(platform, cache) then
+            changed = changed + 1
+          end
+        end
+        return changed
+      end)
+      run('holder-sync', function()
+        for _, platform in ipairs(selected) do
+          local counts = storage.v2[platform.index].group_counts
+          if counts then group_holders.sync(platform, counts) end
+        end
+      end)
+      return linked
+    end,
     debug_legacy_seed = function(platform_index, hub_unit_number, held)
       storage.platforms = { [platform_index] = { released = { [held] = true }, owned_off = { [held] = { true } } } }
       storage.depot_hubs = { [hub_unit_number] = { entries = {}, guards = {} } }
@@ -574,6 +683,7 @@ function adapter.register()
     perf_start = function()
       perf_running = true
       assignments.apply = production_apply
+      assignments.recover_groups = production_recover
       controller.meter = part_meter
       dispatcher.meter = part_meter
       script.on_event(defines.events.on_tick, perf_tick)
@@ -582,6 +692,7 @@ function adapter.register()
     perf_stop = function()
       perf_running = false
       assignments.apply = counting_apply
+      assignments.recover_groups = switched_recover
       controller.meter = nil
       dispatcher.meter = nil
     end,

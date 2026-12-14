@@ -46,9 +46,9 @@ function mark(journal: RunJournal, progress: LineProgress, label: string): void 
   progress.activity();
 }
 
-// Only this probe's game receives input. Never fall back to the user's active X11 display.
-async function withTestDisplay(output: string, run: (env: NodeJS.ProcessEnv) => Promise<void>): Promise<void> {
-  if (process.platform !== 'linux') throw new Error('The single-player Save game dialog test requires Linux/X11');
+/** Runs GUI input on a private X display, never on the user's active display. */
+export async function withTestDisplay(output: string, run: (env: NodeJS.ProcessEnv) => Promise<void>): Promise<void> {
+  if (process.platform !== 'linux') throw new Error('The native game window probe requires Linux/X11');
   execFileSync('xdotool', ['-v'], { stdio: 'ignore' });
   if (!hasWindowCapture()) throw new Error('Step verification needs ImageMagick `import` to capture the game window');
   const xvfb = !spawnSync('Xvfb', ['-help'], { stdio: 'ignore' }).error;
@@ -230,7 +230,7 @@ export async function runSaveLoad(binary: string, output: string, timeoutMs: num
     const passed = readerSucceeded(reader, verified);
     // The game names a raised handler on the next line after the fatal one.
     const failure = reader.log.match(/Error while running event[^\n]*\n([^\n]+)/)?.[1];
-    checks.push({ name: `${kind}: cold-loaded registry, hub filters and editor`, passed,
+    checks.push({ name: `${kind}: cold-loaded registry, hub filters and editor; the block of a group deleted after the load`, passed,
       detail: passed ? `exit (code 0); ${kind}-load.log`
         : describeStop(stopDiagnosis(reader, loadJournal),
           [failure, ...reader.diagnostics, `${kind}-load.log`].filter((fact): fact is string => fact !== undefined)) });

@@ -1,8 +1,8 @@
 local scenario = {
   name = "orbital-v2",
   capture = {before = 340},
-  result_at = 3910,
-  deadline = {before = 1800, complete = 15900}
+  result_at = 4050,
+  deadline = {before = 1800, complete = 16500}
 }
 local OWNER = "shm-orbital-logistics"
 local MARKER_TAG, MARKER_SPAN = 2 ^ 29, 2 ^ 13
@@ -440,6 +440,19 @@ end
 
 local block_id
 local linked_group
+local LOST_GROUP = "Lost stock"
+local LOST_ITEMS = "iron-plate|epic@2/150,copper-plate|normal@3/0,iron-plate|normal@4/10,steel-plate|normal@5/0"
+local LOST_BOARD = "sprite-button/item/iron-plate/iron-plate|epic,sprite-button/item/copper-plate/copper-plate|normal,"
+  .. "sprite-button/item/iron-plate/iron-plate|normal,sprite-button/item/steel-plate/steel-plate|normal"
+local LOST_KEPT = "key:shm-orbital-logistics.block-unassigned/true/false/" .. LOST_BOARD .. "/-/" .. LOST_ITEMS
+local lost_linked
+local lost_registry
+local lost_marks
+local lost_window
+local lost_closed_at
+local lost_closed
+local lost_circled
+local lost_writes
 
 local function put_slot(value, name, minimum, source)
   value.set_slot(1, {value = {type = "item", name = name, quality = "normal", comparator = "="}, min = minimum, request_from = source})
@@ -658,6 +671,84 @@ local ghost_placement = {
   [3891] = function(player) hover(add_group(player, plain)) end,
   [3895] = function() seed_service_group(platform) end,
 }
+
+local function lost_items()
+  local block = registry_assignment(probe(), plain.index, 1).blocks[1]
+  local parts = {}
+  for _, entry in ipairs(block.items or block.snapshot or {}) do
+    parts[#parts + 1] = entry.name .. "|" .. tostring(entry.quality) .. "@" .. tostring(entry.pos) .. "/" .. tostring(entry.min)
+  end
+  return (block.group or "-") .. "/" .. table.concat(parts, ",")
+end
+
+local function lost_view(player)
+  local row = card(player, plain)
+  local id = "_" .. plain.index .. "_1_1"
+  local label = find(row, "shm_ol_v2_block_name" .. id)
+  local box = find(row, "shm_ol_v2_block_active" .. id)
+  local ok, color = pcall(function() return label.style.font_color end)
+  local red = ok and color and math.abs(color.r - 1) < 0.01 and math.abs(color.g - 0.3) < 0.01 and math.abs(color.b - 0.3) < 0.01
+  local slots = {}
+  for position = 2, 5 do slots[#slots + 1] = slot_view(player, position) end
+  return (type(label.caption) == "table" and "key:" .. tostring(label.caption[1]) or "name:" .. label.caption) .. "/"
+    .. tostring(box.state) .. "/" .. tostring(red == true) .. "/" .. table.concat(slots, ",")
+end
+
+local function seed_lost_group()
+  local sections = plain_hub.get_logistic_sections()
+  local section = assert(sections.add_section(LOST_GROUP), "Could not seed the group " .. LOST_GROUP)
+  local function put(position, name, quality, minimum)
+    section.set_slot(position, {value = {type = "item", name = name, quality = quality, comparator = "="}, min = minimum})
+  end
+  put(2, "iron-plate", "epic", 150)
+  put(3, "copper-plate", "normal", 0)
+  put(4, "iron-plate", "normal", 10)
+  put(5, "steel-plate", "normal", 0)
+  assert(sections.remove_section(section.index))
+  return plain.force.get_logistic_group(LOST_GROUP) ~= nil
+end
+
+local lost_group = {
+  [3920] = function(player)
+    if negative then remote.call("shm-orbital-ui-tests", "debug_restore", false) end
+    assert(seed_lost_group(), "The group of the test did not survive its section")
+    remote.call("shm-orbital-ui-tests", "debug_group", player.index, plain.index, 1, 1, LOST_GROUP, false)
+  end,
+  [3935] = function(player)
+    lost_linked = lost_view(player)
+    lost_registry = lost_items()
+    lost_marks = marks_of(plain)
+    remote.call("shm-orbital-ui-tests", "debug_slot_writes", plain_hub.unit_number)
+    player.force.delete_logistic_group(LOST_GROUP)
+  end,
+  [3948] = function(player)
+    player.opened = plain_hub
+    lost_window = tostring(player.opened == plain_hub)
+  end,
+  [3954] = function(player)
+    player.opened = nil
+    lost_closed_at = game.tick
+  end,
+  [3957] = function(player)
+    local same_circle = math.floor(game.tick / 60) == math.floor(lost_closed_at / 60)
+    lost_closed = lost_view(player) .. "/" .. lost_items() .. "/" .. game.tick - lost_closed_at .. "/" .. tostring(same_circle)
+    local writes = remote.call("shm-orbital-ui-tests", "debug_slot_writes")
+    lost_writes = writes.set .. "/" .. writes.clear
+  end,
+  [3985] = function(player)
+    assert(seed_lost_group(), "The group of the test did not survive its section")
+    remote.call("shm-orbital-ui-tests", "debug_group", player.index, plain.index, 1, 1, LOST_GROUP, false)
+  end,
+  [3995] = function(player) remote.call("shm-orbital-ui-tests", "debug_slot_writes", plain_hub.unit_number) end,
+  [4000] = function(player) player.force.delete_logistic_group(LOST_GROUP) end,
+  [4008] = function() remote.call(OWNER, "pass") end,
+  [4030] = function(player)
+    lost_circled = lost_view(player) .. "/" .. lost_items()
+    local writes = remote.call("shm-orbital-ui-tests", "debug_slot_writes")
+    lost_writes = lost_writes .. "/" .. writes.set .. "/" .. writes.clear
+  end,
+}
+for tick, hook in pairs(ghost_placement) do lost_group[tick] = hook end
 
 function scenario.setup(player, options)
   assert(options.display_scale == 1, "orbital-v2 currently accepts display-scale 1 only")
@@ -1285,7 +1376,7 @@ scenario.actions = {
   {id = "pipette-unknown", locate_at = 3800, click_at = 3820, element = function(player)
     remote.call("shm-orbital-ui-tests", "debug_pipette", player.index, "muluna")
     return assert(picker_add(card(player, plain), "shm_ol_v2_from_" .. plain.index .. "_1"), "Plus of the From picker is missing")
-  end, hooks = ghost_placement, after = function(player)
+  end, hooks = lost_group, after = function(player)
     pipette_unknown = registry_assignment(probe(), plain.index, 1).from
   end}
 }
@@ -1553,6 +1644,16 @@ function scenario.checks(player, observed)
     amount_location or "<missing>")
   check(checks, "the linked vanilla group stays in the force without hub sections", "0/2",
     hub_group_sections(linked_group) .. "/" .. group_filter_count(linked_group))
+  check(checks, "a block linked to a vanilla group is titled by the group name, switched on, with its items on their slots",
+    "name:" .. LOST_GROUP .. "/true/false/" .. LOST_BOARD, lost_linked or "<missing>")
+  check(checks, "the registry keeps the copy of the linked items with their positions", LOST_GROUP .. "/" .. LOST_ITEMS,
+    lost_registry or "<missing>")
+  check(checks, "the hub window of the platform opens by script for the vanilla path", "true", lost_window or "<missing>")
+  check(checks, "closing the hub window right after the group was deleted outside the mod makes the block unassigned at once, three ticks later and before any controller circle: not red, the same flag, board and items",
+    LOST_KEPT .. "/3/true", lost_closed or "<missing>")
+  check(checks, "the next controller circle does the same for a group lost while no window is open", LOST_KEPT, lost_circled or "<missing>")
+  check(checks, "losing a group writes no slot of the hub, by the window and by the circle, and leaves its sections as they were",
+    "0/0/0/0/" .. (lost_marks or ""), (lost_writes or "") .. "/" .. marks_of(plain))
   check(checks, "the hub ends with the two request sections of the transport assignments and no lock",
     "1 transport req nauvis|2 transport req nauvis", marks_of(platform))
   check(checks, "the force lists no service group of the mod at the end", 0, service_groups(platform))

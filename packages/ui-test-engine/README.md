@@ -78,6 +78,29 @@ npm run test:ui:orbital-save-load -- --negative
 требуется только успешное декодирование — оценка вида GUI остаётся за нативными
 профилями. `--self-test` проверяет сам запускатор без игры.
 
+Отдельный набор `holder` запускает обычную карту **без Orbital Logistics**.
+На отдельном X-дисплее он читает цифры из штатного списка групп хаба, нажимает
+корзину и подтверждает общее переименование с Ctrl. Состояние держателя из
+автосейва читает новый процесс. Для повтора:
+
+```sh
+node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite holder
+node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite holder --negative
+```
+
+В `--negative` обе секции сундука отвязаны; прогон должен упасть на цифрах
+в `groups.png`. Версия игры, измерения и границы — в [фактах движка](../../.oc/data/engine-facts/engine-space-platforms.yml).
+
+Набор [`assignment-holder`](../../.oc/data/verification-cases/orbital-linked-group-usage.yml)
+запускает **рабочий мод**. Он читает строку `SOME_DEL` с кадров окна хаба при
+привязке двух блоков, после холодной загрузки и при их отвязке. В `--negative`
+второй блок привязывается к другой группе, поэтому ожидаемая цифра `2` не появляется.
+
+```sh
+node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite assignment-holder
+node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite assignment-holder --negative
+```
+
 [`save-load`](../../.oc/data/verification-cases/orbital-assignment-save-load.yml) настраивает
 назначения в редакторе одиночной игры, записывает ручной сейв через меню игры и отдельно
 автосейв через `game.auto_save` и ещё один автосейв `upgrade` — в нём до записи засеяно

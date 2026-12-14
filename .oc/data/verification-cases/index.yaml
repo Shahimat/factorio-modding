@@ -117,6 +117,9 @@ records:
   - id: orbital-assignment-save-load
     file: orbital-assignment-save-load.yml
     summary: Запись назначений в именованный сейв и автосейв, проверка реестра, фильтров и окна после загрузки каждого ZIP новым процессом.
+  - id: orbital-linked-group-usage
+    file: orbital-linked-group-usage.yml
+    summary: Число использований в ванильном окне групп хаба при привязке и отвязке нескольких блоков.
   - id: orbital-assignment-planet-exchange
     file: orbital-assignment-planet-exchange.yml
     summary: Обмен с планетой по назначениям — ракетное пополнение, выдача площадке, включение секций и замка по месту.

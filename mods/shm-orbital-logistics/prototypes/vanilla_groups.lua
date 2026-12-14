@@ -1,6 +1,7 @@
 local SERVICE_MARK = '⚙ Orbital Logistics'
 local item = require('prototypes.item')
 local board = require('prototypes.board')
+local holders = require('prototypes.group_holders')
 
 local vanilla_groups = {}
 
@@ -194,7 +195,14 @@ local function rename(platform, old, new)
   for _, member in pairs(group.members) do
     members[#members + 1] = member
   end
-  local host = #members > 0 and members[1].owner or platform.hub
+  local host = platform.hub
+  for _, member in ipairs(members) do
+    local owner = member.valid and member.owner
+    if owner and owner.valid and owner.name ~= holders.NAME then
+      host = owner
+      break
+    end
+  end
   local copied, reason = write_slots(host, new, group.filters)
   if not copied then
     return false, reason
