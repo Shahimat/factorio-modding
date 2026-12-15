@@ -1120,27 +1120,69 @@ scenario.actions = {
   {id = "group", locate_at = 1730, click_at = 1750, element = function(player)
     return element(player, "shm_ol_v2_block_pencil" .. block_id)
   end, after = function(player)
-    local row = card(player, platform)
     local window = player.gui.screen.shm_ol_group
     local name = window and find(window, "shm_ol_group_name")
     local list = window and find(window, "shm_ol_group_list")
     check(interim, "the pencil opens the change-group window with the group unnamed", "frame/",
       window and (window.type .. "/" .. name.text) or "<missing>")
-    check(interim, "the window lists the unassigned entry first", 1, list and list.selected_index or "<missing>")
+    check(interim, "the group name field has the native icon selector", true, name ~= nil and name.icon_selector)
+    check(interim, "the list of groups is visible as soon as the pencil opens the window", "list-box",
+      window and window.visible and list and list.visible and list.type or "<missing>")
+    local items = list and list.items or {}
+    check(interim, "the first group row is the unassigned entry", "{shm-orbital-logistics.block-unassigned}", tooltip_text(items[1]))
+    check(interim, "the unnamed block starts with the first row selected", 1, list and list.selected_index or "<missing>")
+    local expected, listed = {}, {}
+    for _, group in ipairs(player.force.get_logistic_groups()) do
+      if group:sub(1, #SERVICE_MARK) ~= SERVICE_MARK then expected[#expected + 1] = group end
+    end
+    for index = 2, #items do listed[#listed + 1] = tooltip_text(items[index]) end
+    table.sort(expected)
+    table.sort(listed)
+    check(interim, "the remaining rows contain every player group of the force exactly once",
+      helpers.table_to_json(expected), helpers.table_to_json(listed))
     check(interim, "the focus lookup finds the name field of the popup window", "textfield",
       remote.call("shm-orbital-ui-tests", "debug_find", player.index, "shm_ol_group_name"))
-    remote.call("shm-orbital-ui-tests", "debug_group", player.index, platform.index, 1, 1, "Iron renamed", false)
-    local filter = registry_assignment(probe(), platform.index, 1)
-    linked_group = filter.blocks[1].group
-    check(interim, "the confirm closes the change-group window", true, player.gui.screen.shm_ol_group == nil)
-    check(interim, "an unknown name creates a vanilla logistic group and links the group to it", "Iron renamed", linked_group)
-    check(interim, "the vanilla group carries the items on their slots", "copper-plate@2/50,iron-plate@1/100", group_items(linked_group))
-    check(interim, "the vanilla group is not attached to the hub", 0, hub_group_sections(linked_group))
-    check(interim, "the link leaves the sections of the assignments alone",
-      "1 transport req nauvis|2 transport req nauvis", marks_of(platform))
-    local label = find(row, "shm_ol_v2_block_name" .. block_id)
-    check(interim, "the group header names the linked group", "Iron renamed", label and label.caption or "<missing>")
-  end},
+    local target = negative and PLAIN_RESERVE or PLAIN_DEPOT
+    local position = assert(game.simulation.get_widget_position{type = "text-button", text = target},
+      "Native locator did not find the group row: " .. target)
+    assert(game.simulation.move_cursor{position = position, speed = 1000}, "Cursor did not reach the group row")
+  end, hooks = {
+    [1758] = function() game.simulation.mouse_click() end,
+    [1762] = function(player)
+      local window = player.gui.screen.shm_ol_group
+      local list = find(window, "shm_ol_group_list")
+      local name = find(window, "shm_ol_group_name")
+      check(interim, "clicking a group row leaves the change-group window open", true, window ~= nil and window.visible)
+      check(interim, "the native list selected the clicked group row", PLAIN_DEPOT,
+        list and tooltip_text(list.items[list.selected_index]) or "<missing>")
+      check(interim, "clicking the group row copies its name into the field", PLAIN_DEPOT, name and name.text or "<missing>")
+      check(interim, "choosing a row leaves the assignment block unlinked until confirmation", "<unassigned>",
+        registry_assignment(probe(), platform.index, 1).blocks[1].group or "<unassigned>")
+      game.simulation.write{text = "Iron renamed"}
+    end,
+    [1766] = function(player)
+      local window = player.gui.screen.shm_ol_group
+      local list = find(window, "shm_ol_group_list")
+      local name = find(window, "shm_ol_group_name")
+      check(interim, "typing after a row click edits the name without refocusing the field", "Iron renamed", name and name.text or "<missing>")
+      check(interim, "a draft name with no matching group selects no row", 0, list and list.selected_index or "<missing>")
+      check(interim, "typing a draft group name creates no force group", true, player.force.get_logistic_group("Iron renamed") == nil)
+      hover(assert(find(window, "shm_ol_group_confirm"), "Group confirm button is missing"))
+    end,
+    [1769] = click,
+    [1773] = function(player)
+      local filter = registry_assignment(probe(), platform.index, 1)
+      linked_group = filter.blocks[1].group
+      check(interim, "the confirm closes the change-group window", true, player.gui.screen.shm_ol_group == nil)
+      check(interim, "an unknown name creates a vanilla logistic group and links the group to it", "Iron renamed", linked_group)
+      check(interim, "the vanilla group carries the items on their slots", "copper-plate@2/50,iron-plate@1/100", group_items(linked_group))
+      check(interim, "the vanilla group is not attached to the hub", 0, hub_group_sections(linked_group))
+      check(interim, "the link leaves the sections of the assignments alone",
+        "1 transport req nauvis|2 transport req nauvis", marks_of(platform))
+      local label = find(card(player, platform), "shm_ol_v2_block_name" .. block_id)
+      check(interim, "the group header names the linked group", "Iron renamed", label and label.caption or "<missing>")
+    end,
+  }},
   {id = "add-group", locate_at = 1820, click_at = 1840, element = function(player)
     return element(player, "shm_ol_v2_group_add_" .. platform.index .. "_1")
   end, after = function(player)

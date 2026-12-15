@@ -214,17 +214,21 @@ local function focus_window(player, closed)
   if target.visible and player.opened ~= target then player.opened = target end
 end
 
+local function restore_player_window(player)
+  if player and engine_api.modal_open(player.index) then
+    engine_api.fit_group(player)
+    request_focus(player.index)
+  end
+end
+
 function engine_api.on_player_joined_game(event)
-  local index = event.player_index
-  reorder.cancel(index)
-  if engine_api.modal_open(index) then request_focus(index) end
+  reorder.cancel(event.player_index)
+  restore_player_window(game.get_player(event.player_index))
 end
 
 local function restore_open_windows()
   reorder.reset()
-  for _, player in pairs(game.players) do
-    if engine_api.modal_open(player.index) then request_focus(player.index) end
-  end
+  for _, player in pairs(game.players) do restore_player_window(player) end
 end
 
 function engine_api.toggle_modal(player)
@@ -241,47 +245,82 @@ function engine_api.toggle_modal(player)
   focus_window(player)
 end
 
-local function popup_location(player, width, height, anchor)
+local function popup_axis(value, near, far, size, screen_size)
+  local start = math.max(near, math.min(value, far - size))
+  return math.max(0, math.min(math.floor(start), screen_size - size))
+end
+
+local function fit_popup(player, key, ctx, location)
+  local screen, scale = player.display_resolution, player.display_scale
+  if not (screen and scale and scale > 0) then return end
   local modal = engine:window_element(constants.ROOT_KEY .. player.index)
-  local left, top, right, bottom = 0, 0, 0, 0
+  local left, top, right, bottom = 0, 0, screen.width, screen.height
   if modal and modal.valid and modal.location then
-    left, top = modal.location.x, modal.location.y
-    right = left + (modal.style.minimal_width or width)
-    bottom = top + (modal.style.minimal_height or height)
+    local origin = modal.location
+    left, top = math.max(left, origin.x), math.max(top, origin.y)
+    right = math.min(right, origin.x + math.ceil(modal.style.minimal_width * scale))
+    bottom = math.min(bottom, origin.y + math.ceil(modal.style.minimal_height * scale))
   end
+  local width, height = layout.AMOUNT_WIDTH, layout.AMOUNT_HEIGHT
+  if key == group_key(player.index) then
+    width = layout.GROUP_WIDTH
+    height = layout.group_height(#ctx.props.groups, (bottom - top) / scale)
+    ctx:set('height', height)
+  end
+  width, height = math.ceil(width * scale), math.ceil(height * scale)
+  local anchor = ctx.props.anchor
   local x, y
-  if anchor then
+  if location then
+    x, y = location.x, location.y
+  elseif anchor then
+    local offset = math.ceil((layout.SLOT / 2 + layout.GAP) * scale)
     x = anchor.x - math.floor(width / 2)
-    y = anchor.y + math.floor(layout.SLOT / 2) + layout.GAP
+    y = anchor.y + offset
     if y + height > bottom then
-      y = anchor.y - math.floor(layout.SLOT / 2) - layout.GAP - height
+      y = anchor.y - offset - height
     end
   else
     x = left + math.floor((right - left - width) / 2)
-    y = bottom - height - layout.CARD_PADDING
+    y = bottom - height - math.ceil(layout.CARD_PADDING * scale)
   end
-  return {
-    x = math.max(left, math.min(x, right - width)),
-    y = math.max(top, math.min(y, bottom - height)),
+  saved_model.popup_positions = saved_model.popup_positions or {}
+  saved_model.popup_positions[player.index] = {
+    key = key, deadline = game.tick + POPUP_TICKS,
+    location = {
+      x = popup_axis(x, left, right, width, screen.width),
+      y = popup_axis(y, top, bottom, height, screen.height),
+    },
   }
 end
 
-local function open_popup(player, name, key, props, size)
+function engine_api.fit_group(player)
+  local key = group_key(player.index)
+  if not (engine and engine:window_open(key)) then return end
+  local ctx = engine:context(engine:find_window(key))
+  local frame = ctx:element()
+  if not (frame and frame.valid) then return end
+  local field = frame.shm_ol_group_name
+  if field then ctx:set('text', field.text) end
+  fit_popup(player, key, ctx, frame.location)
+  if field and not field.valid and (player.opened == frame or player.opened_gui_type == defines.gui_type.none) then
+    apply.focus(player.index, 'shm_ol_group_name')
+  end
+end
+
+local function open_popup(player, name, key, props)
   engine_api.close_amount(player.index)
-  local location = popup_location(player, size[1], size[2], props.anchor)
-  engine:open_window({ host = player.gui.screen, name = name, key = key, props = props })
+  local id = engine:open_window({ host = player.gui.screen, name = name, key = key, props = props })
+  fit_popup(player, key, engine:context(id))
   request_focus(player.index, true)
-  saved_model.popup_positions = saved_model.popup_positions or {}
-  saved_model.popup_positions[player.index] = { key = key, location = location, deadline = game.tick + POPUP_TICKS }
 end
 
 function engine_api.open_amount(player, props)
-  open_popup(player, Amount.name, amount_key(player.index), props, { layout.AMOUNT_WIDTH, layout.AMOUNT_HEIGHT })
+  open_popup(player, Amount.name, amount_key(player.index), props)
   model.highlight_amount(player.index, props)
 end
 
 function engine_api.open_group(player, props)
-  open_popup(player, Group.name, group_key(player.index), props, { layout.GROUP_WIDTH, layout.GROUP_HEIGHT })
+  open_popup(player, Group.name, group_key(player.index), props)
   apply.focus(player.index, 'shm_ol_group_name')
 end
 

@@ -24,7 +24,9 @@ local layout = {
   AMOUNT_HEIGHT = 56,
   GROUP_WIDTH = 300,
   GROUP_FIELD = 284,
-  GROUP_HEIGHT = 150,
+  GROUP_CONTROLS_HEIGHT = 124,
+  GROUP_ROW_HEIGHT = 28,
+  GROUP_VISIBLE_ROWS = 6,
   NAME = 220,
   PROXY_ROW = 170,
   CARD_ICON = 28,
@@ -49,6 +51,15 @@ end
 function layout.block_height(cells, columns)
   local rows = math.ceil(cells / columns)
   return layout.BLOCK_PENCIL + layout.GAP + rows * layout.SLOT + (rows - 1) * layout.SLOT_GAP
+end
+
+function layout.group_height(group_count, available_height)
+  local rows = math.min(group_count + 1, layout.GROUP_VISIBLE_ROWS)
+  if available_height then
+    local fitting = math.floor((available_height - layout.GROUP_CONTROLS_HEIGHT) / layout.GROUP_ROW_HEIGHT)
+    rows = math.max(1, math.min(rows, fitting))
+  end
+  return layout.GROUP_CONTROLS_HEIGHT + rows * layout.GROUP_ROW_HEIGHT
 end
 
 function layout.board_columns(width)
