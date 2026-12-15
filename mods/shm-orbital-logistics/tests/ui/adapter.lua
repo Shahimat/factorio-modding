@@ -13,6 +13,9 @@ local detail_model = require('src.gui.modal.shared.detail_model')
 local tick = require('src.gui.tick')
 local gui_engine = require('src.gui.engine')
 local drag = require('src.gui.modal.shared.drag')
+local reorder = require('src.gui.modal.shared.reorder')
+local reorder_view = require('src.gui.modal.shared.reorder_view')
+local reorder_snapshot = require('src.gui.modal.shared.reorder_snapshot')
 local pipette = require('src.gui.modal.shared.pipette')
 local save_fixture = require('tests.ui.save-fixture')
 local legacy_seed = require('tests.ui.legacy-seed')
@@ -28,6 +31,86 @@ local NAME_PREFIX = 'shm_ol_assignment_name_'
 local slot_writes = { hub = nil, counts = {} }
 local hovered = { tick = nil }
 local cleanup = { runs = {}, fault = nil }
+local reorder_handlers
+local reorder_calls
+local move_handlers
+local move_calls
+
+local function preview_profile(negative, scale, parked)
+  local view, snapshot = reorder_view, reorder_snapshot
+  local show, restore = snapshot.show, view.restore
+  local function descendants(node)
+    local n = 0
+    for _, child in ipairs(node.children) do n = n + 1 + descendants(child) end
+    return n
+  end
+  snapshot.show = function(instances, scene, ...)
+    local elapsed = helpers.create_profiler()
+    local shown = show(instances, scene, ...)
+    elapsed.stop()
+    if shown then
+      log({'', 'REORDER_ACCEPT_COST snapshot scale=' .. scale .. ' collapsed=' .. parked .. ' nodes=' .. descendants(scene.preview) .. ' total=', elapsed})
+      snapshot.show = show
+    end
+    return shown
+  end
+  view.restore = function(scene, ...)
+    if not scene or scene.restored or not scene.preview.valid or not scene.preview.visible then return restore(scene, ...) end
+    local elapsed = helpers.create_profiler()
+    restore(scene, ...)
+    elapsed.stop()
+    log({'', 'REORDER_ACCEPT_COST cleanup scale=' .. scale .. ' collapsed=' .. parked .. ' total=', elapsed})
+    view.restore = restore
+  end
+  if negative then
+    local move = view.move
+    view.move = function(scene, location)
+      local target = move(scene, location)
+      if scene.source.reorder_kind == 'assignment' and scene.placeholder and scene.gap_index ~= scene.source_index then
+        scene.floating.parent.swap_children(scene.placeholder.get_index_in_parent(), scene.first_slot + scene.source_index - 1)
+        scene.gap_index = scene.source_index
+      end
+      return target
+    end
+  end
+end
+
+local function reorder_probe(player_index, mode)
+  if mode == 'start' then
+    assert(not reorder_handlers, 'Reorder probe is already running')
+    reorder_handlers, reorder_calls = {}, 0
+    move_handlers, move_calls = {}, {assignment = 0, block = 0}
+    for _, kind in ipairs({'assignment', 'block'}) do
+      local name = kind .. '_move'
+      local operation = assert(apply[name])
+      move_handlers[name] = operation
+      apply[name] = function(...)
+        move_calls[kind] = move_calls[kind] + 1
+        return operation(...)
+      end
+    end
+    for name, handler in pairs(reorder) do
+      if type(handler) == 'function' then
+        reorder_handlers[name] = handler
+        reorder[name] = function(...)
+          reorder_calls = reorder_calls + 1
+          return handler(...)
+        end
+      end
+    end
+  end
+  assert(reorder_handlers, 'Reorder probe is not running')
+  local gesture = storage.row_drags and storage.row_drags[player_index]
+  local source = gesture and gesture.source
+  local result = { calls = reorder_calls, armed = gesture ~= nil, assignment_moves = move_calls.assignment, block_moves = move_calls.block,
+    source_kind = source and source.reorder_kind or '', source_index = source and (source.block or source.assignment) or 0 }
+  if mode == 'stop' then
+    for name, handler in pairs(reorder_handlers) do reorder[name] = handler end
+    for name, handler in pairs(move_handlers) do apply[name] = handler end
+    reorder_handlers = nil
+  end
+  return result
+end
 
 local production_enter = hover.enter
 hover.enter = function(player_index, element)
@@ -269,6 +352,7 @@ end
 function adapter.register()
   remote.add_interface('shm-orbital-ui-tests', {
     persistence_setup = save_fixture.setup,
+    persistence_reorder = save_fixture.reorder,
     persistence_check = save_fixture.check,
     persistence_probe = save_fixture.probe,
     persistence_after_load = function(player_index, platform_index)
@@ -312,6 +396,16 @@ function adapter.register()
         end
       end
       return helpers.table_to_json(out)
+    end,
+    debug_reorder_probe = reorder_probe,
+    debug_reorder_profile = preview_profile,
+    debug_reorder_orders = function(player_index, platform_index, id)
+      local player = assert(game.get_player(player_index))
+      local platform = assert(player.force.platforms[platform_index])
+      local ids, records = assignments.editor_assignments(platform)
+      local blocks = {}
+      for i, block in ipairs(assignments.blocks_of(assert(records[id]))) do blocks[block.editor_position or i] = i end
+      return {assignments = table.concat(ids, ','), blocks = table.concat(blocks, ','), open = gui_engine.modal_open(player_index)}
     end,
     debug_assignment = function(player_index, platform_index, patch)
       apply.assignment_patch(assert(game.get_player(player_index)), platform_index, patch.id, patch)

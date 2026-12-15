@@ -16,8 +16,9 @@ local function mark(phase, kind)
 end
 
 local function check(close_after)
-  assert(remote.call(ADAPTER, 'persistence_check', storage.player, storage.platform, close_after),
-    'Assignment and editor checks did not complete')
+  local ok, order = remote.call(ADAPTER, 'persistence_check', storage.player, storage.platform, close_after, storage.kind == 'upgrade')
+  assert(ok, 'Assignment and editor checks did not complete')
+  log('ORBITAL_SAVE ' .. options.run_id .. ' ' .. storage.kind .. ' display order: ' .. order)
 end
 
 local function probe_sections(phase)
@@ -135,6 +136,7 @@ local function request_save(kind)
     local seeded = remote.call(ADAPTER, 'persistence_upgrade_seed', storage.player, storage.platform, storage.neighbour, options.negative == true)
     log('ORBITAL_SAVE ' .. options.run_id .. ' ' .. kind .. ' seeded: ' .. seeded)
   else
+    remote.call(ADAPTER, 'persistence_reorder', storage.player, storage.platform)
     check(kind == 'manual')
   end
   if options.negative and kind ~= 'upgrade' then

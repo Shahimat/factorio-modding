@@ -54,6 +54,46 @@ function apply.assignment_remove(player, platform_index, id)
   return edit(player, platform_index, filters.remove, id)
 end
 
+function apply.assignment_move(player, platform_index, source_id, target_id)
+  return edit(player, platform_index, filters.assignment_move, source_id, target_id)
+end
+
+local function same_list(row, source)
+  return type(row) == 'table' and row.card == source.card and row.reorder_kind == source.reorder_kind
+end
+
+local function same_guard(saved, current)
+  return type(saved) == 'table' and saved.token == current.token and saved.group == current.group
+end
+
+local function blocks_match(source, order, blocks)
+  if #order ~= #blocks then return false end
+  local source_found = false
+  for index, block in ipairs(blocks) do
+    local row = order[block.editor_position or index]
+    if not same_list(row, source) or row.assignment ~= source.assignment or row.block ~= index then return false end
+    local guard = filters.block_guard(block, index)
+    if not same_guard(row.block_guard, guard) then return false end
+    if index == source.block then source_found = same_guard(source.block_guard, guard) end
+  end
+  return source_found
+end
+
+function apply.reorder_matches(player, source, order)
+  if type(source) ~= 'table' or type(order) ~= 'table' or not player or player.valid == false then return false end
+  local platform = platform_of(player, source.card)
+  if not platform or platform.force ~= player.force then return false end
+  local assignment, ids = filters.reorder_source(platform, source.assignment, source.reorder_kind == 'assignment')
+  if not assignment then return false end
+  if source.reorder_kind == 'block' then return blocks_match(source, order, filters.blocks_of(assignment)) end
+  if not ids or #ids ~= #order then return false end
+  for position, id in ipairs(ids) do
+    local row = order[position]
+    if not same_list(row, source) or row.assignment ~= id then return false end
+  end
+  return true
+end
+
 function apply.board_set(player, platform_index, id, index, items)
   return edit(player, platform_index, filters.board_set, id, index, items)
 end
@@ -147,6 +187,10 @@ end
 
 function apply.block_remove(player, platform_index, id, index)
   return edit(player, platform_index, filters.block_remove, id, index)
+end
+
+function apply.block_move(player, platform_index, id, source_index, source_guard, target_index, target_guard)
+  return edit(player, platform_index, filters.block_move, id, source_index, source_guard, target_index, target_guard)
 end
 
 function apply.block_active(player, platform_index, id, index, active)

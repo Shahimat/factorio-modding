@@ -1,5 +1,6 @@
 local constants = require('src.gui.modal.shared.constants')
 local engine_api = require('src.gui.engine')
+local reorder = require('src.gui.modal.shared.reorder')
 local filters = require('prototypes.filters')
 local guard = require('src.gui.events.guard')
 
@@ -10,6 +11,7 @@ local function group_window(gui_type)
 end
 
 local function handle(event)
+  if reorder.internal_gui_event(event.player_index, event.element) then return end
   local player = game.get_player(event.player_index)
   if not player then
     return

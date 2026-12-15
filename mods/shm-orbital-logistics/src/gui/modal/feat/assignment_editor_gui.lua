@@ -3,6 +3,7 @@ local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
 local apply = require('src.gui.modal.shared.apply')
 local views = require('src.gui.modal.shared.detail_views')
+local filters = require('prototypes.filters')
 local item = require('prototypes.item')
 local AssignmentSettings = require('src.gui.modal.feat.assignment_settings_gui')
 local AssignmentGroup = require('src.gui.modal.feat.assignment_group_gui')
@@ -41,11 +42,21 @@ local function groups(props, row)
       children = { views.heading('pane-items') },
     },
   }
+  local body_prefix = 'shm_ol_v2_block_body_' .. props.platform_index .. '_' .. row.index .. '_'
   for _, block in ipairs(row.blocks or {}) do
+    local guard = block.guard
+    if not guard or guard.group == nil or guard.token == nil then
+      guard = filters.block_guard({
+        group = guard and guard.group or block.group,
+        token = guard and guard.token or block.token,
+      }, block.index)
+    end
+    local body_name = body_prefix .. guard.token
     children[#children + 1] = {
-      component = AssignmentGroup.name, key = block.guard and block.guard.token or block.index,
+      component = AssignmentGroup.name, key = body_name,
       props = {
         platform_index = props.platform_index, assignment_id = row.index, block = block, width = props.width,
+        body_name = body_name, block_guard = guard,
         intake_open = row.intake_open, force_name = row.force_name,
       },
     }
@@ -60,7 +71,12 @@ end
 
 local AssignmentEditor = {
   name = 'AssignmentEditor',
+  version = 2,
   props = { platform_index = 0, width = 0 },
+  on_create = function(ctx)
+    local row = ctx.props.row
+    if row then ctx:emit('opened', { id = row.index }) end
+  end,
   actions = {
     add_group = function(ctx)
       apply.block_add(game.get_player(ctx.player_index), ctx.props.platform_index, ctx.props.row.index)

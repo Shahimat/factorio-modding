@@ -11,6 +11,8 @@ local Modal = require('src.gui.modal.modal_gui')
 local Amount = require('src.gui.modal.feat.amount_gui')
 local Group = require('src.gui.modal.feat.group_gui')
 local apply = require('src.gui.modal.shared.apply')
+local reorder = require('src.gui.modal.shared.reorder')
+local reorder_view = require('src.gui.modal.shared.reorder_view')
 local items_available = require('prototypes.items_available')
 
 local engine_api = {}
@@ -18,9 +20,16 @@ local engine
 local saved_model
 local check_singleplayer_load = true
 
-local function request_focus(player_index, closed)
+local function request_focus(player_index, closed, interrupted)
   local requests = saved_model.focus_requests or {}
-  requests[player_index] = closed or requests[player_index] or true
+  local pending = requests[player_index]
+  if interrupted then
+    requests[player_index] = {interrupted_frame = interrupted, closed = closed}
+  elseif type(pending) == 'table' and rawget(pending, 'interrupted_frame') then
+    pending.closed = closed or pending.closed
+  else
+    requests[player_index] = closed or pending or true
+  end
   saved_model.focus_requests = requests
 end
 
@@ -28,6 +37,13 @@ local window_render = setmetatable({}, { __index = native_render })
 
 function window_render.create(parent, options)
   local element, style = native_render.create(parent, options)
+  if options.tags and options.tags.reorder_grip == true then
+    local ok, message = pcall(reorder_view.install_grip, element, options)
+    if not ok then
+      native_render.destroy(element)
+      error(message, 0)
+    end
+  end
   if options.type == 'frame' and not parent.parent then request_focus(element.player_index) end
   return element, style
 end
@@ -74,11 +90,17 @@ local function find_named(element, name)
   return nil
 end
 
+function engine_api.refresh_assignments(force_name, platform_index)
+  reorder.cancel_stale(force_name, platform_index)
+  model.refresh_watched(force_name, platform_index)
+end
+
 function engine_api.new(state, data)
   engine = gui_engine.new(state, data, window_render)
+  reorder.attach(engine, request_focus)
   saved_model = data
   model.attach(engine, data)
-  apply.refresh_force = model.refresh_watched
+  apply.refresh_force = engine_api.refresh_assignments
   apply.find_element = engine_api.find_in_window
   apply.popup_element = engine_api.popup_element
   apply.unmount_amount = engine_api.close_amount
@@ -97,6 +119,7 @@ function engine_api.attach(state, data)
     engine_api.new(state, data)
   else
     engine, saved_model = nil, nil
+    reorder.attach(nil)
     model.attach(nil, nil)
   end
 end
@@ -154,11 +177,13 @@ local function window_args_shifted(player)
 end
 
 local function close_modal(key)
-  Modal.actions.close(engine:context(engine:find_window(key)))
+  local ctx = engine:context(engine:find_window(key))
+  Modal.actions.close(ctx)
 end
 
 function engine_api.gui_closed(player, element)
-  if engine_api.modal_open(player.index) then request_focus(player.index, element or true) end
+  local interrupted = reorder.closing(player.index, element)
+  if engine_api.modal_open(player.index) then request_focus(player.index, element or true, interrupted and element) end
 end
 
 local function focus_window(player, closed)
@@ -169,8 +194,14 @@ local function focus_window(player, closed)
   local popup = engine_api.popup_element(player.index)
   if popup and not popup.valid then return end
   local opened = player.opened
-  if opened == (popup or frame) then return end
   local kind = player.opened_gui_type
+  if type(closed) == 'table' and rawget(closed, 'interrupted_frame') then
+    if closed.interrupted_frame == frame and (popup or opened or kind and kind ~= defines.gui_type.none) then
+      frame.visible = true
+    end
+    closed = closed.closed
+  end
+  if opened == (popup or frame) then return end
   if opened ~= frame and (opened or (kind and kind ~= defines.gui_type.none)) then return end
   if popup and (closed == popup or closed == frame) then
     engine_api.close_amount(player.index)
@@ -185,10 +216,12 @@ end
 
 function engine_api.on_player_joined_game(event)
   local index = event.player_index
+  reorder.cancel(index)
   if engine_api.modal_open(index) then request_focus(index) end
 end
 
 local function restore_open_windows()
+  reorder.reset()
   for _, player in pairs(game.players) do
     if engine_api.modal_open(player.index) then request_focus(player.index) end
   end
@@ -367,6 +400,7 @@ function engine_api.on_configuration_changed()
 end
 
 function engine_api.on_player_changed_force(event)
+  reorder.cancel(event.player_index)
   local player = game.get_player(event.player_index)
   if not (engine and player) then return end
   Modal.dismiss_inputs(player.index)
@@ -377,6 +411,7 @@ function engine_api.on_player_changed_force(event)
 end
 
 function engine_api.on_player_removed(event)
+  reorder.cancel(event.player_index, false)
   if not engine then return end
   local index = event.player_index
   model.migrate()
@@ -390,9 +425,13 @@ function engine_api.on_player_removed(event)
   engine.store:set({ 'players', index }, nil)
 end
 
+function engine_api.on_player_left_game(event)
+  reorder.cancel(event.player_index)
+end
+
 function engine_api.groups_recovered(platform)
   if platform.force then
-    model.refresh_watched(platform.force.name, platform.index)
+    engine_api.refresh_assignments(platform.force.name, platform.index)
   end
 end
 

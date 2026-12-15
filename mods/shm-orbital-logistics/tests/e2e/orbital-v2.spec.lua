@@ -1,8 +1,8 @@
 local scenario = {
   name = "orbital-v2",
   capture = {before = 340},
-  result_at = 4050,
-  deadline = {before = 1800, complete = 16500}
+  result_at = 4480,
+  deadline = {before = 1800, complete = 18000}
 }
 local OWNER = "shm-orbital-logistics"
 local MARKER_TAG, MARKER_SPAN = 2 ^ 29, 2 ^ 13
@@ -104,6 +104,7 @@ local force_groups
 local depot_tooltip
 local LOCATOR = require("locator")
 local create_planet_stock = require("__shm-orbital-logistics__/tests/e2e/support/planet_stock")
+local reorder = require("__shm-orbital-logistics__/tests/e2e/support/reorder")
 local planet_stock
 local aim = {}
 
@@ -202,9 +203,9 @@ local function check(list, name, expected, actual)
   list[#list + 1] = {name = name, expected = expected, actual = actual}
 end
 
-local function child_types(element)
+local function child_types(element, grip)
   local kinds = {}
-  for _, child in ipairs(element.children) do kinds[#kinds + 1] = child.type end
+  for _, child in ipairs(element.children) do kinds[#kinds + 1] = child == grip and 'grip' or child.type end
   return table.concat(kinds, ",")
 end
 
@@ -828,6 +829,9 @@ function scenario.setup(player, options)
   end
   loop.schedule = {current = 1, records = records}
   remote.call(OWNER, "pass")
+  reorder.add_actions(scenario.actions, plain, loop, card, find, LOCATOR, function(name, expected, actual)
+    check(interim, name, expected, actual)
+  end, negative)
 end
 
 scenario.actions = {
@@ -1010,13 +1014,15 @@ scenario.actions = {
     check(interim, "the items header carries no plus button", true,
       find(row, "shm_ol_v2_block_add_" .. platform.index .. "_1") == nil)
     local pencil = find(row, "shm_ol_v2_block_pencil" .. block_id)
+    local grip = find(row, "shm_ol_v2_block_grip" .. block_id)
     local trash = find(row, "shm_ol_v2_block_trash" .. block_id)
     local square = pencil and trash
       and pencil.style.minimal_width == trash.style.minimal_width
       and pencil.style.maximal_width == trash.style.maximal_width
-    local adjacent = pencil and trash and trash.get_index_in_parent() == pencil.get_index_in_parent() + 1
+    local adjacent = pencil and grip and trash and grip.get_index_in_parent() == pencil.get_index_in_parent() + 1
+      and trash.get_index_in_parent() == grip.get_index_in_parent() + 1
     check(interim, "the group trash is the pencil's square", "same", square and "same" or "different")
-    check(interim, "the group trash follows the pencil directly", true, adjacent)
+    check(interim, "the group grip lies directly between the pencil and the trash", true, adjacent)
     local empty = board_slot(row, board, 3)
     local offered = {}
     for _, condition in ipairs(empty and empty.elem_filters or {}) do
@@ -1477,9 +1483,11 @@ function scenario.before(player)
   check(checks, "an unnamed group is titled like a hub section", "shm-orbital-logistics.block-unassigned",
     group_name and group_name.caption[1] or "<missing>")
   local group_header = find(row, "shm_ol_v2_block" .. block_id)
-  check(checks, "the group header is a checkbox, the name, a pencil and a red trash right after it",
-    "checkbox,label,sprite-button,sprite-button/red_slot_button",
-    group_header and (child_types(group_header) .. "/" .. group_header.children[4].style.name) or "<missing>")
+  local grip = find(row, "shm_ol_v2_block_grip" .. block_id)
+  local group_trash = find(row, "shm_ol_v2_block_trash" .. block_id)
+  check(checks, "the group header keeps its checkbox, name, pencil and red trash alongside the grip",
+    "checkbox,label,sprite-button,grip,sprite-button/red_slot_button",
+    group_header and grip and group_trash and (child_types(group_header, grip) .. "/" .. group_trash.style.name) or "<missing>")
   check(checks, "Add group sits under the groups", "button",
     (find(row, "shm_ol_v2_group_add_" .. platform.index .. "_1") or {}).type)
   check(checks, "no amount window is open before a click", true, player.gui.screen.shm_ol_amount == nil)
@@ -1514,14 +1522,16 @@ function scenario.checks(player, observed)
   local names, owned, checkbox_clicks = {}, true, 0
   for _, event in ipairs(observed) do
     owned = owned and event.owner == OWNER
-    if event.name == "shm_ol_v2_block_active" .. block_id then
-      checkbox_clicks = checkbox_clicks + 1
-    elseif event.name ~= "shm_ol_v2_quota_" .. plain.index .. "_1_1__hit_2"
-      and event.name ~= "shm_ol_assignment_pick_" .. platform.index .. "_2_transport" then
-      names[#names + 1] = event.name
+    if event.tick < reorder.started then
+      if event.name == "shm_ol_v2_block_active" .. block_id then
+        checkbox_clicks = checkbox_clicks + 1
+      elseif event.name ~= "shm_ol_v2_quota_" .. plain.index .. "_1_1__hit_2"
+        and event.name ~= "shm_ol_assignment_pick_" .. platform.index .. "_2_transport" then
+        names[#names + 1] = event.name
+      end
     end
   end
-  check(checks, "all native clicks hit real production targets in order", table.concat({
+  check(checks, "native editor clicks before the reorder cases hit real production targets in order", table.concat({
     "shm_ol_overview_button", "shm_ol_row_toggle",
     "shm_ol_assignment_name_" .. platform.index .. "_2",
     "shm_ol_v2_supply_" .. platform.index .. "_2__2",

@@ -1,8 +1,10 @@
 local pipette = require('src.gui.modal.shared.pipette')
+local reorder = require('src.gui.modal.shared.reorder')
 local hover = require('src.gui.modal.shared.hover')
 local guard = require('src.gui.events.guard')
 
 local function handle(event)
+  reorder.cancel(event.player_index)
   local player = game.get_player(event.player_index)
   if not player then
     return

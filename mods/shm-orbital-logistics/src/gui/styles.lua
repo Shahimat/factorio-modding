@@ -1,4 +1,30 @@
-data.raw['gui-style'].default['shm_ol_mod_button'] = {
+local styles = data.raw['gui-style'].default
+local grip_graphics = styles.draggable_space.graphical_set
+
+styles.shm_ol_reorder_grip = {
+  type = 'button_style',
+  parent = 'transparent_button',
+  default_graphical_set = grip_graphics,
+  hovered_graphical_set = grip_graphics,
+  clicked_graphical_set = grip_graphics,
+}
+
+styles.shm_ol_reorder_grip_flow = {
+  type = 'vertical_flow_style', vertical_spacing = 0, vertically_stretchable = 'off',
+}
+
+styles.shm_ol_reorder_band_pair = {
+  type = 'vertical_flow_style',
+  vertical_spacing = 0, vertical_align = 'bottom', horizontally_stretchable = 'on', vertically_stretchable = 'off',
+}
+
+styles.shm_ol_reorder_card = {
+  type = 'frame_style',
+  parent = 'invisible_frame',
+  graphical_set = { base = styles.inside_deep_frame.graphical_set.base },
+}
+
+styles.shm_ol_mod_button = {
   type = 'button_style',
   parent = 'button',
   horizontal_align = 'center',
@@ -8,7 +34,7 @@ data.raw['gui-style'].default['shm_ol_mod_button'] = {
   disabled_graphical_set = { base = { position = { 386, 17 }, corner_size = 8 } },
 }
 
-data.raw['gui-style'].default['shm_ol_board_caption'] = {
+styles.shm_ol_board_caption = {
   type = 'label_style',
   parent = 'label',
   font = 'count-font',

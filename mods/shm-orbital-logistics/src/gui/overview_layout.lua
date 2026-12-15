@@ -9,6 +9,9 @@ local layout = {
   HEADER_BUTTON = 28,
   BLOCK_CHECK = 20,
   BLOCK_PENCIL = 24,
+  REORDER_GRIP = 24,
+  REORDER_BAND = 2,
+  ASSIGNMENT_HEADER = 38,
   TOGGLE = 24,
   PLACE = 40,
   ITEM = 32,
@@ -27,16 +30,25 @@ local layout = {
   CARD_ICON = 28,
   ROUTE_PLANET = 32,
   ROUTE_ARROW = 20,
-  DETAIL_LIST = 300,
+  DETAIL_LIST = 328,
   DETAIL_ROW = 728,
 }
 
-function layout.detail_columns(width)
-  if width < layout.DETAIL_ROW then
-    return { below = true, list = width, pane = width }
+function layout.detail_columns(card_width)
+  local width = card_width - 2 * layout.CARD_PADDING
+  if card_width < layout.DETAIL_ROW then
+    return { width = width, below = true, list = width, pane = width }
   end
-  local list = math.max(240, math.min(layout.DETAIL_LIST, width - 320))
-  return { list = list, pane = width - list - layout.SECTION_GAP }
+  return { width = width, list = layout.DETAIL_LIST, pane = width - layout.DETAIL_LIST - layout.SECTION_GAP }
+end
+
+function layout.assignment_height(kind_picker)
+  return layout.ASSIGNMENT_HEADER + (kind_picker and (layout.GAP + layout.KIND_BUTTON) or 0)
+end
+
+function layout.block_height(cells, columns)
+  local rows = math.ceil(cells / columns)
+  return layout.BLOCK_PENCIL + layout.GAP + rows * layout.SLOT + (rows - 1) * layout.SLOT_GAP
 end
 
 function layout.board_columns(width)

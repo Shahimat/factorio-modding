@@ -9,6 +9,7 @@ local RELAY = {
   group = 'Relay stock', active = false, status = 'state-depot-held',
   item = 'copper-plate', quality = 'uncommon', pos = 1, min = 43,
 }
+local SPARE = { item = 'steel-plate', quality = 'uncommon', pos = 3, min = 19, active = false }
 local ASSIGNMENTS = { FREIGHT, RELAY }
 local EDIT_EVENTS = { text = 'on_gui_text_changed', elem_value = 'on_gui_elem_changed', state = 'on_gui_checked_state_changed' }
 local LEGACY_PANEL = 'shm_ol_panel'
@@ -41,7 +42,9 @@ local filters = require('prototypes.filters')
 local group_holders = require('prototypes.group_holders')
 local marker = require('prototypes.marker')
 local gui = require('src.gui.engine')
+local apply = require('src.gui.modal.shared.apply')
 local legacy_seed = require('tests.ui.legacy-seed')
+local sibling_order = require('tests.e2e.support.sibling_order')
 local section_cleanup = require('prototypes.section_cleanup')
 local character
 local fixture = {}
@@ -111,6 +114,12 @@ local function configure(player, row, index, spec)
     edit(player.gui.screen, 'group_name', 'text', spec.group)
     edit(player.gui.screen, 'group_confirm')
     edit(row, 'v2_block_active' .. block, 'state', spec.active)
+  elseif spec == FREIGHT then
+    edit(row, 'v2_group_add' .. id)
+    edit(row, 'v2_block_active' .. id .. '_2', 'state', false)
+    assert(apply.board_set(player, index, spec.id, 2, {
+      {name = SPARE.item, quality = SPARE.quality, pos = SPARE.pos, min = SPARE.min},
+    }), 'Could not configure the second freight block')
   end
 end
 
@@ -191,6 +200,23 @@ function fixture.setup(player_index, before_group_holders)
   return platform.index
 end
 
+function fixture.reorder(player_index, platform_index)
+  local player = assert(game.get_player(player_index))
+  local platform = player.force.platforms[platform_index]
+  local source = filters.block_guard(assert(filters.block(platform, FREIGHT.id, 1)), 1)
+  local target = filters.block_guard(assert(filters.block(platform, FREIGHT.id, 2)), 2)
+  assert(apply.assignment_move(player, platform_index, FREIGHT.id, RELAY.id), 'Could not move the freight below the relay')
+  assert(apply.block_move(player, platform_index, FREIGHT.id, 1, source, 2, target), 'Could not move the freight block')
+end
+
+local function erase_order(platform)
+  local entry = assert(storage.v2[platform.index])
+  entry.assignment_order = nil
+  for _, filter in pairs(entry.filters) do
+    for _, block in ipairs(filter.blocks) do block.editor_position = nil end
+  end
+end
+
 local function check_places(label, places, expected)
   assert(type(places) == 'table', label .. ' is missing')
   local names = {}
@@ -228,9 +254,18 @@ local function check_registry(platform)
     end
     check_places(label .. ' From', saved.from, spec.from)
     if spec.to then check_places(label .. ' To', saved.to, spec.to) end
-    local block = only(label .. ' blocks', saved.blocks, 1)
+    equal(label .. ' physical block count', #saved.blocks, spec == FREIGHT and 2 or 1)
+    local block = saved.blocks[1]
     equal(label .. ' block active', block.active, spec.active)
     equal(label .. ' block group', block.group, spec.group)
+    if spec == FREIGHT then
+      local spare = saved.blocks[2]
+      equal(label .. ' second physical block enabled', spare.active, false)
+      equal(label .. ' second physical block group', spare.group, nil)
+      local extra = only(label .. ' second board entries', spare.items, 1)
+      equal(label .. ' second board position', extra.pos, SPARE.pos)
+      check_item(label .. ' second board', extra, extra.min, SPARE, SPARE.min)
+    end
     if spec.active then
       local entry = only(label .. ' board entries', block.items, 1)
       equal(label .. ' board position', entry.pos, spec.pos)
@@ -337,7 +372,17 @@ local function check_picker(row, name, planet)
   equal(name .. ' free slot', children[2].type, 'choose-elem-button')
 end
 
-local function check_gui(row, index, spec)
+local function check_board(row, block, spec)
+  local board = 'v2_quota' .. block
+  local slot = control(row, board .. '__slot_' .. spec.pos)
+  equal(board .. ' block enabled', control(row, 'v2_block_active' .. block).state, spec.active)
+  equal(board .. ' sprite', slot.sprite, 'item/' .. spec.item)
+  equal(board .. ' quality', slot.quality and slot.quality.name, spec.quality)
+  equal(board .. ' slot enabled', slot.enabled, spec.active)
+  equal(board .. ' minimum', control(row, board .. '__count_' .. spec.pos).caption, tostring(spec.min))
+end
+
+local function check_gui(row, index, spec, order)
   local id = '_' .. index .. '_' .. spec.id
   local name = 'assignment_name' .. id
   equal(name .. ' caption', control(row, name).caption, spec.name)
@@ -357,19 +402,20 @@ local function check_gui(row, index, spec)
   end
   if spec.proxy ~= nil then equal(name .. ' proxy', control(row, 'v2_proxy' .. id).state, spec.proxy) end
   local block = id .. '_1'
-  equal(name .. ' block enabled', control(row, 'v2_block_active' .. block).state, spec.active)
+  local block_order
+  if spec == FREIGHT then
+    block_order = sibling_order.blocks(control(row, 'v2_block' .. block))
+    equal('editor order of the two physical freight blocks', block_order, order)
+    check_board(row, id .. '_2', SPARE)
+  end
+  check_board(row, block, spec)
   if spec.group then equal(name .. ' group caption', control(row, 'v2_block_name' .. block).caption, spec.group) end
-  local board = 'v2_quota' .. block
-  local slot = control(row, board .. '__slot_' .. spec.pos)
-  equal(name .. ' board sprite', slot.sprite, 'item/' .. spec.item)
-  equal(name .. ' board quality', slot.quality and slot.quality.name, spec.quality)
-  equal(name .. ' board slot enabled', slot.enabled, spec.active)
-  equal(name .. ' board minimum', control(row, board .. '__count_' .. spec.pos).caption, tostring(spec.min))
   local status = control(row, 'assignment_status').caption
   equal(name .. ' status', status[4] and status[4][1], 'shm-orbital-logistics.' .. spec.status)
+  return block_order
 end
 
-function fixture.check(player_index, platform_index, close_after)
+function fixture.check(player_index, platform_index, close_after, legacy)
   local player = assert(game.get_player(player_index), 'Missing fixture player')
   local platform = player.force.platforms[platform_index]
   assert(platform and platform.valid and platform.hub and platform.hub.valid, 'Missing saved platform or hub: ' .. tostring(platform_index))
@@ -385,14 +431,35 @@ function fixture.check(player_index, platform_index, close_after)
   end)
   attempt(function() check_copy(platform) end)
   attempt(function() equal('probe sections', probe_sections(platform), PROBE_SECTIONS) end)
+  local expected_order = legacy and '1,2' or '2,1'
+  local stored, rows, blocks
+  attempt(function()
+    local entry = storage.v2[platform_index]
+    local physical = entry.filters[FREIGHT.id].blocks
+    local ids = entry.assignment_order and table.concat(entry.assignment_order, ',') or 'absent'
+    stored = ids .. ' / ' .. tostring(physical[1].editor_position) .. ',' .. tostring(physical[2].editor_position)
+    if legacy then
+      if entry.assignment_order then equal('restored legacy assignment IDs', ids, expected_order) end
+      equal('legacy freight block positions', (physical[1].editor_position or 1) .. ',' .. (physical[2].editor_position or 2), expected_order)
+    else
+      equal('saved assignment display order / positions of physical freight blocks', stored, '2,1 / 2,1')
+    end
+  end)
   if #problems == 0 then
     local row = open_card(player, platform_index)
     equal('GUI platform name', control(row, 'row_name').caption, PLATFORM_NAME)
-    for _, spec in ipairs(ASSIGNMENTS) do check_gui(row, platform_index, spec) end
+    rows = sibling_order.assignments(control(row, 'assignment_' .. platform_index .. '_1'))
+    equal('editor order of the two assignment IDs', rows, expected_order)
+    equal('selected relay before inspecting either assignment', control(row, 'assignment_name_' .. platform_index .. '_' .. RELAY.id).toggled, true)
+    for _, spec in ipairs(ASSIGNMENTS) do
+      local seen = check_gui(row, platform_index, spec, expected_order)
+      if seen then blocks = seen end
+    end
+    equal('editor order from the registry matches the visible rows', table.concat(filters.editor_assignments(platform), ','), rows)
   end
   assert(#problems == 0, table.concat(problems, ' | '))
   if close_after then gui.toggle_modal(player) end
-  return true
+  return true, 'saved=' .. stored .. '; editor=' .. rows .. ' / ' .. blocks
 end
 
 function fixture.probe(player_index, platform_index)
@@ -430,6 +497,7 @@ end
 
 function fixture.perturb(player_index, platform_index)
   local platform = assert(game.get_player(player_index), 'Missing fixture player').force.platforms[platform_index]
+  erase_order(platform)
   local sections = platform.hub.get_logistic_sections()
   for index = 1, sections.sections_count do
     local section = sections.get_section(index)
@@ -508,6 +576,7 @@ function fixture.upgrade_seed(player_index, platform_index, neighbour_index, kee
   equal('uses in the save predating group holders', members, 0)
   equal('no holder registry in the older save', storage.group_holders, nil)
   storage.v2[index].group_counts = nil
+  erase_order(platform)
   local dressed = legacy_seed.dress(platform)
   local stray = assert(platform.hub.get_logistic_sections().add_section(
     legacy_seed.group_name(index, { id = LOST_ASSIGNMENT, kind = 'transport', name = 'Lost' }, filters.HOLD)),

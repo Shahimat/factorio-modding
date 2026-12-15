@@ -15,35 +15,43 @@ local function warning_name(used, name)
   return result
 end
 
+local function displayed_assignment(rows, selection)
+  local first = rows[1] and rows[1].index
+  if selection then
+    local legacy = not selection.pinned
+    for _, row in ipairs(rows) do
+      if row.index == selection.id then return row.index, selection.mode end
+      if legacy then first = math.min(first, row.index) end
+    end
+  end
+  return first
+end
+
 local PlatformDetail = {
   name = 'PlatformDetail',
-  version = 3,
-  state = { selection = {} },
+  version = 4,
   props = { platform_index = 0, force_name = '', rows = {}, warnings = {}, width = 0 },
   actions = {
     select = function(ctx, event)
-      ctx:set('selection', event.payload)
+      local choice = event.payload
+      ctx:set('selection', { id = choice.id, mode = choice.mode, pinned = true })
+    end,
+    remember = function(ctx, event)
+      local id, previous = event.payload.id, ctx:get('selection')
+      local mode = previous and previous.id == id and previous.mode or nil
+      ctx:set('selection', { id = id, mode = mode, pinned = true })
     end,
   },
   render = function(ctx)
     local props = ctx.props
     local columns = layout.detail_columns(props.width)
-    local selection = ctx:get('selection') or {}
     local rows = props.rows or {}
-    local selected = rows[1] and rows[1].index
-    if selection.id then
-      for _, row in ipairs(rows) do
-        if row.index == selection.id then
-          selected = row.index
-          break
-        end
-      end
-    end
+    local selected, mode = displayed_assignment(rows, ctx:get('selection'))
 
     local children, names = {}, {}
     for _, warning in ipairs(props.warnings or {}) do
       local name = warning_name(names, warning.name)
-      children[#children + 1] = views.warning('warning-' .. name, name, warning.caption, props.width)
+      children[#children + 1] = views.warning('warning-' .. name, name, warning.caption, columns.width)
     end
     children[#children + 1] = {
       type = 'flow', key = 'columns', name = 'shm_ol_row_columns_' .. props.platform_index,
@@ -57,7 +65,7 @@ local PlatformDetail = {
           props = {
             platform_index = props.platform_index, rows = rows, width = columns.list,
             selected = selected,
-            mode = selected == selection.id and selection.mode or nil,
+            mode = mode,
           },
           on = { selected = 'select' },
         },
@@ -66,11 +74,12 @@ local PlatformDetail = {
           style_mods = { width = columns.pane, padding = layout.CARD_PADDING },
           children = {
             {
-              component = AssignmentEditor.name, key = selected or 'empty',
+              component = AssignmentEditor.name, key = selected and ('assignment-' .. selected) or 'empty',
               props = {
                 platform_index = props.platform_index, width = columns.pane - 2 * layout.CARD_PADDING,
                 row = selected and model.detail_ref(props.force_name, props.platform_index, 'assignments', selected),
               },
+              on = { opened = 'remember' },
             },
           },
         },

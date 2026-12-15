@@ -54,7 +54,7 @@ local function sandbox(with_driver, debug_setting)
     ['src.gui.engine'] = {
       on_tick = record('gui'), on_sim_tick = record('sim-gui'), on_init = record('init'), on_load = record('load'),
       on_configuration_changed = record('gui.configure'), on_player_changed_force = record('changed-force'),
-      on_player_removed = record('removed'),
+      on_player_left_game = record('left'), on_player_removed = record('removed'),
     },
     ['src.gui.modal.shared.apply'] = { on_tick = record('focus') },
     ['src.gui.modal.shared.drag'] = { on_tick = record('drag') },
@@ -144,14 +144,30 @@ describe('Orbital event registration', function()
     local world = sandbox(false)
     world.events.on_space_platform_changed_state({})
     world.events.on_player_changed_force({ player_index = 1 })
+    world.events.on_player_left_game({ player_index = 2 })
     world.events.on_player_removed({ player_index = 2 })
-    assert_eq(world.calls, { 'controller.state', 'model.state', 'changed-force', 'removed' })
+    assert_eq(world.calls, { 'controller.state', 'model.state', 'changed-force', 'left', 'removed' })
+  end)
+
+  it('wires native movement and display changes to event handlers without another tick subscription', function()
+    local world = sandbox(false)
+    local reordering = world.modules['src.gui.modal.shared.reorder']
+    local calls = {}
+    reordering.cancel = function(index) calls[#calls + 1] = index end
+    reordering.location = function(event) calls[#calls + 1] = event.element end
+    world.events.on_gui_location_changed({player_index = 2, element = 'raw frame'})
+    world.events.on_player_display_resolution_changed({player_index = 2})
+    world.events.on_player_display_scale_changed({player_index = 3})
+    world.events.on_player_display_density_scale_changed({player_index = 4})
+    assert_eq(calls,{'raw frame',2,3,4})
+    assert_eq(#world.nth,1)
   end)
 
   it('refreshes the watched force after group changes, research and completed force merges', function()
     local world = sandbox(false)
-    local forces, invalidated = {}, {}
+    local forces, edited, invalidated = {}, {}, {}
     world.modules['src.gui.model'].refresh_watched = function(name) forces[#forces + 1] = name end
+    world.modules['src.gui.engine'].refresh_assignments = function(name) edited[#edited + 1] = name end
     world.modules['prototypes.items_available'].invalidate = function(name) invalidated[#invalidated + 1] = name end
     local force = { valid = true, name = 'crew' }
     local section = { valid = true, owner = { valid = true, force = force } }
@@ -165,7 +181,8 @@ describe('Orbital event registration', function()
     world.events.on_entity_logistic_slot_changed({ section = section })
     world.events.on_research_finished({ research = { force = force } })
     world.events.on_forces_merged({ destination = force, source_name = 'old-crew' })
-    assert_eq(forces, { 'crew', 'crew', 'crew' })
+    assert_eq(edited, { 'crew' })
+    assert_eq(forces, { 'crew', 'crew' })
     assert_eq(invalidated, { 'crew', 'old-crew', 'crew' })
     assert_eq(merged, { force })
   end)

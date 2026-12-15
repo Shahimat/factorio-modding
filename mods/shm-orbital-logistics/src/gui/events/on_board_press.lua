@@ -1,4 +1,5 @@
 local drag = require('src.gui.modal.shared.drag')
+local reorder = require('src.gui.modal.shared.reorder')
 local hover = require('src.gui.modal.shared.hover')
 local pipette = require('src.gui.modal.shared.pipette')
 local engine_api = require('src.gui.engine')
@@ -24,7 +25,12 @@ end
 
 local function handle(event)
   if event.in_gui == false then
+    reorder.cancel(event.player_index)
     apply.click_outside_popup(event.player_index, nil)
+    drag.cancel(event.player_index)
+    return
+  end
+  if reorder.press(event.player_index, event.element, event.cursor_display_location) then
     drag.cancel(event.player_index)
     return
   end

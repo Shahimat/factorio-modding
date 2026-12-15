@@ -477,6 +477,306 @@ local function enabled()
   return w
 end
 
+describe('shared editor order', function()
+  local function detail(platform)
+    return detail_model.build(platform, { contents = {}, incoming = {} })
+  end
+
+  local function indices(rows)
+    local result = {}
+    for position, row in ipairs(rows) do result[position] = row.index end
+    return result
+  end
+
+  local function assignment_tag(platform, id)
+    return { reorder_kind = 'assignment', card = platform.index, assignment = id }
+  end
+
+  local function block_order(platform, id)
+    local order = {}
+    for position, block in ipairs(detail(platform).assignments[id].blocks) do
+      order[position] = {
+        reorder_kind = 'block', card = platform.index, assignment = id, block = block.index, block_guard = block.guard,
+      }
+    end
+    return order
+  end
+
+  it('rejects a stale assignment list even when the second player moves only the other rows', function()
+    local w = world()
+    local p, peer = w.platform, { index = 2, force = w.platform.force }
+    local order = {}
+    for i, id in ipairs({ 19, 4, 71 }) do
+      filters.set(p, { kind = 'reserve', id = id, name = 'Cargo' })
+      order[i] = assignment_tag(p, id)
+    end
+    local source = assignment_tag(p, 19)
+    assert_true(apply.reorder_matches(w.player, source, order))
+    apply.assignment_patch(peer, p.index, 4, { name = 'Renamed' })
+    apply.assignment_add(peer, w.other.index)
+    assert_true(apply.reorder_matches(w.player, source, order))
+    assert_false(apply.reorder_matches(w.player, assignment_tag(p, 5), order))
+    assert_false(apply.reorder_matches(w.player, source, { order[1], assignment_tag(w.other, 4), order[3] }))
+    assert_false(apply.reorder_matches({ force = { platforms = { [p.index] = p } } }, source, order))
+
+    assert_true(apply.assignment_move(peer, p.index, 71, 4))
+    assert_false(apply.reorder_matches(w.player, source, order))
+    order[2], order[3] = order[3], order[2]
+    assert_true(apply.reorder_matches(w.player, source, order))
+    local added = apply.assignment_add(peer, p.index)
+    assert_false(apply.reorder_matches(w.player, source, order))
+    order[4] = assignment_tag(p, added)
+    assert_true(apply.reorder_matches(w.player, source, order))
+    assert_true(apply.assignment_remove(peer, p.index, 4))
+    assert_false(apply.reorder_matches(w.player, source, order))
+    assert_false(apply.reorder_matches(w.player, source, { order[1], order[2], order[3] }))
+  end)
+
+  it('matches physical block indices and both guard fields for the source and every row in screen order', function()
+    local w = world()
+    local p, peer = w.platform, { index = 2, force = w.platform.force }
+    w.groups.Cargo = stocked_group()
+    local id = filters.set(p, { kind = 'reserve', blocks = {
+      { group = 'Cargo' }, { group = 'Cargo' }, { items = { { name = 'ore', min = 5 } } },
+    } })
+    local other_id = filters.add(p)
+    local a, b, c = table.unpack(block_order(p, id))
+    assert_true(apply.block_move(peer, p.index, id, 3, c.block_guard, 1, a.block_guard))
+    local order = { c, a, b }
+    assert_true(apply.reorder_matches(w.player, c, order))
+    assert_false(apply.reorder_matches(w.player, c, { a, b, c }))
+    local other_row = { card = p.index, reorder_kind = 'block', assignment = other_id, block = 1, block_guard = a.block_guard }
+    assert_false(apply.reorder_matches(w.player, c, { c, other_row, b }))
+    assert_false(apply.reorder_matches(w.player, c, { c, assignment_tag(p, id), b }))
+    assert_true(apply.board_set(peer, p.index, id, 3, { { name = 'ore', min = 24 } }))
+    apply.assignment_patch(peer, p.index, id, { name = 'Renamed' })
+    assert_true(apply.block_add(peer, p.index, other_id))
+    assert_true(apply.assignment_move(peer, p.index, other_id, id))
+    assert_true(apply.reorder_matches(w.player, c, order))
+
+    local stale = { reorder_kind = 'block', card = p.index, assignment = id, block = 1, block_guard = b.block_guard }
+    assert_false(apply.reorder_matches(w.player, stale, order))
+    assert_false(apply.reorder_matches(w.player, c, { c, stale, b }))
+    stale.block_guard = { group = 'Cargo' }
+    assert_false(apply.reorder_matches(w.player, stale, order))
+    assert_true(apply.group_set(peer, p.index, id, 1, '', false))
+    assert_false(apply.reorder_matches(w.player, c, order))
+    order = block_order(p, id)
+    assert_true(apply.reorder_matches(w.player, c, order))
+    assert_true(apply.block_add(peer, p.index, id))
+    assert_false(apply.reorder_matches(w.player, c, order))
+    assert_true(apply.block_remove(peer, p.index, id, 2))
+    assert_false(apply.reorder_matches(w.player, c, order))
+
+    order = block_order(p, id)
+    local _, records = filters.editor_assignments(p)
+    apply.assignment_patch(peer, p.index, id, { blocks = filters.copy_blocks(records[id]) })
+    assert_false(apply.reorder_matches(w.player, order[1], order))
+  end)
+
+  it('checks a legacy snapshot without initializing saved fields, consulting logistics or publishing a refresh', function()
+    local w = world()
+    local p = w.platform
+    local function unexpected_read() error('Snapshot validation consulted logistics') end
+    p.hub.get_logistic_sections, p.force.get_logistic_group, p.force.get_logistic_groups = unexpected_read, unexpected_read, unexpected_read
+    local first, last = assignment_tag(p, 4), assignment_tag(p, 19)
+    assert_false(apply.reorder_matches(w.player, first, { first }))
+    assert_nil(storage.v2)
+    local entry = { filters = { [19] = { id = 19 }, [4] = { id = 4, blocks = { { group = 'Cargo' }, { group = 'Cargo' } } } } }
+    storage.v2 = { [p.index] = entry }
+    assert_true(apply.reorder_matches(w.player, last, { first, last }))
+    setmetatable(entry.filters, { __pairs = function() error('A block gesture enumerated the platform assignments') end })
+    local order = {}
+    for index = 1, 2 do
+      order[index] = { card = p.index, assignment = 4, reorder_kind = 'block', block = index,
+        block_guard = { group = 'Cargo', token = -index } }
+    end
+    assert_true(apply.reorder_matches(w.player, order[2], order))
+    local inline = { card = p.index, assignment = 19, reorder_kind = 'block', block = 1, block_guard = { group = '', token = -1 } }
+    assert_true(apply.reorder_matches(w.player, inline, { inline }))
+    assert_nil(entry.filters[19].blocks)
+    assert_nil(entry.assignment_order)
+    assert_nil(entry.filters[4].blocks[2].token)
+    assert_eq({ w.refreshes, w.reads, w.writes, w.attempts }, { {}, 0, 0, 0 })
+  end)
+
+  it('starts sparse legacy assignments in ID order, moves to the former target position and appends every new ID', function()
+    local w = world()
+    local p, peer = w.platform, { index = 2, force = w.platform.force }
+    local guard = { group = '', token = -1 }
+    assert_false(apply.assignment_move(w.player, p.index, 4, 71))
+    assert_false(apply.block_move(w.player, p.index, 4, 1, guard, 2, guard))
+    assert_eq(detail(p).list, {})
+    assert_nil(storage.v2)
+    local records = {}
+    for _, id in ipairs({ 71, 4, 19 }) do
+      records[id] = { id = id, name = 'Cargo', kind = 'reserve', source = 'platforms', items = {}, from = {}, to = {} }
+    end
+    storage.v2 = { [p.index] = { filters = records } }
+    assert_eq(indices(detail(p).list), { 4, 19, 71 })
+    local function cached_order()
+      local sort = table.sort
+      table.sort = function(values, compare)
+        assert(#values < 2, 'The editor sorted an established assignment order during a snapshot')
+        return sort(values, compare)
+      end
+      local ok, view = pcall(detail, p)
+      table.sort = sort
+      assert(ok, view)
+      return indices(view.list)
+    end
+    assert_eq(cached_order(), { 4, 19, 71 })
+    assert_true(apply.assignment_move(peer, p.index, 4, 71))
+    assert_eq(cached_order(), { 19, 71, 4 })
+    assert_true(apply.assignment_move(w.player, p.index, 4, 19))
+    assert_eq(indices(detail(p).list), { 4, 19, 71 })
+    assert_false(apply.assignment_move(peer, p.index, 4, 4))
+    assert_false(apply.assignment_move(peer, p.index, 19, 2))
+    assert_false(apply.assignment_move(peer, w.other.index, 4, 71))
+    assert_eq(w.refreshes, { { 'player', p.index }, { 'player', p.index } })
+
+    assert_true(apply.assignment_move(peer, p.index, 4, 71))
+    filters.migrate()
+    assert_eq(indices(detail(p).list), { 19, 71, 4 })
+    local registry = filters.list(p)
+    assert_eq({ registry[1].id, registry[2].id, registry[3].id }, { 4, 19, 71 })
+    assert_true(apply.assignment_remove(w.player, p.index, 71))
+    assert_false(apply.assignment_move(peer, p.index, 71, 4))
+    assert_eq(apply.assignment_add(w.player, p.index), 72)
+    filters.set(p, { id = 1, kind = 'depot' })
+    filters.set(p, { id = 19, kind = 'transport', name = 'Changed' })
+    local view = detail(p)
+    assert_eq(indices(view.list), { 19, 4, 72, 1 })
+    assert_eq({ view.assignments[19].index, view.assignments[19].name }, { 19, 'Changed' })
+    assert_nil(view.assignments[71])
+  end)
+
+  it('refuses a delayed drag after every assignment was deleted and the empty platform migrated', function()
+    local w = world()
+    local p = w.platform
+    local a, b = filters.add(p), filters.add(p)
+    assert_true(filters.remove(p, a))
+    assert_true(filters.remove(p, b))
+    filters.migrate()
+    assert_false(filters.managed(p))
+    assert_nil(storage.v2[p.index])
+    assert_eq(filters.next_id(w.other), 1)
+    local c, d = filters.add(p), filters.add(p)
+    assert_false(apply.assignment_move(w.player, p.index, a, b))
+    assert_eq(indices(detail(p).list), { c, d })
+    assert_eq(w.refreshes, {})
+  end)
+
+  it('guards both ends of a move between identically named legacy blocks across deletion, append and a lost link', function()
+    local w = world()
+    local p, peer = w.platform, { index = 2, force = w.platform.force }
+    local id = 8
+    w.groups.Cargo = stocked_group()
+    storage.v2 = { [p.index] = { filters = { [id] = {
+      id = id, name = 'Stock', kind = 'reserve', source = 'platforms', from = {}, to = {}, items = {},
+      blocks = { { group = 'Cargo' }, { group = 'Cargo', active = false }, { group = 'Cargo' } },
+    } } } }
+    local function blocks() return detail(p).assignments[id].blocks end
+    local old = blocks()
+    assert_eq(indices(old), { 1, 2, 3 })
+    assert_true(apply.open_amount(w.player, p.index, id, 1, 2))
+    assert_true(apply.block_move(peer, p.index, id, 1, old[1].guard, 3, old[3].guard))
+    local moved = blocks()
+    assert_eq(indices(moved), { 2, 3, 1 })
+    assert_eq({ moved[1].guard, moved[2].guard, moved[3].guard }, {
+      { group = 'Cargo', token = -2 }, { group = 'Cargo', token = -3 }, { group = 'Cargo', token = -1 },
+    })
+    moved[2].guard = nil
+    detail_model.restore_row({ blocks = moved }, p.force.name)
+    assert_eq(moved[2].guard, old[3].guard)
+    assert_true(confirm(w.amount, 5))
+    assert_false(apply.block_move(peer, p.index, id, 1, old[1].guard, 1, old[1].guard))
+    assert_false(apply.block_move(peer, p.index, id, 1, { group = 'Cargo' }, 2, old[2].guard))
+    assert_false(apply.block_move(peer, p.index, id, 1, old[1].guard, 2, nil))
+    assert_false(apply.block_move(peer, p.index, id, 0, old[1].guard, 2, old[2].guard))
+    assert_eq(w.refreshes, { { 'player', p.index } })
+
+    assert_true(apply.block_remove(w.player, p.index, id, 1))
+    local kept = blocks()
+    assert_eq(indices(kept), { 1, 2 })
+    assert_eq({ kept[1].guard, kept[2].guard, kept[1].active }, { old[2].guard, old[3].guard, false })
+    assert_false(confirm(w.amount, 15))
+    assert_false(apply.block_move(peer, p.index, id, 1, old[1].guard, 2, kept[2].guard))
+    assert_false(apply.block_move(peer, p.index, id, 1, kept[1].guard, 2, old[2].guard))
+    assert_eq(#w.refreshes, 2)
+    assert_true(apply.block_move(peer, p.index, id, 2, kept[2].guard, 1, kept[1].guard))
+    assert_true(apply.block_add(w.player, p.index, id))
+    assert_true(apply.group_set(w.player, p.index, id, 3, 'Cargo', false))
+    local added = blocks()
+    assert_eq(indices(added), { 2, 1, 3 })
+    assert_true(added[3].guard.token > 0)
+    assert_false(apply.block_move(peer, p.index, id, 3, old[3].guard, 2, kept[2].guard))
+
+    p.force.delete_logistic_group('Cargo')
+    assert_true(filters.recover(p))
+    local recovered = blocks()
+    assert_eq(indices(recovered), { 2, 1, 3 })
+    assert_eq(recovered[1].guard, { group = '', token = -3 })
+    assert_eq(recovered[1].items[1].min, 5)
+    assert_false(apply.block_move(peer, p.index, id, 2, kept[2].guard, 1, recovered[2].guard))
+  end)
+
+  it('copies a moved layout independently and a replacement in storage order rejects gestures from the old rows', function()
+    local w = world()
+    local p = w.platform
+    local id = filters.set(p, { kind = 'reserve', blocks = { {}, {}, {} } })
+    local old = detail(p).assignments[id].blocks
+    assert_true(apply.block_move(w.player, p.index, id, 3, old[3].guard, 1, old[1].guard))
+    apply.assignment_patch(w.player, p.index, id, { name = 'Moved' })
+    local copy_id = filters.set(w.other, { kind = 'depot', blocks = filters.copy_blocks(filters.list(p)[1]) })
+    local copied = detail(w.other).assignments[copy_id].blocks
+    assert_eq(indices(copied), { 3, 1, 2 })
+    assert_true(copied[1].guard.token ~= old[3].guard.token)
+    assert_true(apply.block_move(w.player, w.other.index, copy_id, 3, copied[1].guard, 2, copied[3].guard))
+    assert_eq(indices(detail(w.other).assignments[copy_id].blocks), { 1, 2, 3 })
+    local original = detail(p).assignments[id]
+    detail_model.restore_row(original, p.force.name)
+    assert_eq(indices(original.blocks), { 3, 1, 2 })
+    assert_eq(original.blocks[1].guard, old[3].guard)
+    apply.assignment_patch(w.player, p.index, id, { blocks = { {}, {} } })
+    local replaced = detail(p).assignments[id].blocks
+    assert_eq(indices(replaced), { 1, 2 })
+    assert_false(apply.block_move(w.player, p.index, id, 1, old[1].guard, 2, replaced[2].guard))
+    assert_false(apply.block_move(w.player, p.index, id, 1, replaced[1].guard, 2, old[2].guard))
+  end)
+
+  it('moves editor rows without reading logistics, touching hub slots or changing the winning assignment or group holders', function()
+    local w = enabled()
+    local p = w.platform
+    w.groups.Cargo = stocked_group()
+    local id = filters.set(p, { id = 4, kind = 'reserve', source = 'planet', from = { nauvis = true }, blocks = {
+      { items = { { name = 'ore', min = 12 } } }, { group = 'Cargo' }, { items = { { name = 'coal', min = 6 } } },
+    } })
+    local other = filters.set(p, { id = 20, kind = 'reserve', blocks = { { group = 'Cargo' } } })
+    local entry = storage.v2[p.index]
+    local request = entry.sections[id].req_nauvis
+    local blocks = detail(p).assignments[id].blocks
+    local first_holder, second_holder = w.groups.Cargo.members[1], w.groups.Cargo.members[2]
+    local version, writes, reads, allocations = filters.version(p), w.writes, w.reads, w.attempts
+    local sections, group, names = p.hub.get_logistic_sections, p.force.get_logistic_group, p.force.get_logistic_groups
+    local function unexpected_read() error('Reordering consulted hub sections or force groups') end
+    p.hub.get_logistic_sections, p.force.get_logistic_group, p.force.get_logistic_groups = unexpected_read, unexpected_read, unexpected_read
+    assert_true(apply.assignment_move(w.player, p.index, id, other))
+    assert_true(apply.block_move(w.player, p.index, id, 1, blocks[1].guard, 3, blocks[3].guard))
+    p.hub.get_logistic_sections, p.force.get_logistic_group, p.force.get_logistic_groups = sections, group, names
+    assert_eq({ filters.version(p), w.writes, w.reads, w.attempts }, { version, writes, reads, allocations })
+    assert_eq(w.refreshes, { { 'player', p.index }, { 'player', p.index } })
+    assert_false(filters.resync(p))
+    assert_eq(w.writes, writes)
+    assert_true(request == entry.sections[id].req_nauvis)
+    assert_eq({ request.get_slot(2).value.name, request.get_slot(2).min, request.get_slot(3).value.name,
+      request.get_slot(3).min, request.get_slot(4).value.name, request.get_slot(4).min }, { 'ore', 12, 'iron', 5, 'coal', 6 })
+    assert_eq(entry.filters[other].duplicates, { ['iron|rare'] = id })
+    assert_eq(#w.groups.Cargo.members, 2)
+    assert_true(w.groups.Cargo.members[1] == first_holder and w.groups.Cargo.members[2] == second_holder)
+  end)
+end)
+
 describe('visible use count of a linked logistic group', function()
   it('counts blocks rather than distinct groups, assignments, platforms or enabled flags', function()
     local w = enabled()

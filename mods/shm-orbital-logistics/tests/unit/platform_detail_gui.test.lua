@@ -57,17 +57,17 @@ local function text_writes(element)
   return function() return count end
 end
 
-local function mount_editor(engine, host)
+local function mount_editor(engine, host, width)
   engine:mount(host, PlatformDetail.name, {
     key = 'editor',
     props = {
-      platform_index = 7, force_name = 'crew', width = 900,
+      platform_index = 7, force_name = 'crew', width = width or 900,
       rows = model.detail_ref('crew', 7, 'list'), warnings = model.detail_ref('crew', 7, 'warnings'),
     },
   })
 end
 
-local function editor(rows, warnings)
+local function editor(rows, warnings, width)
   local adapter, host = fake.new()
   local create = adapter.create
   function adapter.create(parent, options)
@@ -92,7 +92,7 @@ local function editor(rows, warnings)
     return engine.store:set(detail_path, detail_model.project(updated, warnings or {}))
   end
   view:rows(rows)
-  mount_editor(engine, host)
+  mount_editor(engine, host, width)
   return view
 end
 
@@ -112,7 +112,249 @@ local function with_commands(commands, run)
   if not ok then error(err, 0) end
 end
 
+local function with_three_blocks(legacy, run)
+  local filters = require('prototypes.filters')
+  local force = { name = 'crew', platforms = {}, get_logistic_groups = function() return {} end }
+  local platform = { index = 7, valid = true, scheduled_for_deletion = 0, hub = { valid = true, force = force }, force = force }
+  force.platforms[7] = platform
+  local function row()
+    return detail_model.build(platform, { contents = {}, incoming = {} }).assignments[1]
+  end
+  local view, dialogs = nil, {}
+  local saved_storage, saved_settings = storage, settings
+  local ok, err = pcall(with_commands, {
+    refresh_force = function() view:rows({ row() }) end,
+    mount_group = function(_, props) dialogs.group = props end,
+  }, function(player)
+    player.force = force
+    settings = { global = { [filters.SETTING] = { value = false } } }
+    local record = { id = 1, name = 'Order', kind = 'reserve', from = {}, to = {}, items = {}, blocks = { {}, {}, {} } }
+    if legacy then
+      storage = { v2 = { [7] = { filters = { record } } } }
+    else
+      storage = { v2_block_serial = 30 }
+      assert_eq(filters.set(platform, record), 1)
+    end
+    view = editor({ row() })
+    run(view, player, dialogs)
+  end)
+  storage, settings = saved_storage, saved_settings
+  if not ok then error(err, 0) end
+end
+
+local function assert_reorder_target(header, grip_name, expected)
+  local grip = header.children[4]
+  assert_eq(#header.children, 5)
+  assert_eq({ header.direction, header.raise_hover_events }, { 'horizontal', true })
+  assert_eq({ grip.name, grip.type, grip.style.name }, { grip_name, 'flow', 'shm_ol_reorder_grip_flow' })
+  for _, field in ipairs({ 'card', 'assignment', 'reorder_kind', 'block', 'block_guard' }) do
+    assert_eq(header.tags[field], expected[field], field)
+    assert_eq(grip.tags[field], expected[field], field)
+  end
+  assert_nil(header.tags.reorder_grip)
+  for _, child in ipairs(header.children) do
+    assert_true(child.raise_hover_events)
+    assert_eq(child.tags.reorder_grip == true, child == grip)
+  end
+  assert_true(grip.enabled ~= false and not grip.ignored_by_interaction)
+end
+
 describe('Orbital assignment editor', function()
+  it('uses a zero-spacing grip and a lifted frame with the game’s dark inset background', function()
+    local dark = { base = { center = 'game inset' }, shadow = 'inner shadow' }
+    local styles = { draggable_space = { graphical_set = {} }, inside_deep_frame = { graphical_set = dark } }
+    local environment = { data = { raw = { ['gui-style'] = { default = styles } } } }
+    local path = assert(package.searchpath('src.gui.styles', package.path))
+    assert(loadfile(path, 't', environment))()
+    assert_eq(styles.shm_ol_reorder_grip.type, 'button_style')
+    local grip = styles.shm_ol_reorder_grip_flow
+    assert_eq(grip.type, 'vertical_flow_style')
+    assert_eq(grip.vertical_spacing, 0)
+    assert_eq(styles.shm_ol_reorder_card.graphical_set, { base = dark.base })
+  end)
+
+  it('keeps both grips before their trash buttons even for a single long name, while renaming or with the group off', function()
+    local row = assignment(42)
+    row.name = string.rep('Assignment ', 50)
+    row.caption = row.name
+    local block = row.blocks[1]
+    block.group, block.active = string.rep('Group ', 80), false
+    block.guard = { group = block.group, token = 9 }
+    local group_help = { 'shm-orbital-logistics.block-group-tooltip' }
+    for _, width in ipairs({ 532, 732 }) do
+      local view = editor({ row }, nil, width)
+      local header = view:find('shm_ol_assignment_row_7_42')
+      local left = header.children
+      assert_reorder_target(header, 'shm_ol_assignment_grip_7_42', { reorder_kind = 'assignment', card = 7, assignment = 42 })
+      assert_eq({ left[1].name, left[2].name, left[3].name, left[5].style.name },
+        { 'shm_ol_assignment_name_7_42', 'shm_ol_assignment_kind_7_42', 'shm_ol_assignment_pencil_7_42', 'red_slot_button' })
+      local grip = left[4]
+      assert_eq(grip.style.size, 24)
+      local name_width = left[1].style.width
+      local buttons = left[2].style.size + left[3].style.size + left[4].style.size + left[5].style.size
+      assert_eq(name_width + buttons + 4 * header.style.horizontal_spacing, header.style.width)
+
+      local group = view:find('shm_ol_v2_block_7_42_1')
+      local right = group.children
+      assert_reorder_target(group, 'shm_ol_v2_block_grip_7_42_1',
+        { reorder_kind = 'block', card = 7, assignment = 42, block = 1, block_guard = block.guard })
+      assert_eq({ right[1].type, right[2].caption, right[3].name, right[5].style.name },
+        { 'checkbox', block.group, 'shm_ol_v2_block_pencil_7_42_1', 'red_slot_button' })
+      assert_eq(right[2].tooltip, { '', block.group, '\n', group_help })
+      assert_eq({ right[4].style.minimal_width, right[4].style.horizontally_stretchable }, { 24, true })
+      assert_true(right[2].style.single_line)
+      assert_eq(right[1].style.width + right[2].style.maximal_width + right[3].style.size + right[4].style.minimal_width
+        + right[5].style.size + 4 * group.style.horizontal_spacing, group.style.width)
+
+      with_commands({ focus = function() end }, function()
+        view:send('shm_ol_assignment_pencil_7_42')
+        assert_eq({ header.children[1].type, header.children[1].style.width }, { 'textfield', name_width })
+        assert_true(header.children[4] == grip)
+      end)
+      view:rows({ assignment(42) })
+      assert_eq(view:find('shm_ol_v2_block_name_7_42_1').tooltip, group_help)
+    end
+  end)
+
+  it('keeps the physical block index, guard and native grip when blocks change display order', function()
+    local row = assignment(42)
+    local first = row.blocks[1]
+    first.guard = { group = '' }
+    local other = { index = 2, group = 'Iron', guard = { token = 81 }, active = true, items = {}, live = {} }
+    row.blocks[2] = other
+    local view = editor({ row })
+    local grip = view:find('shm_ol_v2_block_grip_7_42_2')
+    row.blocks = { other, first }
+    view:rows({ row })
+    assert_true(view:find('shm_ol_v2_block_grip_7_42_2') == grip)
+    assert_reorder_target(grip.parent, grip.name,
+      { reorder_kind = 'block', card = 7, assignment = 42, block = 2, block_guard = { group = 'Iron', token = 81 } })
+    assert_reorder_target(view:find('shm_ol_v2_block_7_42_1'), 'shm_ol_v2_block_grip_7_42_1',
+      { reorder_kind = 'block', card = 7, assignment = 42, block = 1, block_guard = { group = '', token = -1 } })
+    local block_body = grip.parent.parent
+    assert_eq({ block_body.name, block_body.tags.block }, { 'shm_ol_v2_block_body_7_42_81', 2 })
+    assert_nil(block_body.tags.reorder_kind)
+    assert_true(block_body.parent.children[2] == block_body)
+  end)
+
+  it('deletes A through its trash after moving C onto A and keeps the remaining block instances through two index shifts', function()
+    for _, legacy in ipairs({ false, true }) do
+      with_three_blocks(legacy, function(view, player, dialogs)
+        local function header(index) return assert(view:find('shm_ol_v2_block_7_1_' .. index)) end
+        local a, b, c = header(1).parent, header(2).parent, header(3).parent
+        local function order()
+          local indices = {}
+          for _, sibling in ipairs(c.parent.children) do
+            if sibling.tags.block then indices[#indices + 1] = sibling.tags.block end
+          end
+          return indices
+        end
+        local c_guard = header(3).tags.block_guard
+        assert_eq(c_guard.token, legacy and -3 or 33)
+        assert_eq(order(), { 1, 2, 3 })
+        local trash_a = view:find('shm_ol_v2_block_trash_7_1_1')
+        local old_trash_b = view:find('shm_ol_v2_block_trash_7_1_2')
+        view:send('shm_ol_v2_block_pencil_7_1_2')
+        local popup = assert(dialogs.group)
+        assert_true(apply.block_move(player, 7, 1, 3, c_guard, 1, header(1).tags.block_guard))
+        assert_eq(order(), { 3, 1, 2 })
+        assert_true(view:find(trash_a.name) == trash_a)
+        view:send(trash_a.name)
+        assert_eq(order(), { 2, 1 })
+        assert_false(a.valid)
+        assert_true(header(1).parent == b and header(2).parent == c)
+        assert_eq(header(2).tags.block_guard, c_guard)
+        assert_false(view.engine:dispatch('on_gui_click', { element = old_trash_b, player_index = 1 }))
+        assert_false(apply.group_set(player, 7, 1, popup.block, '', false, popup.block_guard, popup.groups))
+        view:send('shm_ol_v2_block_trash_7_1_1')
+        assert_eq(order(), { 1 })
+        assert_false(b.valid)
+        assert_true(header(1).parent == c)
+        assert_eq(header(1).tags.block_guard, c_guard)
+      end)
+    end
+  end)
+
+  it('releases cached physical body names before restoring a token that needs a sibling’s old name', function()
+    local row = assignment(1)
+    row.blocks[1].guard = { group = '', token = 2 }
+    row.blocks[2] = { index = 2, guard = { group = '', token = 3 }, active = true, items = {}, live = {} }
+    local view = editor({ row })
+    local saved = view.engine.state
+    local owner = saved.instances[view:find('shm_ol_assignment_config_7').tags.shm_gui_engine.id]
+    owner.cache.version = 1
+    local groups = owner.view.children[2]
+    for _, link in ipairs(groups.children) do
+      if link.kind == 'component' then
+        local group = saved.instances[link.id]
+        local block = group.props.block
+        local name = 'shm_ol_v2_block_body_7_1_' .. block.index
+        link.key, group.key = 'number:' .. block.guard.token, block.guard.token
+        group.view.options.name, group.view.element.name = name, name
+        group.props.body_name, group.props.block_guard, group.cache.version = nil, nil, 3
+      end
+    end
+    local restored = gui.new(saved, view.engine.store:get({}), view.adapter)
+    restored:refresh()
+    for _, block in ipairs(row.blocks) do
+      local body = view:find('shm_ol_v2_block_7_1_' .. block.index).parent
+      assert_eq(body.name, 'shm_ol_v2_block_body_7_1_' .. block.guard.token)
+      assert_eq(body.tags.block, block.index)
+    end
+  end)
+
+  it('pins the displayed assignment separately for both players when the first row or the fallback moves', function()
+    local first, second, third = assignment(42), assignment(3), assignment(17)
+    local view = editor({ first, second, third })
+    local _, other_host = fake.new(2)
+    mount_editor(view.engine, other_host)
+    local pane_name = 'shm_ol_v2_group_add_7_42'
+    local pane, other_pane = view:find(pane_name), find(other_host, pane_name)
+    assert(pane and other_pane)
+    view:rows({ second, third, first })
+    assert_true(view:find(pane_name) == pane)
+    assert_true(find(other_host, pane_name) == other_pane)
+    assert_true(view.engine:dispatch('on_gui_click', { element = find(other_host, 'shm_ol_assignment_name_7_3'), player_index = 2 }))
+    view:rows({ third, second, first })
+    assert_true(view:find(pane_name) == pane)
+    assert_true(find(other_host, 'shm_ol_assignment_name_7_3').toggled)
+    view:rows({ third, second })
+    local fallback = assert(view:find('shm_ol_v2_group_add_7_17'))
+    view:rows({ second, third })
+    assert_true(view:find('shm_ol_v2_group_add_7_17') == fallback)
+    assert_true(find(other_host, 'shm_ol_v2_group_add_7_3') ~= nil)
+  end)
+
+  it('restores a cached version-three card and mode even when the first publication already reorders it', function()
+    for _, legacy_selection in ipairs({ {}, { id = 80, mode = 'kind' }, { id = 3, mode = 'name' } }) do
+      local first, other = assignment(3), assignment(17)
+      local view = editor({ first, other })
+      local saved = view.engine.state
+      local root = saved.instances[view.engine:find_window('editor')]
+      root.state.selection, root.cache.state.selection, root.cache.version = legacy_selection, legacy_selection, 3
+      local pane = root.view.children[1].children[2]
+      local link = pane.children[1]
+      local saved_editor = saved.instances[link.id]
+      saved_editor.key, saved_editor.outputs, link.key = first.index, {}, 'number:' .. first.index
+
+      local restored = gui.new(saved, view.engine.store:get({}), view.adapter)
+      assert_eq(root.state.selection, legacy_selection, 'attaching a save must not mutate it')
+      if not legacy_selection.id then
+        restored:refresh()
+        assert_eq(root.state.selection, { id = first.index, pinned = true })
+      end
+      restored.store:set(model.row_ref('crew', 7, 'detail').path, detail_model.project({ other, first }, {}))
+      local mode = legacy_selection.id == first.index and legacy_selection.mode or nil
+      assert_eq(root.state.selection, { id = first.index, pinned = true, mode = mode })
+      if mode then
+        assert_true(view:find('shm_ol_assignment_edit_7_3') ~= nil)
+      else
+        assert_true(view:find('shm_ol_assignment_name_7_3').toggled)
+      end
+      assert_true(view:find('shm_ol_v2_group_add_7_3') ~= nil)
+    end
+  end)
+
   it('mounts only the open row mode and retains the native textfield through typing without rewriting it, refresh and reorder', function()
     local first, other = assignment(3), assignment(42, 'depot')
     local view = editor({ first, other })

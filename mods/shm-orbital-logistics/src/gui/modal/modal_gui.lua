@@ -6,6 +6,7 @@ local model = require('src.gui.model')
 local apply = require('src.gui.modal.shared.apply')
 local pipette = require('src.gui.modal.shared.pipette')
 local drag = require('src.gui.modal.shared.drag')
+local reorder = require('src.gui.modal.shared.reorder')
 local hover = require('src.gui.modal.shared.hover')
 
 local function dismiss_inputs(player_index)
@@ -27,6 +28,7 @@ local Modal = {
   },
   actions = {
     close = function(ctx)
+      reorder.cancel(ctx.player_index, false)
       dismiss_inputs(ctx.player_index)
       ctx:close()
       local player = game.get_player(ctx.player_index)

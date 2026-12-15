@@ -1,5 +1,5 @@
 local filters = require('prototypes.filters')
-local model = require('src.gui.model')
+local engine_api = require('src.gui.engine')
 local guard = require('src.gui.events.guard')
 
 local function handle(event)
@@ -9,7 +9,7 @@ local function handle(event)
   local name = force and force.name
   local marked = filters.on_slot_changed(event)
   if name and (marked or filters.on_group_changed(event)) then
-    model.refresh_watched(name)
+    engine_api.refresh_assignments(name)
   end
 end
 

@@ -1,11 +1,13 @@
 local engine_api = require('src.gui.engine')
 local open_button = require('src.gui.btn-modal-open.button')
 local drag = require('src.gui.modal.shared.drag')
+local reorder = require('src.gui.modal.shared.reorder')
 local apply = require('src.gui.modal.shared.apply')
 local pipette = require('src.gui.modal.shared.pipette')
 local guard = require('src.gui.events.guard')
 
 local function handle(event)
+  if reorder.click(event) then return end
   local element = event.element
   if element and element.valid and element.name == open_button.NAME then
     local player = game.get_player(event.player_index)

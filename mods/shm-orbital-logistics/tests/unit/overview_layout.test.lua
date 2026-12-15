@@ -39,19 +39,21 @@ describe('overview window geometry', function()
     end
   end)
 
-  it('detail cards stack on a narrowed window and share the row above the threshold', function()
-    local narrow = layout.detail_columns(532)
-    assert(narrow.below == true and narrow.list == 532 and narrow.pane == 532)
-    local normal = layout.detail_columns(732)
-    assert(normal.below == nil and normal.list + layout.SECTION_GAP + normal.pane == 732)
-    assert(normal.list >= 240 and normal.list <= layout.DETAIL_LIST)
-  end)
-
-  it('a filter row keeps room for its name beside the three square buttons', function()
-    local inner = 240 - 2 * layout.CARD_PADDING
-    local name = inner - 3 * layout.KIND_BUTTON - 2 * layout.GAP
-    assert(name >= layout.KIND_BUTTON * 2, 'filter name is too narrow: ' .. name)
-    assert(layout.HEADER_BUTTON < layout.KIND_BUTTON, 'the header button is smaller than a row button')
+  it('fits a 328-pixel list, its gap and the editor inside the padded card, stacking at the same breakpoint', function()
+    assert_eq(layout.detail_columns(layout.widths(560).cards), { width = 516, below = true, list = 516, pane = 516 })
+    assert_eq(layout.detail_columns(layout.widths(760).cards), { width = 716, list = 328, pane = 380 })
+    for window = 560, 1100 do
+      local card = layout.widths(window).cards
+      local columns = layout.detail_columns(card)
+      assert_eq(columns.width + 2 * layout.CARD_PADDING, card)
+      if card < 728 then
+        assert_true(columns.below)
+        assert_eq({ columns.list, columns.pane }, { columns.width, columns.width })
+      else
+        assert_nil(columns.below)
+        assert_eq(columns.list + layout.SECTION_GAP + columns.pane, columns.width)
+      end
+    end
   end)
 
   it('window size takes 55 percent of the screen up to 1100 and passes an absent screen through', function()
@@ -61,6 +63,20 @@ describe('overview window geometry', function()
     assert_eq(layout.window(4000, 1000), { width = 1100, height = 820 })
     assert_eq(layout.window(2000, 800), { width = 1100, height = 656 })
     assert_eq(layout.window(1920, 1080), { width = 1056, height = 885 })
+  end)
+
+  it('fits a fixed lower half and a stretching upper half in each native grip band at quarter scales', function()
+    local pairs = layout.REORDER_GRIP / (2 * layout.REORDER_BAND)
+    assert_eq(pairs, 6)
+    for quarter = 3, 10 do
+      local scale = quarter / 4
+      local height = layout.REORDER_GRIP * scale
+      local per_pair = height / pairs
+      local lower = math.floor(layout.REORDER_BAND * scale + 0.5)
+      assert_eq(per_pair, math.floor(per_pair))
+      assert_true(lower > 0 and per_pair - lower > 0)
+      assert_eq(pairs * per_pair, height)
+    end
   end)
 
   it('a long loop shows three stops on each side of the centre, fewer only on a narrow header', function()

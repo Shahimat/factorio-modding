@@ -32,16 +32,16 @@ local function name_of(value)
   return type(value) == 'string' and value or value and value.name
 end
 
-local function sorted_names(set)
-  local names = {}
-  for name in pairs(set or {}) do
-    names[#names + 1] = name
+local function sorted_keys(set)
+  local keys = {}
+  for key in pairs(set or {}) do
+    keys[#keys + 1] = key
   end
-  table.sort(names)
-  return names
+  table.sort(keys)
+  return keys
 end
 
-filters.sorted_names = sorted_names
+filters.sorted_names = sorted_keys
 
 function filters.req_role(place)
   return 'req_' .. place
@@ -90,10 +90,15 @@ local function managed()
   return storage.v2
 end
 
+local function empty_next_id(platform)
+  local counters = storage.v2_empty_next_ids
+  return counters and counters[platform.index] or 1
+end
+
 local function registry_entry(platform)
   local registry = managed()
   registry[platform.index] = registry[platform.index] or {
-    next_id = 1, filters = {}, sections = {}, applied_location = false, links = 0,
+    next_id = empty_next_id(platform), filters = {}, sections = {}, applied_location = false, links = 0,
   }
   return registry[platform.index]
 end
@@ -124,7 +129,7 @@ end
 
 function filters.next_id(platform)
   local entry = entry_of(platform)
-  if not entry then return 1 end
+  if not entry then return empty_next_id(platform) end
   if entry.next_id then return entry.next_id end
   local n = 1
   for id in pairs(entry.filters) do
@@ -145,6 +150,45 @@ function filters.list(platform)
   end
   table.sort(list, function(a, b) return a.id < b.id end)
   return list
+end
+
+local function assignment_order(entry, read_only)
+  if entry.assignment_order then return entry.assignment_order end
+  local order = sorted_keys(entry.filters)
+  if not read_only then entry.assignment_order = order end
+  return order
+end
+
+function filters.editor_assignments(platform)
+  local entry = entry_of(platform)
+  if not entry then return EMPTY, EMPTY end
+  return assignment_order(entry), entry.filters
+end
+
+function filters.reorder_source(platform, id, with_assignment_order)
+  local entry = entry_of(platform)
+  local filter = entry and entry.filters[id]
+  if filter and with_assignment_order then return filter, assignment_order(entry, true) end
+  return filter
+end
+
+local function position_of(order, id)
+  for position, current in ipairs(order) do
+    if current == id then return position end
+  end
+end
+
+function filters.assignment_move(platform, source_id, target_id)
+  local entry = entry_of(platform)
+  if source_id == target_id or not entry or not entry.filters[source_id] or not entry.filters[target_id] then
+    return false
+  end
+  local order = assignment_order(entry)
+  local from, to = position_of(order, source_id), position_of(order, target_id)
+  if not from or not to then return false end
+  table.remove(order, from)
+  table.insert(order, to, source_id)
+  return true, 'platform'
 end
 
 function filters.blocks_of(filter)
@@ -186,7 +230,10 @@ end
 function filters.copy_blocks(filter)
   local blocks = {}
   for index, block in ipairs(filters.blocks_of(filter)) do
-    local copy = { group = block.group, active = block.active ~= false, token = block.token or -index }
+    local copy = {
+      group = block.group, active = block.active ~= false,
+      token = block.token or -index, editor_position = block.editor_position,
+    }
     if not block.group then
       copy.items = copy_entries(block.items)
     elseif block.snapshot then
@@ -470,11 +517,11 @@ function filters.transport_gives(filter, location)
 end
 
 function filters.intake_planets(filter, planets)
-  local names = sorted_names(filter.from)
+  local names = sorted_keys(filter.from)
   if #names > 0 then
     return names
   end
-  return sorted_names(planets)
+  return sorted_keys(planets)
 end
 
 function filters.needs_deficit(filter, location)
@@ -569,7 +616,7 @@ function filters.transition(previous, filter)
   local moves = {}
   local before = previous and filters.written_roles(filters.compile(previous, filters.all_planets())) or {}
   local after = filters.written_roles(filters.compile(filter, filters.all_planets()))
-  for _, role in ipairs(sorted_names(before)) do
+  for _, role in ipairs(sorted_keys(before)) do
     if not after[role] then
       moves[role] = 'drop'
     end
@@ -1242,6 +1289,18 @@ function filters.apply_hold(platform, filter)
   end
 end
 
+local function copy_block_positions(source, blocks)
+  local order = {}
+  for index, block in ipairs(source) do
+    local position = block.editor_position or index
+    if not blocks[position] or order[position] then return end
+    order[position] = index
+  end
+  for position, index in ipairs(order) do
+    blocks[index].editor_position = position
+  end
+end
+
 local function store(platform, input, keep_tokens)
   if not filters.KINDS[input.kind] then
     return nil
@@ -1252,13 +1311,26 @@ local function store(platform, input, keep_tokens)
   filter.id = filter.id or next_id
   entry.next_id = math.max(next_id, filter.id + 1)
   local previous = entry.filters[filter.id]
+  local copied_layout = false
   for index, block in ipairs(filter.blocks) do
-    local token = keep_tokens and input.blocks[index].token
+    local source = input.blocks and input.blocks[index]
+    local token = keep_tokens and source.token
     if not token then
       storage.v2_block_serial = (storage.v2_block_serial or 0) + 1
       token = storage.v2_block_serial
     end
     block.token = token
+    if keep_tokens then
+      block.editor_position = source.editor_position
+    elseif source and source.editor_position then
+      copied_layout = true
+    end
+  end
+  if copied_layout then copy_block_positions(input.blocks, filter.blocks) end
+  if not previous then
+    local order = assignment_order(entry)
+    order[#order + 1] = filter.id
+    if storage.v2_empty_next_ids then storage.v2_empty_next_ids[platform.index] = nil end
   end
   entry.filters[filter.id] = filter
   count_links(entry)
@@ -1461,13 +1533,13 @@ function filters.write(platform, filter, previous)
   prepare(hub, platform.index, entry)
   local plan = filters.compiled(filter)
   local moves = filters.transition(previous, filter)
-  for _, role in ipairs(sorted_names(moves)) do
+  for _, role in ipairs(sorted_keys(moves)) do
     if moves[role] == 'drop' then
       remove_role_sections(hub, platform.index, (previous or filter).id, role)
     end
   end
   local broken = nil
-  for _, role in ipairs(sorted_names(plan)) do
+  for _, role in ipairs(sorted_keys(plan)) do
     local section, _, problem = write_section(hub, platform.index, filter, plan[role], entry)
     if not section or problem then
       broken = broken or {}
@@ -1553,9 +1625,38 @@ function filters.block_add(platform, id)
   return write_blocks(platform, id, blocks)
 end
 
+local function move_block_positions(blocks, from, to)
+  for index, block in ipairs(blocks) do
+    local position = block.editor_position or index
+    if position == from then
+      position = to
+    elseif from < position and position <= to then
+      position = position - 1
+    elseif to <= position and position < from then
+      position = position + 1
+    end
+    block.editor_position = position
+  end
+end
+
+local function guarded_block(platform, id, index, guard)
+  return type(guard) == 'table' and guard.token ~= nil and filters.block(platform, id, index, guard)
+end
+
+function filters.block_move(platform, id, source_index, source_guard, target_index, target_guard)
+  if source_index == target_index then return false end
+  local source = guarded_block(platform, id, source_index, source_guard)
+  local target = guarded_block(platform, id, target_index, target_guard)
+  if not source or not target then return false end
+  move_block_positions(assignment(platform, id).blocks,
+    source.editor_position or source_index, target.editor_position or target_index)
+  return true, 'platform'
+end
+
 function filters.block_remove(platform, id, index)
   if not filters.block(platform, id, index) then return false end
   local blocks = filters.copy_blocks(assignment(platform, id))
+  move_block_positions(blocks, blocks[index].editor_position or index, #blocks)
   table.remove(blocks, index)
   return write_blocks(platform, id, blocks)
 end
@@ -1789,6 +1890,9 @@ function filters.remove(platform, id)
     remove_filter_sections(platform.hub, platform.index, filter)
   end
   forget_sections(platform.index, id)
+  local position = entry.assignment_order and position_of(entry.assignment_order, id)
+  if position then table.remove(entry.assignment_order, position) end
+  entry.next_id = entry.next_id or filters.next_id(platform)
   entry.filters[id] = nil
   count_links(entry)
   local notices = platform_notices(platform)
@@ -1888,6 +1992,7 @@ local function rediscover(platform, entry)
     top = math.max(top, id + 1)
   end
   entry.next_id = top
+  entry.assignment_order = nil
   entry.links, entry.group_counts = 0, nil
   group_holders.sync(platform, nil)
 end
@@ -1939,13 +2044,19 @@ function filters.migrate()
       end
     end
   end
+  local empty_next_ids
   for index, entry in pairs(registry) do
     if next(entry.filters) == nil then
+      if (entry.next_id or 1) > 1 then
+        empty_next_ids = empty_next_ids or {}
+        empty_next_ids[index] = entry.next_id
+      end
       registry[index] = nil
     else
       entry.applied_location = false
     end
   end
+  storage.v2_empty_next_ids = empty_next_ids
   group_holders.prune(registry)
 end
 

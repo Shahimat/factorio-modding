@@ -103,6 +103,10 @@ const PROFILES: Record<ScenarioName, Profile> = {
       'located:pipette-replace', 'input:pipette-replace',
       'located:pipette-release', 'input:pipette-release',
       'located:pipette-unknown', 'input:pipette-unknown',
+      'located:reorder-collapse-plain', 'input:reorder-collapse-plain', 'located:reorder-expand', 'input:reorder-expand',
+      'located:reorder-select', 'input:reorder-select', 'located:reorder-narrow', 'input:reorder-narrow',
+      'located:select-trash-case', 'input:select-trash-case',
+      'located:trash-physical-a', 'input:trash-physical-a', 'located:return-to-long-group', 'input:return-to-long-group',
       'result', 'capture-request:after', 'capture:after', 'complete'],
   },
 };

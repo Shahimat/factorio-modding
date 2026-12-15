@@ -77,18 +77,19 @@ function detail_model.restore_row(row, force_name)
   row.force_name, row.place_options = force_name, {}
   for _, name in ipairs(row.from_names or {}) do include_place(row.place_options, name) end
   for _, name in ipairs(row.to_names or {}) do include_place(row.place_options, name) end
-  for index, block in ipairs(row.blocks or {}) do block.guard = filters.block_guard(block, index) end
+  for position, block in ipairs(row.blocks or {}) do
+    block.index = block.index or position
+    if not block.guard or block.guard.token == nil then
+      block.guard = filters.block_guard(block, block.index)
+    end
+  end
 end
 
 local function assignment_rows(platform, snap, planet_supplies)
-  local assignments = filters.list(platform)
-  local by_id = {}
+  local order, by_id = filters.editor_assignments(platform)
   local rows = {}
-  for _, filter in ipairs(assignments) do
-    by_id[filter.id] = filter
-  end
-  for _, filter in ipairs(assignments) do
-    local id = filter.id
+  for _, id in ipairs(order) do
+    local filter = by_id[id]
     local incoming = 0
     for _, quota in ipairs(filter.items) do
       incoming = incoming + (snap.incoming[item.key_of(quota)] or 0)
@@ -136,7 +137,7 @@ local function assignment_rows(platform, snap, planet_supplies)
           }
         end
       end
-      blocks[index] = {
+      blocks[block.editor_position or index] = {
         index = index,
         guard = filters.block_guard(block, index),
         group = block.group,
