@@ -29,6 +29,7 @@ local renamed_caption
 local transport_status
 local interim = {}
 local amount_location
+local rejected_at
 
 local planet_view
 local hub_view
@@ -477,15 +478,51 @@ local function put_slot(value, name, minimum, source)
   value.set_slot(1, {value = {type = "item", name = name, quality = "normal", comparator = "="}, min = minimum, request_from = source})
 end
 
-local function edit_filter(player, index, id, patch)
-  local filter = assert(registry_assignment(probe(), index, id), "Filter is not registered")
-  remote.call("shm-orbital-ui-tests", "debug_assignment", player.index, index, {
-    id = id,
-    name = patch.name or filter.name,
-    kind = patch.kind or filter.kind,
-    source = filter.source,
-    items = filter.items,
-  })
+local function check_shared_quotas(player)
+  local adapter = "shm-orbital-ui-tests"
+  local row = card(player, platform)
+  local function put(id, block, items)
+    remote.call(adapter, "debug_board_set", player.index, platform.index, id, block, items)
+  end
+  local function click_control(name)
+    assert(remote.call(adapter, "debug_click", player.index, name), "Control did not handle the click: " .. name)
+  end
+  local function check_slot(phase, id, block, pos, minimum, total, lines)
+    local board = "shm_ol_v2_quota_" .. platform.index .. "_" .. id .. "_" .. block
+    local subject = phase .. ": iron in assignment " .. id .. ", group " .. block .. ", slot " .. pos
+    local slot = board_slot(row, board, pos)
+    local shared
+    for _, part in ipairs(slot and slot.tooltip or {}) do
+      if type(part) == "table" and part[1] == OWNER .. ".board-shared-target" then shared = part end
+    end
+    local caption = find(row, board .. "__count_" .. pos)
+    check(interim, subject .. " shows its local minimum, the hub target and each contribution",
+      minimum .. "/" .. total .. "/" .. lines,
+      shared and caption and caption.caption .. "/" .. shared[2] .. "/" .. tooltip_text(shared[3]) or "<missing>")
+    check(interim, subject .. " is red with only 100 plates on the hub",
+      "red_slot_button", slot and slot.style.name or "<missing>")
+    check(interim, subject .. " is accepted without a warning", true, find(row, "shm_ol_assignment_notice") == nil)
+  end
+  put(1, 2, {{name = "iron-plate", min = 37, pos = 3}})
+  check_slot("Two groups in one assignment", 1, 2, 3, 37, 137, "Iron renamed — 137\n")
+  local other = registry_assignment(probe(), platform.index, 2)
+  local original = other.blocks[1].items
+  check(interim, "the second contributor is a planet-fed transport from Nauvis delivering to either recipient",
+    "transport/nauvis/planet/any", table.concat({other.kind, other.from, other.source, other.sink}, "/"))
+  put(2, 1, {original[1], {name = "iron-plate", min = negative and 12 or 11, pos = 2}})
+  local lines = "Iron renamed — 137\nCopper — 11\n"
+  local phase = "Two compatible assignments"
+  check_slot(phase, 1, 1, 1, 100, 148, lines)
+  check_slot(phase, 1, 2, 3, 37, 148, lines)
+  click_control("shm_ol_v2_quota_" .. platform.index .. "_1_2__slot_3")
+  local field = find(player.gui.screen.shm_ol_amount, "shm_ol_amount_value")
+  check(interim, "the amount window edits the selected slot's 37, not the hub's 148", "37", field and field.text or "<missing>")
+  remote.call(adapter, "debug_close_amount", player.index)
+  click_control("shm_ol_assignment_name_" .. platform.index .. "_2")
+  check_slot(phase, 2, 1, 2, 11, 148, lines)
+  put(2, 1, original)
+  click_control("shm_ol_assignment_name_" .. platform.index .. "_1")
+  put(1, 2, {})
 end
 
 local function placed_items(player)
@@ -864,6 +901,65 @@ scenario.actions = {
     check_stock_lines(interim, "the same native slot shows the new hub balance", board_slot(row, name, 2), "100", "0", "31")
     assert(planet_stock.remove{name = "iron-plate", quality = "normal", count = 17} == 17)
   end},
+  {id = "add", locate_at = 365, click_at = 385, element = function(player)
+    return element(player, "shm_ol_assignment_add_" .. platform.index)
+  end, after = function(player)
+    local row = card(player, platform)
+    check(interim, "the add button lists the new filter at once", 3, assignment_row_count(row, platform.index))
+    check(interim, "adding to a nonempty list selects the newly created assignment", true,
+      element(player, "shm_ol_assignment_name_" .. platform.index .. "_3").toggled)
+    check(interim, "the add button registers an empty filter without hub sections",
+      "1 reserve hold|1 reserve req nauvis|2 depot hold|2 depot req nauvis", marks_of(platform))
+    local added = registry_assignment(probe(), platform.index, 3)
+    check(interim, "a new filter starts with one inline block", "1/true",
+      #added.blocks .. "/" .. tostring(added.blocks[1].active))
+    remote.call("shm-orbital-ui-tests", "debug_board_pick", player.index, platform.index, 3, 1, "steel-plate", 1, 600, 300)
+    check(interim, "the first refused steel pick shows its warning on the selected reserve", true,
+      find(row, "shm_ol_assignment_notice") ~= nil)
+  end},
+  {id = "reject-depot-item", locate_at = 425, click_at = 445, element = function(player)
+    local inventory = player.character.get_main_inventory()
+    assert(inventory.insert{name = "steel-plate", count = 1} == 1)
+    assert(player.pipette(prototypes.item["steel-plate"], "normal", true))
+    return board_slot(card(player, platform), "shm_ol_v2_quota_" .. platform.index .. "_3_1", 1)
+  end, hooks = {
+    [2242] = function(player)
+      local notice = find(card(player, platform), "shm_ol_assignment_notice")
+      local age = rejected_at and game.tick - rejected_at
+      check(interim, "the rejection is still visible just before the deadline measured from the pick", true,
+        age ~= nil and age > 1790 and age < 1800 and notice ~= nil and notice.visible)
+    end,
+    [2249] = function(player)
+      local row = card(player, platform)
+      local age = rejected_at and game.tick - rejected_at
+      check(interim, "the rejection disappears from the still-open reserve without another click", true,
+        age ~= nil and age >= 1800 and age < 1810 and find(row, "shm_ol_assignment_notice") == nil
+          and element(player, "shm_ol_assignment_name_" .. platform.index .. "_3").toggled)
+      check(interim, "the reserve's working status survives notice expiry", "shm-orbital-logistics.state-reserve-planet", status_key(row))
+    end,
+  }, after = function(player)
+    local notice = find(card(player, platform), "shm_ol_assignment_notice")
+    local colour = notice and notice.style.font_color
+    check(interim, "pasting steel from the depot into the reserve shows the rejection in its open card", true,
+      notice ~= nil and notice.visible and notice.caption[2][1] == "shm-orbital-logistics.warning-rejected"
+        and colour ~= nil and colour.r > 0.99 and colour.g < 0.31 and colour.b < 0.31)
+    local all = helpers.json_to_table(remote.call("shm-orbital-ui-tests", "debug_notices"))[player.force.name] or {}
+    local entries = all[platform.index] or all[tostring(platform.index)] or {}
+    local refusal = entries[3] or entries["3"]
+    rejected_at = refusal and refusal.tick
+    check(interim, "the native paste renews the earlier refusal", true, rejected_at ~= nil and game.tick - rejected_at <= 6)
+    local reason = notice and notice.caption[4]
+    check(interim, "the rejection names the conflicting assignment type", "shm-orbital-logistics.pane-kind",
+      reason and reason[2] and reason[2][1] or "<missing>")
+    local refused = registry_assignment(probe(), platform.index, 3)
+    check(interim, "the refused paste keeps the reserve and its physical block empty", "0/0",
+      #refused.items .. "/" .. #refused.blocks[1].items)
+    check(interim, "a refused paste does not open the amount window", true, player.gui.screen.shm_ol_amount == nil)
+    check(interim, "the refused paste writes no section", "1 reserve hold|1 reserve req nauvis|2 depot hold|2 depot req nauvis",
+      marks_of(platform))
+    player.clear_cursor()
+    assert(player.character.get_main_inventory().remove{name = "steel-plate", count = 1} == 1)
+  end},
   {id = "select-depot", locate_at = 560, click_at = 590, hooks = {
     [628] = function(player) depot_tooltip = assignment_tooltip(player, 2) end,
   }, element = function(player)
@@ -955,18 +1051,7 @@ scenario.actions = {
     local filter = registry_assignment(probe(), platform.index, 2)
     check(interim, "the type change keeps the items", "transport/1/steel-plate/50",
       filter.kind .. "/" .. #filter.items .. "/" .. filter.items[1].name .. "/" .. filter.items[1].min)
-  end},
-  {id = "add", locate_at = 1010, click_at = 1030, element = function(player)
-    return element(player, "shm_ol_assignment_add_" .. platform.index)
-  end, after = function(player)
     local seeded = "1 reserve hold|1 reserve req nauvis|2 transport req nauvis"
-    check(interim, "the add button lists the new filter at once", 3, assignment_row_count(card(player, platform), platform.index))
-    check(interim, "adding to a nonempty list selects the newly created assignment", true,
-      element(player, "shm_ol_assignment_name_" .. platform.index .. "_3").toggled)
-    check(interim, "the add button registers an empty filter without hub sections", seeded, marks_of(platform))
-    local added = registry_assignment(probe(), platform.index, 3)
-    check(interim, "a new filter starts with one inline block", "1/true",
-      #added.blocks .. "/" .. tostring(added.blocks[1].active))
     reserve_request, reserve_hold = section_of(platform, 1, "req", "nauvis"), section_of(platform, 1, "hold")
     remote.call("shm-orbital-ui-tests", "debug_slot_writes", hub.unit_number)
     if negative then
@@ -974,24 +1059,19 @@ scenario.actions = {
         {active = true, items = { {name = "copper-plate", min = 51}, {name = "iron-plate", min = 100} }}
       }})
     else
-      edit_filter(player, platform.index, 1, {name = "Iron renamed"})
+      remote.call("shm-orbital-ui-tests", "debug_assignment", player.index, platform.index, {id = 1, name = "Iron renamed"})
     end
     rename_writes = remote.call("shm-orbital-ui-tests", "debug_slot_writes")
     check(interim, "a rename writes no slot of the hub", "0/0", rename_writes.set .. "/" .. rename_writes.clear)
     check(interim, "a rename leaves the sections of the hub as they were", seeded, marks_of(platform))
     check(interim, "a rename keeps the request section in place", true, section_of(platform, 1, "req", "nauvis") == reserve_request)
     check(interim, "a rename keeps the lock section in place", true, section_of(platform, 1, "hold") == reserve_hold)
-    edit_filter(player, platform.index, 1, {kind = "transport"})
+    remote.call("shm-orbital-ui-tests", "debug_assignment", player.index, platform.index, {id = 1, kind = "transport"})
     check(interim, "a kind change removes the lock of the former reserve", "1 transport req nauvis|2 transport req nauvis",
       marks_of(platform))
     check(interim, "a kind change keeps the request section in place", true, section_of(platform, 1, "req", "nauvis") == reserve_request)
     check(interim, "a kind change keeps the item in the request section", '["iron-plate",100,"planet","nauvis"]',
       slot_json(platform, 1, "req", "nauvis", "iron-plate"))
-    remote.call("shm-orbital-ui-tests", "debug_board_set", player.index, platform.index, 3, 1,
-      { {name = "copper-plate", min = 50} })
-    check(interim, "an item kept by another assignment is not added", "0/0",
-      #registry_assignment(probe(), platform.index, 3).items .. "/" .. #registry_assignment(probe(), platform.index, 3).blocks[1].items)
-    check(interim, "the refused pick writes no section", "1 transport req nauvis|2 transport req nauvis", marks_of(platform))
   end},
   {id = "select-first", locate_at = 1100, click_at = 1120, element = function(player)
     return element(player, "shm_ol_assignment_name_" .. platform.index .. "_1")
@@ -1057,9 +1137,22 @@ scenario.actions = {
     check(interim, "the source radio switches the intake to platforms", "platforms",
       registry_assignment(probe(), platform.index, 1).source)
     check(interim, "only the chosen source radio is checked", "false,true,false", source_states(player))
-    check(interim, "platform intake writes no sections for the assignment", "2 transport req nauvis", marks_of(platform))
+    check(interim, "pod-only intake from Nauvis replaces the planet request with a source-orbit lock",
+      "1 transport hold|2 transport req nauvis", marks_of(platform))
+    local lock = section_of(platform, 1, "hold")
+    check(interim, "the source-orbit lock is active on Nauvis while only pods can replenish the transport",
+      true, lock ~= nil and lock.active)
     check_stock_lines(interim, "platform-only intake has no applicable planetary stock",
       board_slot(card(player, platform), "shm_ol_v2_quota" .. block_id, 2), "100", "0", "—")
+    remote.call("shm-orbital-ui-tests", "debug_assignment", player.index, platform.index, {id = 1, from = {}})
+    local filter = registry_assignment(probe(), platform.index, 1)
+    local destinations = element(player, "shm_ol_v2_to_" .. platform.index .. "_1").children
+    local empty_to = #destinations == 1 and destinations[1].type == "choose-elem-button"
+    check(interim, "the unrestricted pod transport has empty From and To lists and allows either recipient",
+      "transport//empty/platforms/any", table.concat({filter.kind, filter.from, empty_to and "empty" or "not empty", filter.source, filter.sink}, "/"))
+    check(interim, "unrestricted pod intake and delivery to either recipient need no section for this transport",
+      "2 transport req nauvis", marks_of(platform))
+    remote.call("shm-orbital-ui-tests", "debug_assignment", player.index, platform.index, {id = 1, from = {nauvis = true}})
   end},
   {id = "source-planets", locate_at = 1370, click_at = 1390, element = function(player)
     return element(player, "shm_ol_v2_source_" .. platform.index .. "_1__1")
@@ -1077,12 +1170,28 @@ scenario.actions = {
       #group.children .. "/" .. table.concat(states, ","))
     check(interim, "the delivery radio switches the transport to platforms", "platforms",
       registry_assignment(probe(), platform.index, 1).sink)
-    check(interim, "the delivery switch leaves the sections of an empty To alone",
-      "1 transport req nauvis|2 transport req nauvis", marks_of(platform))
+    check(interim, "platform-only delivery with empty To keeps both requests and prepares a lock",
+      "1 transport hold|1 transport req nauvis|2 transport req nauvis", marks_of(platform))
+    local lock = section_of(platform, 1, "hold")
+    local request = section_of(platform, 1, "req", "nauvis")
+    check(interim, "the platform-only delivery lock yields to the planet request on the intake orbit",
+      true, lock ~= nil and not lock.active and request ~= nil and request.active)
     local column = group and group.parent and group.parent.parent or nil
     check(interim, "the delivery radio sits in the To column under its picker", "true/true",
       tostring(column ~= nil and find(column, "shm_ol_v2_to_" .. platform.index .. "_1") ~= nil) .. "/"
         .. tostring(column ~= nil and find(column, "shm_ol_v2_from_" .. platform.index .. "_1") == nil))
+  end},
+  {id = "sink-either", locate_at = 1500, click_at = 1520, element = function(player)
+    return element(player, "shm_ol_v2_sink_" .. platform.index .. "_1__3")
+  end, after = function(player)
+    local filter = registry_assignment(probe(), platform.index, 1)
+    local group = element(player, "shm_ol_v2_sink_" .. platform.index .. "_1")
+    check(interim, "the native Either radio restores the planet-fed Nauvis transport before editing groups", "transport/nauvis/planet/any",
+      table.concat({filter.kind, filter.from, filter.source, filter.sink}, "/"))
+    check(interim, "only Either is checked after restoring delivery to both recipients", true,
+      not group.children[1].state and not group.children[2].state and group.children[3].state)
+    check(interim, "restoring Either with empty To removes the lock and leaves both planet requests",
+      "1 transport req nauvis|2 transport req nauvis", marks_of(platform))
   end},
   {id = "amount", locate_at = 1550, click_at = 1570, element = function(player)
     return element(player, "shm_ol_v2_quota" .. block_id .. "__slot_1")
@@ -1206,6 +1315,7 @@ scenario.actions = {
     check(interim, "every group is titled: the linked one by its name, the new one as unassigned",
       "shm_ol_v2_block_name_" .. platform.index .. "_1_1=Iron renamed,shm_ol_v2_block_name_" .. platform.index .. "_1_2=shm-orbital-logistics.block-unassigned",
       table.concat(titles, ","))
+    check_shared_quotas(player)
   end},
   {id = "off", locate_at = 1910, click_at = 1930, element = function(player)
     return element(player, "shm_ol_v2_block_active" .. block_id)
@@ -1248,6 +1358,9 @@ scenario.actions = {
     check(interim, "the refused pick leaves a red notice in the pane of the refused assignment",
       "label/shm-orbital-logistics.warning-rejected", notice and notice.type .. "/" .. tostring(notice.caption[2][1]) or "<missing>")
     check(interim, "the refused assignment still has no items", 0, #registry_assignment(probe(), platform.index, 3).items)
+    if negative then
+      remote.call("shm-orbital-ui-tests", "debug_board_pick", player.index, platform.index, 3, 1, "steel-plate", 1, 600, 300)
+    end
   end},
   {id = "remove", locate_at = 2270, click_at = 2290, element = function(player)
     return element(player, "shm_ol_assignment_trash_" .. platform.index .. "_3")
@@ -1568,13 +1681,14 @@ function scenario.checks(player, observed)
       if event.name == "shm_ol_v2_block_active" .. block_id then
         checkbox_clicks = checkbox_clicks + 1
       elseif event.name ~= "shm_ol_v2_quota_" .. plain.index .. "_1_1__hit_2"
+        and not event.name:match("^shm_ol_v2_quota_" .. platform.index .. "_3_1__slot_1_%d+$")
         and event.name ~= "shm_ol_assignment_pick_" .. platform.index .. "_2_transport" then
         names[#names + 1] = event.name
       end
     end
   end
   check(checks, "native editor clicks before the reorder cases hit real production targets in order", table.concat({
-    "shm_ol_overview_button", "shm_ol_row_toggle",
+    "shm_ol_overview_button", "shm_ol_row_toggle", "shm_ol_assignment_add_" .. platform.index,
     "shm_ol_assignment_name_" .. platform.index .. "_2",
     "shm_ol_v2_supply_" .. platform.index .. "_2__2",
     "shm_ol_v2_proxy_" .. platform.index .. "_2",
@@ -1582,11 +1696,11 @@ function scenario.checks(player, observed)
     "shm_ol_v2_proxy_" .. platform.index .. "_2",
     "shm_ol_assignment_pencil_" .. platform.index .. "_2",
     "shm_ol_assignment_kind_" .. platform.index .. "_2",
-    "shm_ol_assignment_add_" .. platform.index,
     "shm_ol_assignment_name_" .. platform.index .. "_1",
     "shm_ol_v2_source_" .. platform.index .. "_1__2",
     "shm_ol_v2_source_" .. platform.index .. "_1__1",
     "shm_ol_v2_sink_" .. platform.index .. "_1__2",
+    "shm_ol_v2_sink_" .. platform.index .. "_1__3",
     "shm_ol_v2_quota" .. block_id .. "__slot_1",
     "shm_ol_v2_block_pencil" .. block_id,
     "shm_ol_v2_group_add_" .. platform.index .. "_1",

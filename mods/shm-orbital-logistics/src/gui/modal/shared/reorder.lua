@@ -112,6 +112,21 @@ function reorder.cancel_stale(force_name, platform_index)
   end
 end
 
+function reorder.expire_rejections(force_name, platform_index, ids)
+  local gestures = storage.row_drags
+  if not gestures then return end
+  local force = game.forces[force_name]
+  if not force then return end
+  for _, gesture in pairs(gestures) do
+    local copies = gesture.force == force.index and gesture.session and gesture.session.rejections
+    local copy = copies and copies[platform_index]
+    if copy and ids[copy.assignment] then
+      if copy.label.valid then copy.label.destroy() end
+      copies[platform_index] = nil
+    end
+  end
+end
+
 function reorder.reset()
   local gestures = storage.row_drags
   storage.row_drags = nil

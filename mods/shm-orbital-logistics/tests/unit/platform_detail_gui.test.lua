@@ -681,6 +681,24 @@ describe('Orbital assignment editor', function()
     assert_eq(view:find(notice).caption[2][3], 'Rare iron')
   end)
 
+  it('names the specific incompatible setting using the same label as the editor', function()
+    local row = assignment(2)
+    local notice = { kind = 'rejected', item = 'iron-plate', other_caption = 'Cargo' }
+    row.notices = { notice }
+    local view = editor({ row })
+    for _, setting in ipairs({
+      { 'reserve', 'kind', 'kind' }, { 'reserve', 'from', 'from' }, { 'reserve', 'source', 'source' },
+      { 'transport', 'to', 'to' }, { 'transport', 'sink', 'sink' }, { 'depot', 'from', 'where' },
+      { 'depot', 'supply', 'supply' }, { 'depot', 'proxy', 'proxy' },
+    }) do
+      row.kind, notice.reason = setting[1], setting[2]
+      view:rows({ row })
+      assert_eq(view:find('shm_ol_assignment_notice').caption[4], {
+        'shm-orbital-logistics.warning-conflict-field', { 'shm-orbital-logistics.pane-' .. setting[3] },
+      })
+    end
+  end)
+
   it('gives every assignment row a tooltip that names the assignment and its kind, never a section', function()
     local kinds = { 'reserve', 'transport', 'depot' }
     local filters = {}

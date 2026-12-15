@@ -139,8 +139,8 @@ local function refresh_catalog(force)
   return engine.store:set(model.catalog_path(force.name), { filters = items_available.of(force), version = version })
 end
 
-local function publish_detail(platform)
-  local detail = detail_of(platform)
+local function publish_detail(platform, planet_supplies)
+  local detail = detail_of(platform, planet_supplies)
   if #detail.list > 0 then refresh_catalog(platform.force) end
   engine.store:set({ constants.MODEL_FORCES, platform.force.name, 'rows', platform.index, 'detail' }, detail)
 end
@@ -212,6 +212,22 @@ function model.refresh_force(force_name, opening_player)
   local force = game.forces[force_name]
   if force then
     return rebuild(force, watched(opening_player)[force_name] or {})
+  end
+end
+
+function model.refresh_player_details(player)
+  model.migrate()
+  local view = data.players[player.index]
+  local expanded = view and view.expanded and view.expanded[player.force.name]
+  if not expanded then return end
+  local supplies = {}
+  for index in pairs(expanded) do
+    local platform = player.force.platforms[index]
+    if not usable(platform) then
+      model.refresh_force(player.force.name, player)
+      return
+    end
+    publish_detail(platform, supplies)
   end
 end
 

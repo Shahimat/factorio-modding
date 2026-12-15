@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { writeFileSync } from 'node:fs';
-import { mkdir, open, stat, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { copyFile, cp, mkdir, open, stat, writeFile } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 
 import { PNG } from 'pngjs';
@@ -13,8 +13,9 @@ import { NO_EVENT_TIMEOUT_MS, STALL_TIMEOUT_MS } from '../../../../packages/ui-t
 import { runProcess, type LineProgress, type ProcessResult } from '../../../../packages/ui-test-engine/src/process.ts';
 import type { Check } from '../../../../packages/ui-test-engine/src/protocol.ts';
 import { blockingClock, captureWindow, hasWindowCapture, runSteps, saveGameSteps, stepFailureDetail, type Step, type StepFailure, type XdTools } from '../../../../packages/ui-test-engine/src/x-steps.ts';
+import { copyLuaLibraries } from '../../../../tools/lib/lua-library.ts';
 
-type SaveKind = 'manual' | 'autosave' | 'upgrade';
+export type SaveKind = 'manual' | 'autosave' | 'upgrade';
 
 const SAVE_FILES: Record<SaveKind, string> = {
   manual: 'orbital-manual.zip', autosave: '_autosave-orbital.zip', upgrade: '_autosave-upgrade.zip',
@@ -29,6 +30,24 @@ const HUB_LIST_WHEEL_NOTCHES = 10;
 const HUB_TAB_RENDER_MS = 300;
 /** The name button of the first assignment row of the mod window of the 1280×720 game window at GUI scale 1. */
 const ASSIGNMENT_NAME_BUTTON = { x: 370, y: 208 };
+const UPGRADE_WRITER_SHA = 'b75c5f6fe7c1e3d06a407a9c96467b8a8388a1d7';
+
+async function stageUpgradeWriter(output: string, mods: string): Promise<string> {
+  const tree = join(output, 'upgrade-writer');
+  await mkdir(tree);
+  const archive = execFileSync('git', ['archive', UPGRADE_WRITER_SHA, 'mods/shm-orbital-logistics', 'packages/gui-engine'], {
+    cwd: resolve(import.meta.dirname, '../../../..'), maxBuffer: 32 * 1024 * 1024,
+  });
+  execFileSync('tar', ['-xf', '-', '-C', tree], { input: archive });
+  const writerMods = join(tree, 'mods');
+  await copyLuaLibraries(tree, join(writerMods, 'shm-orbital-logistics'), ['gui-engine']);
+  // Keep the synthetic named sections on their fixture hub until Factorio commits the queued autosave.
+  const fixture = join('shm-orbital-logistics', 'tests', 'ui', 'save-fixture.lua');
+  await copyFile(join(mods, fixture), join(writerMods, fixture));
+  await cp(join(mods, 'shm-ui-test-engine'), join(writerMods, 'shm-ui-test-engine'), { recursive: true });
+  await copyFile(join(mods, 'mod-list.json'), join(writerMods, 'mod-list.json'));
+  return writerMods;
+}
 
 /** The writer is accepted only for a protocol `complete` with nothing left to report: a fatal journal line fails it even after the verdict. */
 export function writerSucceeded(writer: ProcessResult, ready: boolean, bytes: number): boolean {
@@ -157,17 +176,20 @@ function pointAtAssignment(env: NodeJS.ProcessEnv): boolean {
   }
 }
 
-export async function runSaveLoad(binary: string, output: string, timeoutMs: number, negative: boolean, version: string): Promise<number> {
+export async function runSaveLoad(binary: string, output: string, timeoutMs: number, negative: boolean, version: string, only?: SaveKind): Promise<number> {
   const runId = basename(output);
   const mods = join(output, 'mods');
   const args = ['--config', join(output, 'config.ini'), '--mod-directory', mods];
   const checks: Check[] = [];
+  const kinds: readonly SaveKind[] = only ? [only] : ['manual', 'autosave', 'upgrade'];
   const hubWindows: Partial<Record<SaveKind, string>> = {};
+  await copyFile(join(import.meta.dirname, 'request-minimum.lua'), join(mods, 'shm-ui-test-engine', 'request-minimum.lua'));
 
   async function roundTrip(kind: SaveKind, env: NodeJS.ProcessEnv): Promise<void> {
     const scenario = join(mods, 'shm-ui-test-engine', 'scenarios', kind);
     await mkdir(scenario, { recursive: true });
     await writeFile(join(scenario, 'control.lua'), '');
+    const writerMods = kind === 'upgrade' ? await stageUpgradeWriter(output, mods) : mods;
     const marker = `ORBITAL_SAVE ${runId} ${kind}`;
     const filename = SAVE_FILES[kind];
     const archive = join(output, 'saves', filename);
@@ -176,7 +198,8 @@ export async function runSaveLoad(binary: string, output: string, timeoutMs: num
     const journal = new RunJournal();
     const writer = await runProcess({
       binary, cwd: output, env, timeoutMs, noEventMs: NO_EVENT_TIMEOUT_MS, stallMs: STALL_TIMEOUT_MS,
-      args: [...args, '--disable-audio', '--window-size', '1280x720', '--load-scenario', `shm-ui-test-engine/${kind}`],
+      args: ['--config', join(output, 'config.ini'), '--mod-directory', writerMods,
+        '--disable-audio', '--window-size', '1280x720', '--load-scenario', `shm-ui-test-engine/${kind}`],
       onLine(line, progress) {
         if (line.endsWith(`${marker} hub window shown`)) {
           const file = captureHubWindow(env, output, kind);
@@ -238,17 +261,16 @@ export async function runSaveLoad(binary: string, output: string, timeoutMs: num
 
   try {
     await withTestDisplay(output, async (env) => {
-      await roundTrip('manual', env);
-      await roundTrip('autosave', env);
-      await roundTrip('upgrade', env);
+      for (const kind of kinds) await roundTrip(kind, env);
     });
   } catch (error) {
     checks.push({ name: 'save-load fixture', passed: false, detail: String(error) });
   }
-  const passed = checks.length === 6 && checks.every((check) => check.passed);
+  const passed = checks.length === 2 * kinds.length && checks.every((check) => check.passed);
   await writeFile(join(output, 'report.json'), JSON.stringify({
     schema: 1, runId, scenario: 'orbital-assignment-save-load', suite: 'save-load', owner: 'ui-test-engine',
-    context: 'ordinary-world-control', version, negative, passed, checks,
+    context: 'ordinary-world-control', version, kinds, ...(kinds.includes('upgrade') ? { upgradeWriterRevision: UPGRADE_WRITER_SHA } : {}),
+    negative, passed, checks,
     ...(Object.keys(hubWindows).length === 0 ? {} : { hubWindows }),
   }, null, 2) + '\n');
   for (const check of checks) console.log(`${check.passed ? 'PASS' : 'FAIL'} ${check.name}: ${check.detail}`);

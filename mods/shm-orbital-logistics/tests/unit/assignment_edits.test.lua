@@ -127,12 +127,14 @@ local function world()
       end
     end
   end
-  for index = 1, 2 do
+  function w.add_platform(index)
     local hub = { valid = true, name = 'space-platform-hub', type = 'space-platform-hub', force = force, providing_to_other_platforms = false }
     attach_sections(hub)
     force.platforms[index] = { index = index, force = force, hub = hub, valid = true, scheduled_for_deletion = 0 }
     hub.surface = { platform = force.platforms[index] }
+    return force.platforms[index]
   end
+  for index = 1, 2 do w.add_platform(index) end
   w.platform, w.other, w.player = force.platforms[1], force.platforms[2], { index = 1, force = force }
   storage = {}
   settings = { global = { [filters.SETTING] = { value = false } } }
@@ -210,12 +212,12 @@ describe('assignment edits through the registry and editor', function()
   it('rejects manual claims in either ID order but reconciles external conflicts by ID and restores released pairs', function()
     local w = world()
     local p = w.platform
-    local earlier = filters.set(p, { id = 2, kind = 'reserve' })
+    local earlier = filters.set(p, { id = 2, kind = 'reserve', source = 'platforms' })
     local later = filters.set(p, { id = 5, kind = 'reserve', items = { { name = 'iron', min = 12 } } })
     local version = filters.version(p)
     assert_false(apply.board_pick(w.player, p.index, earlier, 1, 'iron', nil, 1))
     assert_nil(w.amount)
-    assert_eq(filters.notice(p, earlier), { item = 'iron|normal', other = later, tick = 72 })
+    assert_eq(filters.notice(p, earlier), { item = 'iron|normal', other = later, tick = 72, reason = 'source' })
     assert_eq(filters.version(p), version)
     assert_true(apply.board_pick(w.player, p.index, earlier, 1, 'iron', 'rare', 1))
     assert_false(apply.board_quality(w.player, p.index, earlier, 1, 1, 'normal'))
@@ -226,7 +228,12 @@ describe('assignment edits through the registry and editor', function()
     apply.assignment_patch(w.player, p.index, earlier, { blocks = { { active = false, group = 'Cargo' } } })
     assert_false(apply.block_active(w.player, p.index, earlier, 1, true))
     assert_false(filters.block(p, earlier, 1).active)
-    apply.assignment_patch(w.player, p.index, earlier, { blocks = { { group = 'Cargo' } } })
+    assert_false(apply.assignment_patch(w.player, p.index, earlier, { blocks = { { group = 'Cargo' } } }))
+    local native = w.groups.Cargo.filters
+    w.groups.Cargo.filters = {}
+    assert_true(apply.block_active(w.player, p.index, earlier, 1, true))
+    w.groups.Cargo.filters = native
+    assert_true(filters.refresh_group(p.force, 'Cargo'))
     assert_eq(filters.list(p)[2].items, {})
     assert_eq(filters.list(p)[2].duplicates, { ['iron|normal'] = earlier })
     assert_nil(filters.notice(p, earlier))
@@ -476,6 +483,507 @@ local function enabled()
   filters.circle_done()
   return w
 end
+
+describe('shared item quotas on a platform', function()
+  local key = 'iron|normal'
+
+  local function block(min, quality)
+    return { items = { { name = 'iron', min = min, quality = quality } } }
+  end
+
+  local function reserve(p, id, blocks)
+    return filters.set(p, { kind = 'reserve', id = id, source = 'planet', from = { nauvis = true }, blocks = blocks })
+  end
+
+  it('uses one physical owner by ID across blocks and assignments, retains other qualities and transfers ownership on deletion', function()
+    local w = enabled()
+    local p = w.platform
+    p.space_location = { name = 'nauvis' }
+    local b = reserve(p, 8, { block(20), block(7, 'rare') })
+    local a = reserve(p, 3, { block(60), block(40) })
+    local registry = storage.v2[p.index]
+    local function request(id) return registry.sections[id].req_nauvis end
+    local function target(total, first, second)
+      local quota = filters.shared_quota(p, a, key)
+      assert_eq(quota, { total = total, by_id = { [a] = first, [b] = second } })
+      assert_true(quota == filters.shared_quota(p, b, key))
+      assert_eq({ request(a).get_slot(2).min, request(a).active, registry.sections[a].hold.active }, { total, true, false })
+      assert_eq({ request(b).get_slot(2).min, request(b).get_slot(2).value.quality, request(b).get_slot(3) }, { 7, 'rare', nil })
+      assert_eq(p.hub.get_logistic_sections().sections_count, 4)
+    end
+    target(120, 100, 20)
+    assert_nil(filters.shared_quota(p, b, 'iron|rare'))
+    assert_nil(filters.shared_quota(p, 99, key))
+    local original = filters.shared_quota(p, a, key)
+    local function guard(i) return filters.block_guard(filters.block(p, a, i), i) end
+    local writes = w.writes
+    assert_true(filters.block_move(p, a, 2, guard(2), 1, guard(1)))
+    assert_true(filters.assignment_move(p, a, b))
+    assert_true(original == filters.shared_quota(p, a, key))
+    assert_eq(w.writes, writes)
+    target(120, 100, 20)
+    assert_true(filters.block_active(p, a, 2, false))
+    target(80, 60, 20)
+    assert_eq({ filters.block(p, a, 1).items[1].min, filters.block(p, a, 2).items[1].min, filters.block(p, b, 1).items[1].min }, { 60, 40, 20 })
+    assert_true(filters.block_active(p, b, 1, false))
+    assert_nil(filters.shared_quota(p, a, key))
+    assert_eq(request(a).get_slot(2).min, 60)
+    assert_true(filters.block_active(p, a, 2, true))
+    assert_eq(filters.shared_quota(p, a, key), { total = 100, by_id = { [a] = 100 } })
+    assert_nil(filters.shared_quota(p, b, key))
+    assert_true(filters.block_active(p, b, 1, true))
+    assert_true(filters.remove(p, a))
+    assert_nil(registry.sections[a])
+    assert_nil(filters.shared_quota(p, b, key))
+    assert_eq({ request(b).get_slot(2).min, request(b).get_slot(3).value.quality, request(b).active, registry.sections[b].hold.active },
+      { 20, 'rare', true, false })
+  end)
+
+  it('rejects every policy change on a shared pair before changing the registry, guards, order, native slots or source group', function()
+    for _, spec in ipairs({
+      { 'reserve', 'source', 'platforms' }, { 'reserve', 'from', { aquilo = true } }, { 'reserve', 'kind', 'transport' },
+      { 'transport', 'to', { fulgora = true } }, { 'transport', 'sink', 'platforms' },
+      { 'depot', 'supply', 'planet' }, { 'depot', 'proxy', true },
+    }) do
+      local w = enabled()
+      local p = w.platform
+      w.groups.Stock = { filters = { { value = { name = 'iron' }, min = 15, max = 78 } }, members = {} }
+      for _, id in ipairs({ 8, 3 }) do
+        assert_eq(filters.set(p, { id = id, kind = spec[1], from = { nauvis = true }, blocks = { { group = 'Stock' } } }), id)
+      end
+      local entry = storage.v2[p.index]
+      local group, order = w.groups.Stock.filters, entry.assignment_order
+      local version, serial, writes = filters.version(p), storage.v2_block_serial, w.writes
+      for _, id in ipairs({ 3, 8 }) do
+        local before, other = entry.filters[id], id == 3 and 8 or 3
+        local source = before.blocks[1]
+        local guard = filters.block_guard(source, 1)
+        local snapshot, refs = source.snapshot, entry.sections[id]
+        local quota = filters.shared_quota(p, id, key)
+        assert_false(filters.patch(p, id, { [spec[2]] = spec[3] }))
+        assert_eq(filters.notice(p, id), { item = key, other = other, reason = spec[2], tick = game.tick })
+        assert_true(entry.filters[id] == before and filters.block(p, id, 1, guard) == source and source.snapshot == snapshot)
+        assert_true(entry.sections[id] == refs and entry.assignment_order == order and w.groups.Stock.filters == group)
+        assert_true(quota == filters.shared_quota(p, id, key))
+        assert_eq({ quota.total, group[1].max, filters.version(p), storage.v2_block_serial, w.writes }, { 30, 78, version, serial, writes })
+        assert_eq(before.duplicates, {})
+      end
+      assert_true(filters.remove(p, 8))
+      assert_nil(filters.notice(p, 3))
+    end
+  end)
+
+  it('rejects an edit to a group shared by incompatible assignments without changing the native group or either snapshot', function()
+    local w = enabled()
+    local p = w.platform
+    local native = stocked_group()
+    w.groups.Cargo = { members = {}, filters = { [5] = native.filters[5] } }
+    local a = filters.set(p, { kind = 'reserve', source = 'platforms', blocks = { { group = 'Cargo' } } })
+    local b = filters.set(p, { kind = 'depot', blocks = { { group = 'Cargo' } } })
+    local snap = filters.block(p, a, 1).snapshot
+    local raw, writes, version = w.groups.Cargo.filters, w.writes, filters.version(p)
+    assert_false(filters.board_pick(p, a, 1, 'iron', nil, 1))
+    assert_eq(filters.notice(p, a), { item = key, other = b, reason = 'kind', tick = game.tick })
+    assert_false(filters.board_pick(p, b, 1, 'iron', nil, 1))
+    assert_eq(filters.notice(p, b), { item = key, other = a, reason = 'kind', tick = game.tick })
+    assert_true(snap == filters.block(p, a, 1).snapshot and raw == w.groups.Cargo.filters)
+    assert_eq({ raw[5], raw[1], w.writes, filters.version(p) }, { native.filters[5], nil, writes, version })
+    assert_true(filters.block_active(p, b, 1, false))
+    assert_nil(filters.notice(p, a))
+    assert_true(filters.board_pick(p, a, 1, 'iron', nil, 1))
+    assert_false(filters.block_active(p, b, 1, true))
+  end)
+
+  it('includes every compatible active occurrence after an external edit, skips intermediate incompatible IDs and can promote their policy', function()
+    local w = enabled()
+    local p = w.platform
+    w.groups.Stock = { filters = {}, members = {} }
+    local b = reserve(p, 5, { { group = 'Stock' } })
+    local other = filters.set(p, { kind = 'depot', id = 3, blocks = { { group = 'Stock' } } })
+    local a = reserve(p, 2, { { group = 'Stock' }, block(40) })
+    local c = reserve(p, 7, { block(0, 'rare') })
+    w.groups.Stock.filters = { { value = { name = 'iron' }, min = 10, max = 91 } }
+    assert_true(filters.refresh_group(p.force, 'Stock'))
+    local entry = storage.v2[p.index]
+    assert_eq(filters.shared_quota(p, b, key), { total = 60, by_id = { [a] = 50, [b] = 10 } })
+    assert_eq(entry.filters[other].duplicates, { [key] = a })
+    assert_nil(filters.shared_quota(p, other, key))
+    assert_nil(next(entry.sections[other] or {}))
+    assert_false(filters.board_pick(p, c, 1, 'iron', nil, 2))
+    assert_eq(filters.notice(p, c).other, other)
+    game.tick = game.tick + 1800
+    assert_nil(filters.notice(p, c))
+    assert_eq(entry.filters[other].duplicates, { [key] = a })
+    assert_true(filters.remove(p, a))
+    assert_eq(entry.filters[b].duplicates, { [key] = other })
+    assert_nil(filters.shared_quota(p, b, key))
+    assert_eq(entry.filters[other].items[1].min, 10)
+    assert_true(filters.block_active(p, other, 1, false))
+    assert_eq(entry.filters[b].duplicates, {})
+    assert_eq(entry.sections[b].req_nauvis.get_slot(2).min, 10)
+    assert_eq(w.groups.Stock.filters[1].max, 91)
+  end)
+
+  it('rejects a shared group edit on another hub before touching any group, section or assignment in either ID order', function()
+    for _, owner in ipairs({ 2, 5 }) do
+      local w = enabled()
+      local src, remote = w.platform, w.other
+      remote.name = 'Second hub'
+      w.groups.Stock = { filters = {}, members = {} }
+      local edited = filters.set(src, { id = owner, name = 'Same local ID', kind = 'reserve', blocks = { { group = 'Stock' } } })
+      local receiver = reserve(remote, owner, { block(80) })
+      filters.patch(remote, receiver, { name = 'Remote reserve' })
+      local depot_id = owner == 2 and 5 or 2
+      filters.set(remote, { id = depot_id, name = 'Remote depot', kind = 'depot', blocks = { { group = 'Stock' } } })
+      local group, src_block, linked = w.groups.Stock.filters, filters.block(src, edited, 1), filters.block(remote, depot_id, 1)
+      local src_snapshot, remote_snapshot = src_block.snapshot, linked.snapshot
+      local request = storage.v2[remote.index].sections[receiver].req_nauvis
+      local versions, writes, attempts = { filters.version(src), filters.version(remote) }, w.writes, w.attempts
+      assert_false(apply.board_pick(w.player, src.index, edited, 1, 'iron', nil, 1))
+      assert_true(w.groups.Stock.filters == group and next(group) == nil)
+      assert_true(src_block.snapshot == src_snapshot and linked.snapshot == remote_snapshot)
+      assert_true(request.valid and request == storage.v2[remote.index].sections[receiver].req_nauvis)
+      assert_eq({ filters.version(src), filters.version(remote), w.writes, w.attempts, request.get_slot(2).min },
+        { versions[1], versions[2], writes, attempts, 80 })
+      local notice = assert(filters.notice(src, edited))
+      assert_eq({ notice.other, notice.other_platform_index, notice.other_platform_name, notice.other_caption, notice.reason },
+        { owner, remote.index, 'Second hub', 'Remote reserve', 'kind' })
+      filters.patch(remote, receiver, { name = '' })
+      remote.name = 'Renamed hub'
+      notice = assert(filters.notice(src, edited))
+      assert_eq({ notice.other_platform_name, notice.other_caption }, { 'Renamed hub', { 'shm-orbital-logistics.assignment-unnamed', owner } })
+      assert_true(filters.block_active(remote, depot_id, 1, false))
+      assert_nil(filters.notice(src, edited))
+      assert_true(apply.board_pick(w.player, src.index, edited, 1, 'iron', nil, 1))
+      assert_eq(request.get_slot(2).min, 80)
+      assert_false(filters.block_active(remote, depot_id, 1, true))
+    end
+  end)
+
+  it('a continuous series of native edits cannot overtake nine queued hubs on a second orbit', function()
+    local w = enabled()
+    local force = w.platform.force
+    for _, name in ipairs({ 'Busy', 'Once' }) do
+      w.groups[name] = { filters = { { value = { name = 'iron' }, min = 40 } }, members = {} }
+    end
+    for i = 1, 25 do
+      local p = force.platforms[i] or w.add_platform(i)
+      p.space_location = { name = i <= 16 and 'nauvis' or 'gleba' }
+      reserve(p, 1, { { group = i <= 16 and 'Busy' or 'Once' } })
+    end
+    local function edit(group, min)
+      w.groups[group].filters[1].min = min
+      assert_true(filters.on_group_changed({ section = { valid = true, group = group, owner = w.platform.hub } }))
+    end
+    edit('Busy', 50)
+    edit('Once', 70)
+    for slice = 1, 6 do
+      edit('Busy', 50 + slice)
+      controller.slice({ tick = slice * controller.SLICE_TICKS })
+      if slice == 4 then
+        for i = 17, 25 do
+          assert_eq(storage.v2[i].sections[1].req_nauvis.get_slot(2).min, 70, 'A once-queued hub must finish within four slices')
+          assert_nil(filters.pending_group_updates()[i])
+        end
+      end
+    end
+    for _ = 1, 4 do filters.flush_group_updates() end
+    assert_nil(filters.pending_group_updates())
+    for i = 1, 16 do assert_eq(storage.v2[i].sections[1].req_nauvis.get_slot(2).min, 56) end
+  end)
+
+  it('checks a manual group delta only on linked hubs and shares other native group reads across those hubs', function()
+    local w = enabled()
+    local src = w.platform
+    for _, name in ipairs({ 'Cargo', 'Copper', 'Unrelated' }) do w.groups[name] = { filters = {}, members = {} } end
+    w.groups.Copper.filters[1] = { value = { name = 'copper' }, min = 15 }
+    local edited = reserve(src, 2, { { group = 'Cargo' } })
+    for i = 2, 4 do
+      local p = src.force.platforms[i] or w.add_platform(i)
+      filters.set(p, { kind = 'depot', id = 2, blocks = { { group = 'Cargo' }, { group = 'Cargo' } } })
+      reserve(p, 5, { { group = 'Copper' } })
+    end
+    reserve(w.add_platform(6), 2, { { group = 'Unrelated' } })
+    local reads, get = {}, src.force.get_logistic_group
+    src.force.get_logistic_group = function(name)
+      reads[name] = (reads[name] or 0) + 1
+      return get(name)
+    end
+    assert_true(filters.board_set(src, edited, 1, { { name = 'iron', min = 12 } }))
+    assert_eq({ reads.Copper, reads.Unrelated }, { 1, nil })
+    for i = 2, 4 do assert_eq(filters.shared_quota(src.force.platforms[i], 2, key).total, 24) end
+    w.groups.Copper.filters[2] = { value = { name = 'iron' }, min = 80 }
+    assert_true(filters.on_group_changed({ section = { valid = true, group = 'Copper', owner = w.other.hub } }))
+    assert_true(filters.board_min(src, edited, 1, 1, 18))
+    assert_eq(storage.v2[w.other.index].filters[5].duplicates, { [key] = 2 })
+  end)
+
+  it('recreating or renaming into a recently deleted group cannot silently activate a conflicting remote link', function()
+    for _, rename in ipairs({ false, true }) do
+      local w = enabled()
+      local src, remote = w.platform, w.other
+      w.groups.Vacated = { filters = {}, members = {} }
+      local source = reserve(src, 2, { block(12) })
+      if rename then assert_true(filters.group_set(src, source, 1, 'Original')) end
+      local held = reserve(remote, 5, { block(80) })
+      local depot_id = filters.set(remote, { kind = 'depot', blocks = { { group = 'Vacated' } } })
+      src.force.delete_logistic_group('Vacated')
+      local writes, attempts = w.writes, w.attempts
+      assert_false(filters.group_set(src, source, 1, 'Vacated', rename))
+      assert_eq({ w.writes, w.attempts, w.groups.Vacated, filters.block(remote, depot_id, 1).group }, { writes, attempts, nil, 'Vacated' })
+      local notice = assert(filters.notice(src, source))
+      assert_eq({ notice.other_platform_index, notice.other }, { remote.index, held })
+      assert_true(filters.recover(remote))
+      assert_nil(filters.notice(src, source))
+      assert_true(filters.group_set(src, source, 1, 'Vacated', rename))
+      assert_eq(w.groups.Vacated.filters[1].min, 12)
+    end
+  end)
+
+  it('backfills a map-only queue once, removes cancelled and invalid hubs, and displays the applied board until its FIFO turn', function()
+    local w = enabled()
+    local force = w.platform.force
+    w.groups.Stock = { filters = { { value = { name = 'iron' }, min = 40 } }, members = {} }
+    local old_pending = {}
+    for i = 1, 14 do
+      local p = force.platforms[i] or w.add_platform(i)
+      reserve(p, 1, { { group = 'Stock' }, block(60) })
+      old_pending[i] = p
+    end
+    local last = force.platforms[14]
+    local linked = filters.block(last, 1, 1)
+    w.groups.Stock.filters[1].min = 45
+    assert_eq(filters.block_items(last, linked)[1].min, 45)
+    assert_eq(filters.applied_block_items(linked)[1].min, 40)
+    storage.v2_group_updates = old_pending
+    w.groups.Stock.filters[1].min = 70
+    assert_true(filters.remove(force.platforms[11], 1))
+    force.platforms[12].valid = false
+    local previously_read = linked.snapshot
+    assert_eq(filters.block_items(last, linked)[1].min, 40)
+    assert_true(linked.snapshot == previously_read)
+    filters.flush_group_updates()
+    assert_true(filters.pending_group_updates()[14] == last)
+    assert_eq({ filters.applied_block_items(linked)[1].min, filters.shared_quota(last, 1, key).total }, { 40, 100 })
+    filters.flush_group_updates()
+    assert_nil(filters.pending_group_updates())
+    assert_eq({ filters.applied_block_items(linked)[1].min, filters.shared_quota(last, 1, key).total }, { 70, 130 })
+  end)
+
+  it('keeps an edit received during a hub write at the tail and discards the obsolete group read for the rest of the slice', function()
+    local w = enabled()
+    local force = w.platform.force
+    w.groups.Stock = { filters = { { value = { name = 'iron' }, min = 40 } }, members = {} }
+    for i = 1, 10 do reserve(force.platforms[i] or w.add_platform(i), 1, { { group = 'Stock' } }) end
+    local event = { section = { valid = true, group = 'Stock', owner = w.platform.hub } }
+    w.groups.Stock.filters[1].min = 70
+    assert_true(filters.on_group_changed(event))
+    local first
+    w.on_write = function(section)
+      w.on_write = nil
+      first = section.owner.surface.platform
+      w.groups.Stock.filters[1].min = 90
+      assert_true(filters.on_group_changed(event))
+    end
+    filters.flush_group_updates()
+    assert_true(filters.pending_group_updates()[first.index] == first)
+    local ready = 0
+    for index in pairs(force.platforms) do
+      if not filters.pending_group_updates()[index] then
+        assert_eq(storage.v2[index].sections[1].req_nauvis.get_slot(2).min, 90)
+        ready = ready + 1
+      end
+    end
+    assert_eq(ready, 7)
+    filters.flush_group_updates()
+    assert_nil(filters.pending_group_updates())
+    for index in pairs(force.platforms) do assert_eq(storage.v2[index].sections[1].req_nauvis.get_slot(2).min, 90) end
+  end)
+
+  it('rebuilds the old maximum and suppressed legacy records on first tick, preserves their sources, and never adds its physical total back', function()
+    local w = enabled()
+    local p = w.platform
+    p.space_location = { name = 'nauvis' }
+    local function old(id, min, blocks, duplicates)
+      return { id = id, kind = 'reserve', source = 'planet', from = { nauvis = true }, to = {}, blocks = blocks,
+        items = min and { { name = 'iron', min = min } } or {}, duplicates = duplicates or {} }
+    end
+    local a = old(2, 60, { block(60), block(40) })
+    a.blocks[2].token, a.blocks[2].editor_position, a.blocks[1].editor_position = 72, 1, 2
+    local b = old(5, nil, { block(20) }, { [key] = 2 })
+    local excluded = old(7, nil, { block(99) }, { [key] = 2 })
+    excluded.source = 'platforms'
+    local legacy = old(9, 3)
+    local empty = old(11, nil, {})
+    local entry = { filters = { [2] = a, [5] = b, [7] = excluded, [9] = legacy, [11] = empty },
+      assignment_order = { 7, 5, 2, 9, 11 }, sections = {}, next_id = 12 }
+    storage.v2 = { [p.index] = entry }
+    storage.v2_sections_cleaned = true
+    filters.write(p, a)
+    assert_eq(entry.sections[2].req_nauvis.get_slot(2).min, 60)
+    controller.first_tick()
+    local quota = { total = 123, by_id = { [2] = 100, [5] = 20, [9] = 3 } }
+    assert_eq(filters.shared_quota(p, 2, key), quota)
+    assert_eq(entry.sections[2].req_nauvis.get_slot(2).min, 123)
+    assert_eq({ entry.filters[7].duplicates, entry.filters[5].duplicates, #entry.filters[11].blocks, entry.filters[9].blocks[1].items[1].min },
+      { { [key] = 2 }, {}, 0, 3 })
+    local written, version, record = w.writes, entry.version, filters.shared_quota(p, 2, key)
+    controller.first_tick()
+    controller.pass()
+    assert_true(record == filters.shared_quota(p, 2, key))
+    assert_eq({ w.writes, entry.version, entry.assignment_order, filters.block_guard(filters.block(p, 2, 2), 2) },
+      { written, version, { 7, 5, 2, 9, 11 }, { group = '', token = 72 } })
+    assert_eq(filters.block(p, 2, 2).editor_position, 1)
+    controller.migrate()
+    assert_eq({ w.writes, filters.shared_quota(p, 5, key) }, { written, quota })
+    assert_eq(filters.block(p, 2, 1).items[1].min, 60)
+    assert_true(filters.remove(p, 2))
+    assert_eq(entry.sections[5].req_nauvis.get_slot(2).min, 23)
+  end)
+
+  it('recovers only the missing part of the local minimum when multiple group snapshots have been lost', function()
+    local w = enabled()
+    local p = w.platform
+    for _, name in ipairs({ 'Lost first', 'Lost second' }) do
+      w.groups[name] = { members = {}, filters = { { value = { name = 'iron' }, min = 20 } } }
+    end
+    local a = reserve(p, 2, { block(60), { group = 'Lost first' }, { group = 'Lost second' } })
+    local b = reserve(p, 5, { block(35) })
+    for i, name in ipairs({ 'Lost first', 'Lost second' }) do
+      filters.block(p, a, i + 1).snapshot = nil
+      p.force.delete_logistic_group(name)
+    end
+    local writes = w.writes
+    assert_true(filters.recover(p))
+    assert_eq(filters.shared_quota(p, b, key), { total = 135, by_id = { [a] = 100, [b] = 35 } })
+    assert_eq({ filters.block(p, a, 2).items[1].min, filters.block(p, a, 3).items, w.writes },
+      { 40, { { name = 'iron', quality = 'normal', pos = 1, min = 0 } }, writes })
+    assert_false(filters.resync(p))
+  end)
+
+  it('limits the local and shared effective target to the largest engine minimum without altering the raw slots', function()
+    local w = enabled()
+    local p = w.platform
+    local max = 2147483647
+    local a = reserve(p, 2, { block(max - 1), block(1) })
+    local b = reserve(p, 5, { block(0) })
+    assert_eq(filters.shared_quota(p, b, key), { total = max, by_id = { [a] = max, [b] = 0 } })
+    assert_false(filters.board_min(p, a, 2, 1, max + 1))
+    assert_eq(filters.block(p, a, 2).items[1].min, 1)
+    assert_true(filters.board_min(p, a, 2, 1, 10))
+    assert_true(filters.board_min(p, b, 1, 1, 20))
+    local entry = storage.v2[p.index]
+    assert_eq(filters.shared_quota(p, b, key), { total = max, by_id = { [a] = max, [b] = 20 } })
+    assert_eq({ filters.block(p, a, 2).items[1].min, entry.sections[a].req_nauvis.get_slot(2).min,
+      filters.deficit(entry.filters[a], { [key] = max - 3 }, { [key] = 1 }), filters.deficit(entry.filters[b], {}, {}) }, { 10, max, 2, 0 })
+  end)
+
+  it('coalesces a broad group change by hub, reads the native filters once per slice and leaves idle slices alone', function()
+    local w = enabled()
+    local force = w.platform.force
+    w.groups.Stock = { filters = { { value = { name = 'iron' }, min = 40 } }, members = {} }
+    local versions = {}
+    for i = 1, 19 do
+      local p = force.platforms[i] or w.add_platform(i)
+      reserve(p, 2, { block(60), { group = 'Stock' } })
+      reserve(p, 5, { block(20) })
+      versions[i] = filters.version(p)
+    end
+    local idle = w.add_platform(51)
+    local idle_reads, idle_hub = 0, idle.hub
+    idle.hub = nil
+    setmetatable(idle, { __index = function(_, field)
+      if field == 'hub' then idle_reads = idle_reads + 1 return idle_hub end
+    end })
+    controller.pass()
+    idle_reads = 0
+    local group_reads, get = 0, force.get_logistic_group
+    force.get_logistic_group = function(name)
+      group_reads = group_reads + 1
+      return get(name)
+    end
+    w.groups.Stock.filters[1].min = 45
+    local event = { section = { valid = true, group = 'Stock', owner = w.platform.hub } }
+    assert_true(filters.on_group_changed(event))
+    w.groups.Stock.filters[1].min = 50
+    assert_true(filters.on_group_changed(event))
+    assert_eq(group_reads, 0)
+    for step, expected in ipairs({ 8, 16, 19, 19, 19, 19 }) do
+      local hook = filters.changed_hook
+      filters.changed_hook = controller.on_assignment_changed
+      controller.slice({ tick = step * 10 })
+      filters.changed_hook = hook
+      local updated = 0
+      for i = 1, 19 do
+        local p = force.platforms[i]
+        local diff = filters.version(p) - versions[i]
+        assert_true(diff == 0 or diff == 1)
+        updated = updated + diff
+        local target = diff == 1 and 130 or 120
+        assert_eq(storage.v2[i].sections[2].req_nauvis.get_slot(2).min, target)
+        assert_eq(filters.shared_quota(p, 5, key).total, target)
+      end
+      assert_eq(updated, expected)
+      assert_eq(group_reads, math.min(3, step))
+      if step < controller.SLICES then assert_eq(idle_reads, 0, 'A quantity edit must not rebuild the platform portions') end
+    end
+    assert_nil(filters.pending_group_updates())
+  end)
+
+  it('recovers the aggregate once from request markers without inventing contributions for assignments with no physical slot', function()
+    local w = enabled()
+    local p = w.platform
+    local a = reserve(p, 3, { block(60), block(40) })
+    local b = reserve(p, 8, { block(20) })
+    assert_eq(filters.shared_quota(p, b, key).total, 120)
+    local writes = w.writes
+    storage.v2 = {}
+    controller.pass()
+    local recovered = filters.list(p)
+    assert_eq({ #recovered, recovered[1].id, #recovered[1].blocks, recovered[1].blocks[1].items[1].min }, { 1, a, 1, 120 })
+    assert_nil(filters.shared_quota(p, a, key))
+    assert_nil(filters.block(p, b, 1))
+    controller.pass()
+    assert_eq({ w.writes, storage.v2[p.index].sections[a].req_nauvis.get_slot(2).min }, { writes, 120 })
+  end)
+
+  it('removes an unmarked physical owner when a representable lower ID joins, then restores it only once', function()
+    local w = enabled()
+    local p, previous_log = w.platform, log
+    log = function() end
+    local high = reserve(p, 9002, { block(20) })
+    local entry = storage.v2[p.index]
+    local request, hold = entry.sections[high].req_nauvis, entry.sections[high].hold
+    local low = reserve(p, 3, { block(100) })
+    assert_eq({ request.valid, hold.valid, entry.sections[low].req_nauvis.get_slot(2).min, p.hub.get_logistic_sections().sections_count },
+      { false, false, 120, 2 })
+    assert_true(filters.remove(p, low))
+    assert_eq({ entry.sections[high].req_nauvis.get_slot(2).min, p.hub.get_logistic_sections().sections_count }, { 20, 2 })
+    assert_true(filters.remove(p, high))
+    assert_eq(p.hub.get_logistic_sections().sections_count, 0)
+    log = previous_log
+  end)
+
+  it('retries a partially written group update from the original blocks and unblocks the hub after the repair', function()
+    local w = enabled()
+    local p = w.platform
+    w.groups.Stock = { filters = { { value = { name = 'iron' }, min = 40 } }, members = {} }
+    local a = reserve(p, 2, { block(60), { group = 'Stock' } })
+    local b = reserve(p, 5, { block(20) })
+    local entry = storage.v2[p.index]
+    assert_eq(entry.sections[a].req_nauvis.get_slot(2).min, 120)
+    w.groups.Stock.filters[1].min = 50
+    w.on_write = function() error('Interrupted hub write') end
+    assert_error(function() filters.refresh_group(p.force, 'Stock') end, 'Interrupted hub write')
+    w.on_write = nil
+    assert_true(filters.pending_group_updates()[p.index] == p)
+    assert_eq({ filters.block_items(p, filters.block(p, a, 2))[1].min, filters.shared_quota(p, b, key).total }, { 40, 120 })
+    filters.flush_group_updates()
+    assert_nil(filters.pending_group_updates())
+    assert_eq({ entry.sections[a].req_nauvis.get_slot(2).min, filters.shared_quota(p, b, key).total,
+      p.hub.get_logistic_sections().sections_count }, { 130, 130, 2 })
+  end)
+end)
 
 describe('shared editor order', function()
   local function detail(platform)
@@ -748,11 +1256,13 @@ describe('shared editor order', function()
   it('moves editor rows without reading logistics, touching hub slots or changing the winning assignment or group holders', function()
     local w = enabled()
     local p = w.platform
-    w.groups.Cargo = stocked_group()
+    w.groups.Cargo = { members = {}, filters = {} }
     local id = filters.set(p, { id = 4, kind = 'reserve', source = 'planet', from = { nauvis = true }, blocks = {
       { items = { { name = 'ore', min = 12 } } }, { group = 'Cargo' }, { items = { { name = 'coal', min = 6 } } },
     } })
     local other = filters.set(p, { id = 20, kind = 'reserve', blocks = { { group = 'Cargo' } } })
+    w.groups.Cargo.filters = stocked_group().filters
+    assert_true(filters.refresh_group(p.force, 'Cargo'))
     local entry = storage.v2[p.index]
     local request = entry.sections[id].req_nauvis
     local blocks = detail(p).assignments[id].blocks
@@ -905,6 +1415,36 @@ local function marked(section, kind, role, platform_index, id)
 end
 
 describe('service sections with a marker', function()
+  it('prepares an empty-To transport lock only when its source or recipient requires pad protection and never runs it next to the local request', function()
+    local w = enabled()
+    local p = w.platform
+    p.space_location = { name = 'nauvis' }
+    local id = filters.set(p, { kind = 'transport', source = 'planet', from = { nauvis = true }, to = {},
+      items = { { name = 'iron', min = 100 } } })
+    local function roles()
+      local sections = storage.v2[p.index].sections[id]
+      local flags = {}
+      for role, section in pairs(sections) do flags[role] = section.active end
+      return flags
+    end
+    local function move(place)
+      p.space_location = { name = place }
+      filters.locate(p)
+      filters.apply(p)
+    end
+    assert_eq(roles(), { req_nauvis = true })
+    assert_eq(filters.patch(p, id, { source = 'platforms' }), id)
+    assert_eq(roles(), { hold = true })
+    move('gleba')
+    assert_eq(roles(), { hold = false })
+    assert_eq(filters.patch(p, id, { source = 'planet', sink = 'platforms' }), id)
+    assert_eq(roles(), { hold = true, req_nauvis = false })
+    move('nauvis')
+    assert_eq(roles(), { hold = false, req_nauvis = true })
+    assert_eq(filters.patch(p, id, { sink = 'any' }), id)
+    assert_eq(roles(), { req_nauvis = true })
+  end)
+
   it('writes the marker into slot 1 and the items behind it of an unnamed section', function()
     local w = enabled()
     local p = w.platform
@@ -1535,7 +2075,7 @@ describe('a linked group lost outside the window of the mod', function()
     assert_eq(filters.sorted_names(storage.v2[p.index].sections[id]), { 'hold' })
   end)
 
-  it('gives a block without a copy, as in an old save, the merge of its assignment', function()
+  it('recovers the old local minimum once without counting a surviving inline block twice', function()
     local w = enabled()
     local p = w.platform
     local iron, coal = { name = 'iron', quality = 'normal', min = 10 }, { name = 'coal', quality = 'normal', min = 3 }
@@ -1547,7 +2087,7 @@ describe('a linked group lost outside the window of the mod', function()
     assert_nil(storage.v2[p.index].links)
     controller.slice({ tick = 60 })
     assert_eq(block_of(p, 1), { nil, true, nil,
-      { { name = 'iron', quality = 'normal', min = 10, pos = 1 }, { name = 'coal', quality = 'normal', min = 3, pos = 2 } } })
+      { { name = 'iron', quality = 'normal', min = 10, pos = 1 }, { name = 'coal', quality = 'normal', min = 0, pos = 2 } } })
     assert_eq(filters.list(p)[1].items, { iron, coal })
     assert_eq(filters.block(p, 1, 2).items, { { name = 'coal', quality = 'normal', min = 3, pos = 1 } })
     assert_eq(storage.v2[p.index].links, 0)

@@ -165,6 +165,7 @@ function vanilla_groups.write(hub, name, items)
   end
   local slots = {}
   for _, entry in ipairs(board.sorted(items)) do
+    if (entry.min or 0) > item.MAX_LOGISTIC_MIN then return false end
     slots[entry.pos] = {
       value = { type = 'item', name = entry.name, quality = item.quality_of(entry), comparator = '=' },
       min = entry.min or 0,

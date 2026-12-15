@@ -217,6 +217,7 @@ end
 local function restore_player_window(player)
   if player and engine_api.modal_open(player.index) then
     engine_api.fit_group(player)
+    model.refresh_player_details(player)
     request_focus(player.index)
   end
 end

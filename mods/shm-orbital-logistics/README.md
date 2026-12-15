@@ -17,11 +17,17 @@ Open Orbital Logistics with its mod-menu button and expand a platform.
 Press **+** to add an assignment, pick its planets with the «+» squares
 (empty means any), choose the source and add item groups as in the hub
 window. Click a slot to set its minimum, drag a slot to move it, press Q
-over a planet or a slot to pipette it. Everything applies at once.
+over a planet or a slot to pipette it. There is no separate save step.
 
 ## Good to know
 
-- One item in one quality belongs to one assignment of a platform.
+- An item of a given quality can appear once per group. On the same platform,
+  minimums from enabled groups add up within an assignment and across assignments
+  of the same type with matching logistics settings. The slot shows its group's
+  minimum. With one contributing slot, that number is the whole target. If two
+  or more slots contribute, even within one assignment, the tooltip also shows
+  the total (up to the game's request limit) and each assignment's share.
+  Older saves that used only the highest minimum may now request more.
 - Planets are served by the vanilla logistics — rockets and landing pads;
   platforms get cargo pods from the mod with exactly the missing amount.
   A platform in flight takes nothing from platforms.

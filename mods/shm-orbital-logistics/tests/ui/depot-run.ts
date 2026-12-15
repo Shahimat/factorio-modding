@@ -13,6 +13,7 @@ const { basename, join, relative, resolve } = require('node:path') as typeof imp
 const { PNG } = require('pngjs') as typeof import('pngjs');
 type Check = import('../../../../packages/ui-test-engine/src/protocol.ts').Check;
 type NativeEvent = import('../../../../packages/ui-test-engine/src/protocol.ts').NativeEvent;
+type EditReplay = import('./perf-benchmark.mts').EditReplay;
 
 const root = resolve(__dirname, '../../../..');
 const sources = __dirname;
@@ -21,6 +22,8 @@ type Suite = typeof suites[number];
 interface Options {
   readonly suite: Suite;
   readonly save?: string;
+  readonly saveKind?: import('./save-load.mts').SaveKind;
+  readonly assignmentCase?: 'shared-quotas';
   readonly negative: boolean;
   readonly timeoutMs: number;
   readonly help: boolean;
@@ -31,13 +34,24 @@ interface Options {
 interface PerfSample { readonly kind: string; readonly window: string; readonly ms: number }
 interface PerfStats { n: number; min: number; median: number; mean: number; max: number; above1ms: number; above4ms: number }
 interface PerfWindow { readonly parts: Record<string, PerfStats>; readonly modPerTick: number }
+interface PerfCounts {
+  readonly first: number; readonly last: number; readonly stockReads: number; readonly incomingReads: number;
+  readonly slotWrites: number; readonly pods: number; readonly plates: number; readonly copper: number; readonly served: number;
+  readonly rotation?: { first: number; next: number; passes: number; visits: number; short: number;
+    shortAtCap: number; plans: number; incomingMismatchPasses: number; stockMismatchPasses: number };
+}
 const PERF_PATTERN = /OL_PERF ([\w-]+) (\w+) total=Duration: ([\d.]+)ms/;
-const PERF_WINDOWS = ['saturated', 'idle'] as const;
+const PERF_COUNTS = /OL_PERF_COUNTS (\w+) first=(\d+) last=(\d+) stock=(\d+) incoming=(\d+) writes=(\d+) pods=(\d+) plates=(\d+) copper=(\d+) served=(\d+)(.*)$/;
+const PERF_ROTATION = /^ cursor=(\d+):(\d+) passes=(\d+) visits=(\d+) short=(\d+) shortAtCap=(\d+) plans=(\d+) incomingMismatchPasses=(\d+) stockMismatchPasses=(\d+)$/;
+const SPLIT_REPLAY_WINDOWS = ['split_edit', 'split_post_edit', 'split_manual_edit', 'split_manual_post_edit'] as const;
+const PERF_WINDOWS = ['saturated', 'idle', 'split_saturated', 'split_idle', 'edit', 'post_edit', ...SPLIT_REPLAY_WINDOWS] as const;
+const PERF_EDIT_WARMUP = 120;
+const PERF_EDIT_TICKS = 600;
 const PERF_MEAN_BUDGET_MS = 1;
 const PERF_SLICE_MEAN_BUDGET_MS = 2;
 const PERF_SLICE_BUDGET_MS = 4;
 const PERF_SLICE_SLOW_SHARE = 0.05;
-const ECHOED_JOURNAL = ['ASSIGNMENT_ACCEPTANCE ', 'ASSIGNMENT_PROBE ', 'OL_PERF upgrade'] as const;
+const ECHOED_JOURNAL = ['ASSIGNMENT_ACCEPTANCE ', 'ASSIGNMENT_PROBE ', 'OL_PERF upgrade', 'OL_PERF_COUNTS ', 'OL_PERF_SAVE '] as const;
 
 /** The limits in the help are the engine constants, not copies of them. */
 async function usageText(): Promise<string> {
@@ -47,6 +61,10 @@ async function usageText(): Promise<string> {
   --suite ${suites.join('|')}  Scope (default: assignments)
   --save <existing.zip>           For overview-close: cold-load a copy of a legacy save with a visible overview
                                   and check keyboard focus after loading and after native frames are rebuilt
+                                  For perf: replay an existing split quota ZIP twice (native slot and editor)
+                                  without rebuilding the world or rerunning the saturated and idle windows
+  --save-kind manual|autosave|upgrade   For save-load: run only this writer and cold reader (default: all three)
+  --case shared-quotas             For assignments: only the shared quotas, conflicts, queue and proxy cases
   --negative                     Change the minimum instead of the name of an assignment and remove a marked section before the recovery (assignments) or change To, the number in the probe section signal-0 and the marker of one service section before saving (save-load); for the cleanup cases: a stray obsolete section beside the named ones, the injected hub failure kept armed, the setting left on, the depot's registry record forgotten, the reserve's hub filled and a section of a name that does not parse unlinked; the lost-group case runs with the recovery of lost groups switched off in the adapter; the manual and autosave saves lose the copy of the linked items before saving; the upgrade save keeps the cleanup flag, so the first tick runs no cleanup and the run count stays at zero
   --timeout <seconds>             Watchdog (30–900, default: 240). A run without a single protocol event
                                   stops after ${NO_EVENT_TIMEOUT_MS / 1000} s, one silent for ${STALL_TIMEOUT_MS / 1000} s after its first event, and a fatal
@@ -73,9 +91,28 @@ async function usageText(): Promise<string> {
               controls add a stray obsolete section, keep the injected hub failure armed, leave the
               setting on, forget the registry record of the depot, fill the hub of the reserve and
               unlink the section of a name that does not parse.
+              Compatible reserves sum 60+40+20; two deliveries with identical inputs before and after
+              moving the rows check the hub minima, cargo in flight, qualities and physical balance.
+              The negative changes 20 to 19, edits the native group while moving and lets otherwise
+              incompatible manual picks use the same orbit; positive expectations remain unchanged.
  perf:        perf-world.lua measures the production handlers on 300 platforms on one orbit.
+               One quota of 120 versus 60+40+20 on the same hubs: 150 transports, 75 reserves and 75 depots.
+               Five full recipients are drained every 36 ticks for three rounds. Expected traffic for
+               both layouts: 450 pods / 54000 plates, then zero pods while resting.
+               Counts include stock and incoming reads at the mod boundary and real slot updates.
+               In the steady windows the test reads the zero-based orbit cursor one tick after each
+               slice. It compares visits with incoming reads and counts short passes with six donor plans.
+               Each resting layout is saved. Consecutive --benchmark replays start with 130 plates
+               per recipient and no pending delivery. One native edit raises 120 to 130 on 298 hubs
+               (40 to 50 in the split group); two unlinked controls stay at 120 and exchange ten copper
+               plates in one pod before the last physical quota rewrite in both replays. wholeUpdate measures
+               600 complete game ticks after warm-up including
+               the edit and deferred slices (mean, longest, edit tick and number above 16.67 ms).
+               A separate window measures 600 settled ticks, after checking every hub at its new quota.
+               The same split ZIP is also loaded with the production assignment editor issuing the change.
+               Its synchronous board command, full edit tick and worst tick are reported separately.
                Saturated and idle windows: mean mod time ≤ 1 ms/tick, mean slice ≤ 2 ms,
-               ≤ 5% of slices over 4 ms. Pod launches are counted over each window.
+               ≤ 5% of slices over 4 ms.
                At the end every platform gets a second assignment and is dressed into the old scheme:
                the one-time cleanup, the migration of an already cleaned map and the migration from
                the old scheme are logged as OL_PERF upgrade-cleanup, upgrade-rewrite and
@@ -85,7 +122,10 @@ async function usageText(): Promise<string> {
                micro-recover-linked-*).
  save-load:   Single-player Save game dialog and autosave; cold-load each ZIP and check registry, editor and
               service sections read by their markers, with no slot written after the cold load.
-              A third autosave carries the 1.0.3 state (named service sections without markers, a section
+              The third autosave uses the pre-sum mod from git as its writer. Its additional hub has a
+              former maximum of 60 and a suppressed duplicate; the reader restores 120 without editing,
+              shipping exactly 95 above 25 already on board. The negative stores 19 instead of 20.
+              This save also carries the 1.0.3 state (named service sections without markers, a section
               without a registry record, a foreign member, a lost nameless section and a renamed group):
               the first tick after the cold load runs the cleanup and rewrites the two service sections once.
               At tick 60 the reader also checks the number of cleanup runs since the load: one for
@@ -113,6 +153,8 @@ PNG decoding alone is NOT a visual GUI acceptance oracle.`;
 function parseOptions(args: readonly string[]): Options {
   let suite: Suite = 'assignments';
   let save: string | undefined;
+  let saveKind: Options['saveKind'];
+  let assignmentCase: Options['assignmentCase'];
   let negative = false;
   let timeoutMs = 240_000;
   let help = false;
@@ -130,6 +172,18 @@ function parseOptions(args: readonly string[]): Options {
         break;
       }
       case '--negative': negative = true; break;
+      case '--case': {
+        const value = args[++index];
+        if (value !== 'shared-quotas') throw new Error('Invalid assignment case');
+        assignmentCase = value;
+        break;
+      }
+      case '--save-kind': {
+        const value = args[++index];
+        if (value !== 'manual' && value !== 'autosave' && value !== 'upgrade') throw new Error('Invalid save kind');
+        saveKind = value;
+        break;
+      }
       case '--save': {
         save = args[++index];
         if (!save || save.startsWith('--') || !save.endsWith('.zip')) throw new Error('--save requires a save ZIP');
@@ -150,8 +204,11 @@ function parseOptions(args: readonly string[]): Options {
     }
   }
   if (suite === 'perf' && negative) throw new Error('The perf probe has no negative oracle');
-  if (save && suite !== 'overview-close') throw new Error('--save requires --suite overview-close');
-  return { suite, negative, timeoutMs, help, selfTest, ...(save ? { save } : {}) };
+  if (save && suite !== 'overview-close' && suite !== 'perf') throw new Error('--save requires --suite overview-close or perf');
+  if (saveKind && suite !== 'save-load') throw new Error('--save-kind requires --suite save-load');
+  if (assignmentCase && suite !== 'assignments') throw new Error('--case requires --suite assignments');
+  return { suite, negative, timeoutMs, help, selfTest, ...(save ? { save } : {}), ...(saveKind ? { saveKind } : {}),
+    ...(assignmentCase ? { assignmentCase } : {}) };
 }
 
 function parsePerf(line: string): PerfSample | undefined {
@@ -160,6 +217,23 @@ function parsePerf(line: string): PerfSample | undefined {
   const [, kind, window, ms] = match;
   if (kind === undefined || ms === undefined || window === undefined) return undefined;
   return { kind, window, ms: Number(ms) };
+}
+
+function parseCounts(line: string): { window: string; counts: PerfCounts } | undefined {
+  const fields = PERF_COUNTS.exec(line);
+  if (!fields?.[1]) return undefined;
+  const suffix = fields[11] ?? '';
+  const rotation = PERF_ROTATION.exec(suffix);
+  if (suffix && !rotation) return undefined;
+  return { window: fields[1], counts: {
+    first: Number(fields[2]), last: Number(fields[3]), stockReads: Number(fields[4]), incomingReads: Number(fields[5]),
+    slotWrites: Number(fields[6]), pods: Number(fields[7]), plates: Number(fields[8]), copper: Number(fields[9]), served: Number(fields[10]),
+    ...(rotation ? { rotation: {
+      first: Number(rotation[1]), next: Number(rotation[2]), passes: Number(rotation[3]), visits: Number(rotation[4]),
+      short: Number(rotation[5]), shortAtCap: Number(rotation[6]), plans: Number(rotation[7]),
+      incomingMismatchPasses: Number(rotation[8]), stockMismatchPasses: Number(rotation[9]),
+    } } : {}),
+  } };
 }
 
 /** min/median/max, the mean and the shares above 1 ms and 4 ms of one series. */
@@ -185,9 +259,9 @@ function echoJournal(line: string, write: (text: string) => void = console.log):
 }
 
 /** Stats of every sampled kind per window, and the mod's mean cost per game tick (the slice runs every tenth tick). */
-function summarizePerf(samples: readonly PerfSample[]): Record<string, PerfWindow> {
+function summarizePerf(samples: readonly PerfSample[], windows: readonly string[] = PERF_WINDOWS): Record<string, PerfWindow> {
   const summary: Record<string, PerfWindow> = {};
-  for (const window of PERF_WINDOWS) {
+  for (const window of windows) {
     const parts: Record<string, PerfStats> = {};
     const kinds = [...new Set(samples.filter((sample) => sample.window === window).map((sample) => sample.kind))].sort();
     for (const kind of kinds) {
@@ -195,7 +269,9 @@ function summarizePerf(samples: readonly PerfSample[]): Record<string, PerfWindo
     }
     const tick = parts['tick'] ?? perfStats([]);
     const slice = parts['slice'] ?? perfStats([]);
-    summary[window] = { parts, modPerTick: tick.mean + slice.mean / 10 };
+    const edit = parts['group-edit'];
+    const editPerTick = edit && tick.n ? edit.mean * edit.n / tick.n : 0;
+    summary[window] = { parts, modPerTick: tick.mean + slice.mean / 10 + editPerTick };
   }
   return summary;
 }
@@ -206,10 +282,13 @@ function scenarioMods(suite: Suite): string[] {
 }
 
 /** Data-stage-safe too: native/data-final-fixes.lua still loads run-options. */
-function worldOptions(runId: string, options: Options): string {
+function worldOptions(runId: string, options: Options, replay?: EditReplay): string {
   if (!/^run-[A-Za-z0-9-]+$/.test(runId)) throw new Error('Invalid generated run identity');
   const mods = ['space-age', ...scenarioMods(options.suite)].map((name) => JSON.stringify(name)).join(', ');
-  return `return {run_id=${JSON.stringify(runId)}, suite=${JSON.stringify(options.suite)}, restore=${Boolean(options.save)}, negative=${options.negative}, display_scale=1, simulation_mods={${mods}}}\n`;
+  const perf = options.suite === 'perf' ? `perf_warmup=${PERF_EDIT_WARMUP}, perf_ticks=${PERF_EDIT_TICKS}, ` : '';
+  const cases = options.assignmentCase ? 'shared_quota_cases=true, ' : '';
+  const method = replay ? `perf_replay=${JSON.stringify(replay)}, ` : '';
+  return `return {run_id=${JSON.stringify(runId)}, suite=${JSON.stringify(options.suite)}, restore=${options.suite === 'overview-close' && Boolean(options.save)}, negative=${options.negative}, ${perf}${method}${cases}display_scale=1, simulation_mods={${mods}}}\n`;
 }
 
 async function acceptanceMods(suite: Suite): Promise<{ mods: { name: string; enabled: boolean }[] }> {
@@ -229,6 +308,16 @@ async function selfTest(): Promise<void> {
     const restore = parseOptions(['--suite', 'overview-close', '--save', 'legacy.zip']);
     assert.equal(restore.save, 'legacy.zip');
     assert.ok(worldOptions('run-restore-test', restore).includes('restore=true'));
+    assert.equal(parseOptions(['--suite', 'save-load', '--save-kind', 'upgrade']).saveKind, 'upgrade');
+    assert.throws(() => parseOptions(['--save-kind', 'upgrade']));
+    assert.throws(() => parseOptions(['--suite', 'save-load', '--save-kind', 'unknown']));
+    const shared = parseOptions(['--suite', 'assignments', '--case', 'shared-quotas', '--negative']);
+    assert.ok(worldOptions('run-assignments-test', shared).includes('shared_quota_cases=true'));
+    assert.throws(() => parseOptions(['--suite', 'perf', '--case', 'shared-quotas']));
+    assert.throws(() => parseOptions(['--case', 'unknown']));
+    const replay = parseOptions(['--suite', 'perf', '--save', 'split.zip']);
+    assert.ok(worldOptions('run-perf-test', replay, 'split_manual_edit').includes('perf_replay="split_manual_edit"'));
+    assert.ok(worldOptions('run-perf-test', replay).includes('restore=false'));
   });
   test('invalid options, incomplete values, repeats and Lua injection fail closed', () => {
     for (const args of [['--suite'], ['--suite', 'native'], ['--suite', 'safety'], ['--suite', 'all"}'], ['--wat'],
@@ -284,6 +373,25 @@ async function selfTest(): Promise<void> {
     assert.deepEqual(parsePerf('  18.984 Script @__shm-orbital-logistics__/tests/ui/adapter.lua:40: OL_PERF slice saturated total=Duration: 0.071811ms'),
       { kind: 'slice', window: 'saturated', ms: 0.071811 });
     assert.equal(parsePerf('  18.984 Script @x: SHM_UI_TEST {"type":"complete"}'), undefined);
+  });
+  test('the paired windows count actual reads, physical writes, cargo and recipients', () => {
+    assert.deepEqual(parseCounts('OL_PERF_COUNTS split_idle first=61 last=120 stock=150 incoming=150 writes=0 pods=0 plates=0 copper=0 served=0'),
+      { window: 'split_idle', counts: { first: 61, last: 120, stockReads: 150, incomingReads: 150, slotWrites: 0, pods: 0, plates: 0, copper: 0, served: 0 } });
+    assert.equal(parseCounts('OL_PERF_COUNTS idle first=61 last=120'), undefined);
+    const measured = parseCounts('OL_PERF_COUNTS saturated first=2000 last=5599 stock=8821 incoming=8371 writes=0 pods=450 plates=54000 copper=0 served=150 '
+      + 'cursor=50:21 passes=360 visits=8371 short=43 shortAtCap=43 plans=450 incomingMismatchPasses=0 stockMismatchPasses=0');
+    assert.deepEqual(measured?.counts.rotation,
+      { first: 50, next: 21, passes: 360, visits: 8371, short: 43, shortAtCap: 43, plans: 450, incomingMismatchPasses: 0, stockMismatchPasses: 0 });
+  });
+  test('the longest complete edit tick can come after the native event; fixture scans stay outside the measured window', async () => {
+    const { editTicks } = await import('./perf-benchmark.mts');
+    const ns = [200e6, 1e6, 2e6, 24e6, 100e6, 2e6, 3e6, 7e6, 100e6];
+    const range = { warmup: 1, ticks: 3 };
+    assert.deepEqual(editTicks(ns, 100, 102, range),
+      { ticks: 3, meanMs: 9, maxMs: 24, maxGameTick: 103, editMs: 2, editGameTick: 102, overFrameBudget: 1,
+        settled: { ticks: 3, meanMs: 4, maxMs: 7, maxGameTick: 107, overFrameBudget: 0 } });
+    assert.equal(editTicks(ns.slice(1), 100, 102, range), undefined);
+    assert.equal(editTicks(ns, 100, 104, range), undefined);
   });
   test('the console repeats case totals and section probes from their journal prefix and nothing else', () => {
     const echoed: string[] = [];
@@ -365,23 +473,30 @@ async function runAcceptance(options: Options): Promise<number> {
   if (!/Version: 2\.1\./.test(version)) throw new Error('Depot acceptance requires Factorio 2.1');
   const parent = join(root, '.work', 'ui-test-engine');
   await mkdir(parent, { recursive: true });
-  const output = await mkdtemp(join(parent, `run-${options.save ? 'overview-restore' : options.suite}-`));
+  const sourceSave = options.suite === 'perf' && options.save ? resolve(options.save) : undefined;
+  const output = await mkdtemp(join(parent, `run-${sourceSave ? 'perf-replay' : options.save ? 'overview-restore' : options.suite}-`));
   const runId = basename(output);
   const mods = join(output, 'mods');
   const driver = join(mods, 'shm-ui-test-engine');
   await mkdir(mods);
   await cp(join(root, 'packages', 'ui-test-engine', 'runtime'), driver, { recursive: true });
   const orbital = join(mods, 'shm-orbital-logistics');
-  if (options.suite !== 'holder') await cp(join(root, 'mods', 'shm-orbital-logistics'), orbital, { recursive: true });
+  if (options.suite !== 'holder') {
+    const { copyLuaLibraries } = await import('../../../../tools/lib/lua-library.ts');
+    await cp(join(root, 'mods', 'shm-orbital-logistics'), orbital, { recursive: true });
+    await copyLuaLibraries(root, orbital, ['gui-engine']);
+  }
   const world = options.suite === 'assignments' ? 'assignment' : options.suite;
   await cp(join(sources, `${world}-world.lua`), join(driver, 'control.lua'));
+  if (options.suite === 'perf') await cp(join(sources, 'perf-instrument.lua'), join(driver, 'instrument-control.lua'));
   await writeFile(join(driver, 'scenarios', 'host', 'control.lua'), '');
   await writeFile(join(driver, 'run-options.lua'), worldOptions(runId, options));
   await writeFile(join(mods, 'mod-list.json'), `${JSON.stringify(await acceptanceMods(options.suite), null, 2)}\n`);
   await writeFile(join(output, 'steam_appid.txt'), `${STEAM_APP_ID}\n`);
   const config = join(output, 'config.ini');
   await writeFile(config, runConfigIniText(gameReadData(binary), output, 1));
-  const scope = options.suite === 'holder' ? 'Vanilla logistic group probe' : 'Production assignment acceptance';
+  const scope = sourceSave ? 'Native and editor changes on one split quota save'
+    : options.suite === 'holder' ? 'Vanilla logistic group probe' : 'Production assignment acceptance';
   console.log(`${scope}; ${options.suite}${options.negative ? ' (negative control)' : ''}; ${version.split('\n')[0]}`);
   console.log(`Artifacts: ${relative(root, output)}`);
   if (options.suite === 'holder') {
@@ -389,8 +504,6 @@ async function runAcceptance(options: Options): Promise<number> {
     return runHolder(binary, output, options.timeoutMs, options.negative, version);
   }
   if (options.suite === 'save-load' || options.suite === 'assignment-holder' || options.suite === 'overview-close') {
-    const { copyLuaLibraries } = await import('../../../../tools/lib/lua-library.ts');
-    await copyLuaLibraries(root, orbital, ['gui-engine']);
     if (options.suite === 'overview-close') {
       const { runOverviewClose } = await import('./overview-close.mts');
       return runOverviewClose(binary, output, options.timeoutMs, options.negative, version, options.save);
@@ -400,52 +513,87 @@ async function runAcceptance(options: Options): Promise<number> {
       return runAssignmentHolder(binary, output, options.timeoutMs, options.negative, version);
     }
     const { runSaveLoad } = await import('./save-load.mts');
-    return runSaveLoad(binary, output, options.timeoutMs, options.negative, version);
+    return runSaveLoad(binary, output, options.timeoutMs, options.negative, version, options.saveKind);
   }
   const events: NativeEvent[] = [];
   const perf: PerfSample[] = [];
+  const counts: Record<string, PerfCounts> = {};
+  function observePerf(line: string): void {
+    const sample = parsePerf(line);
+    if (sample !== undefined) perf.push(sample);
+    const counted = parseCounts(line);
+    if (counted) counts[counted.window] = counted.counts;
+    echoJournal(line);
+  }
   const journal = new RunJournal();
   const feed = protocolLine(journal, runId, {
     label: 'native', phase: `the ${options.suite} suite`, observe: (event) => { events.push(event); },
   });
-  const result = await runProcess({
+  const result = sourceSave ? undefined : await runProcess({
     binary,
-    args: ['--config', config, '--mod-directory', mods, '--disable-audio', '--window-size', '1600x1000',
+    args: ['--config', config, '--mod-directory', mods, ...(options.suite === 'perf' ? ['--instrument-mod', 'shm-ui-test-engine'] : []),
+      '--disable-audio', '--window-size', '1600x1000',
       '--load-scenario', 'shm-ui-test-engine/host'],
     cwd: output,
     timeoutMs: options.timeoutMs,
     noEventMs: NO_EVENT_TIMEOUT_MS,
     stallMs: STALL_TIMEOUT_MS,
     onLine(line, progress) {
-      const sample = parsePerf(line);
-      if (sample !== undefined) perf.push(sample);
-      echoJournal(line);
+      observePerf(line);
+      if (options.suite === 'perf' && line.includes('OL_PERF_COUNTS ')) progress.activity();
       return feed(line, progress);
     },
   });
-  await writeFile(join(output, 'process.log'), result.log);
+  if (result) await writeFile(join(output, 'process.log'), result.log);
   const oneTime = options.suite === 'perf' ? perf.filter((sample) => sample.window === 'once') : [];
   for (const sample of oneTime) console.log(`ONCE ${sample.kind}: ${sample.ms} ms`);
-  const checks: Check[] = [
+  const checks: Check[] = result ? [
     ...processChecks(result, journal),
     ...checkTrace(events, runId, {
       name: options.suite === 'assignments' ? 'orbital-assignments-production-world' : 'orbital-assignments-perf-world',
       order: ['started', 'capture:before', 'result', 'capture:after', 'complete'],
     }),
-  ];
-  const perfSummary = options.suite === 'perf' ? summarizePerf(perf) : undefined;
+  ] : [];
+  const wholeUpdate: Record<string, import('./perf-benchmark.mts').EditTicks> = {};
+  if (options.suite === 'perf' && (sourceSave || (result && completedCleanly(result) && events.some(event => event.type === 'complete')))) {
+    const { benchmarkEdit } = await import('./perf-benchmark.mts');
+    const replays: readonly EditReplay[] = sourceSave ? ['split_edit', 'split_manual_edit'] : ['edit', 'split_edit', 'split_manual_edit'];
+    const runOptionsPath = join(driver, 'run-options.lua');
+    try {
+      for (const name of replays) {
+        await writeFile(runOptionsPath, worldOptions(runId, options, name));
+        const measured = await benchmarkEdit({ binary, output, timeoutMs: options.timeoutMs, name,
+          warmup: PERF_EDIT_WARMUP, ticks: PERF_EDIT_TICKS, observe: observePerf, ...(sourceSave ? { sourceSave } : {}) });
+        checks.push(...measured.checks);
+        if (measured.wholeUpdate) wholeUpdate[name] = measured.wholeUpdate;
+      }
+    } finally {
+      await writeFile(runOptionsPath, worldOptions(runId, options));
+    }
+  }
+  const windows = sourceSave ? SPLIT_REPLAY_WINDOWS : PERF_WINDOWS;
+  const perfSummary = options.suite === 'perf' ? summarizePerf(perf, windows) : undefined;
   if (perfSummary !== undefined) {
-    for (const window of PERF_WINDOWS) {
+    for (const window of windows) {
       const entry = perfSummary[window];
       assert.ok(entry !== undefined);
       const tick = entry.parts['tick'] ?? perfStats([]);
       const slice = entry.parts['slice'] ?? perfStats([]);
+      const executions = counts[window];
       for (const [kind, stats] of Object.entries(entry.parts)) {
         console.log(`PERF ${window} ${kind}: n=${stats.n} median=${stats.median.toFixed(4)}ms mean=${stats.mean.toFixed(4)}ms max=${stats.max.toFixed(3)}ms `
           + `>1ms=${(stats.above1ms * 100).toFixed(1)}% >4ms=${(stats.above4ms * 100).toFixed(1)}%`);
       }
-      checks.push({ name: `perf ${window}: handlers sampled`, passed: tick.n > 0 && slice.n > 0,
-        detail: `tick ${tick.n}, slice ${slice.n}` });
+      checks.push({ name: `perf ${window}: handlers sampled throughout the measured window`,
+        passed: executions !== undefined && tick.n === executions.last - executions.first + 1 && slice.n > 0 && 10 * slice.n === tick.n,
+        detail: `tick ${tick.n}, slice ${slice.n}, interval ${executions?.first}..${executions?.last}` });
+      const edit = entry.parts['group-edit'];
+      if (window === 'edit' || window === 'split_edit' || window === 'split_manual_edit') {
+        const method = window === 'split_manual_edit' ? 'production editor board command' : 'native logistic section change';
+        checks.push({ name: `perf ${window}: measured the synchronous ${method} once`,
+          passed: edit?.n === 1, detail: `${edit?.max ?? 'missing'} ms (also included in wholeUpdate)` });
+        continue;
+      }
       checks.push({ name: `perf ${window}: mod per game tick within ${PERF_MEAN_BUDGET_MS} ms on average`, passed: entry.modPerTick <= PERF_MEAN_BUDGET_MS,
         detail: `${entry.modPerTick.toFixed(4)} ms (tick mean ${tick.mean.toFixed(4)} + slice mean ${slice.mean.toFixed(4)} / 10)` });
       checks.push({ name: `perf ${window}: slice within ${PERF_SLICE_MEAN_BUDGET_MS} ms on average`, passed: slice.mean <= PERF_SLICE_MEAN_BUDGET_MS,
@@ -454,8 +602,31 @@ async function runAcceptance(options: Options): Promise<number> {
         passed: slice.above4ms <= PERF_SLICE_SLOW_SHARE,
         detail: `${(slice.above4ms * 100).toFixed(1)}% over ${PERF_SLICE_BUDGET_MS} ms, ${(slice.above1ms * 100).toFixed(1)}% over 1 ms, max ${slice.max.toFixed(4)} ms` });
     }
+    if (!sourceSave) {
+      for (const [mode, expectedPods, plates, copper, served] of [
+        ['saturated', 450, 54000, 0, 150], ['idle', 0, 0, 0, 0], ['edit', 1, 0, 10, 1], ['post_edit', 0, 0, 0, 0],
+      ] as const) {
+        const single = counts[mode], split = counts[`split_${mode}`];
+        const matched = [single, split].every(run => run?.pods === expectedPods && run.plates === plates && run.copper === copper && run.served === served);
+        const cost = (window: string) => perfSummary[window]?.modPerTick.toFixed(4);
+        checks.push({ name: `perf ${mode}: same observed cargo workload for 120 and 60+40+20`,
+          passed: matched, detail: `pods/iron/copper/recipients ${single?.pods}/${single?.plates}/${single?.copper}/${single?.served} vs `
+            + `${split?.pods}/${split?.plates}/${split?.copper}/${split?.served}; stock/incoming reads ${single?.stockReads}/${single?.incomingReads} vs `
+            + `${split?.stockReads}/${split?.incomingReads}; slot writes ${single?.slotWrites} vs ${split?.slotWrites}; `
+            + (matched ? `mod ms/tick ${cost(mode)} vs ${cost(`split_${mode}`)}` : 'different or missing workload; timings not comparable') });
+      }
+    }
+    for (const mode of ['edit', 'post_edit'] as const) {
+      const native = counts[`split_${mode}`], editor = counts[`split_manual_${mode}`];
+      const pods = mode === 'edit' ? 1 : 0;
+      checks.push({ name: `perf ${mode}: same split ZIP, same physical cargo for native and editor paths`,
+        passed: [native, editor].every(run => run?.pods === pods && run.plates === 0 && run.copper === 10 * pods && run.served === pods),
+        detail: `native/editor pods ${native?.pods}/${editor?.pods}, copper ${native?.copper}/${editor?.copper}, `
+          + `recipients ${native?.served}/${editor?.served}; stock/incoming reads ${native?.stockReads}/${native?.incomingReads} vs `
+          + `${editor?.stockReads}/${editor?.incomingReads}; slot writes ${native?.slotWrites}/${editor?.slotWrites}` });
+    }
   }
-  for (const role of ['before', 'after']) {
+  for (const role of sourceSave ? [] : ['before', 'after']) {
     try {
       const image = PNG.sync.read(await readFile(join(output, 'script-output', 'ui-test', `${role}.png`)));
       checks.push({ name: `${role} screenshot decoded`, passed: image.width > 0 && image.height > 0,
@@ -466,15 +637,19 @@ async function runAcceptance(options: Options): Promise<number> {
   }
   const passed = checks.every((check) => check.passed);
   await writeFile(join(output, 'report.json'), `${JSON.stringify({
-    schema: 1, scope: options.suite === 'assignments'
+    schema: 1, scope: sourceSave ? 'Native section change and production editor command on the same saved split layout' : options.suite === 'assignments'
       ? 'Assignment design acceptance: planet exchange by vanilla logistics, platform exchange by mod pods'
-      : 'Perf probe of the production handlers on platforms with assignments; profiler text of the mod per tick and per slice',
+      : 'Equal quotas on 300 hubs: physical cargo, mod handlers and complete wholeUpdate ticks during a shared group edit',
     owner: 'ui-test-engine', context: 'ordinary-world-control', suite: options.suite, negative: options.negative,
+    ...(options.assignmentCase ? { assignmentCase: options.assignmentCase } : {}),
     runId, version, platform: process.platform, arch: process.arch, passed, checks, events, perf: perfSummary,
-    oneTime,
-    process: { reason: result.reason, code: result.code, signal: result.signal },
-    ...(completedCleanly(result) ? {} : { diagnosis: stopDiagnosis(result, journal) }),
-    artifacts: { before: 'script-output/ui-test/before.png', after: 'script-output/ui-test/after.png', log: 'process.log' },
+    oneTime, ...(perfSummary ? { counts, wholeUpdate } : {}),
+    ...(sourceSave ? { sourceSave } : {}),
+    ...(result ? { process: { reason: result.reason, code: result.code, signal: result.signal } } : {}),
+    ...(result && !completedCleanly(result) ? { diagnosis: stopDiagnosis(result, journal) } : {}),
+    artifacts: { ...(sourceSave ? {} : { before: 'script-output/ui-test/before.png', after: 'script-output/ui-test/after.png', log: 'process.log' }),
+      ...(perfSummary && !sourceSave ? { editLog: 'edit-benchmark.log' } : {}),
+      ...(perfSummary ? { splitEditLog: 'split_edit-benchmark.log', splitEditorLog: 'split_manual_edit-benchmark.log' } : {}) },
   }, null, 2)}\n`);
   for (const check of checks) console.log(`${check.passed ? 'PASS' : 'FAIL'} ${check.name}: ${check.detail}`);
   console.log(`${passed ? 'PASS' : 'FAIL'} — ${relative(root, join(output, 'report.json'))}`);

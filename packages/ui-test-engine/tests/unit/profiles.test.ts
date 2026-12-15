@@ -82,7 +82,9 @@ test('the orbital profile keeps one event order on a fast and a slow simulation'
   const v2at = (name: string): number => v2.order.indexOf(name);
   assert.ok(v2at('checkpoint') < v2at('capture-request:before'));
   assert.ok(v2at('capture-request:before') < v2at('capture:before'));
-  assert.ok(v2at('capture:before') < v2at('located:select-depot'));
+  assert.deepEqual(v2.order.slice(v2at('capture:before'), v2at('located:select-depot') + 1), [
+    'capture:before', 'located:add', 'input:add', 'located:reject-depot-item', 'input:reject-depot-item', 'located:select-depot',
+  ]);
   assert.deepEqual(v2.order.slice(v2at('result')), ['result', 'capture-request:after', 'capture:after', 'complete']);
   // Both screenshots come from one process; a spec phase asks for its single role.
   assert.deepEqual(captureRolesOf(profile), ['before', 'after']);

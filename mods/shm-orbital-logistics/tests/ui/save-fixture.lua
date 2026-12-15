@@ -593,6 +593,10 @@ function fixture.upgrade_seed(player_index, platform_index, neighbour_index, kee
   if not keep_flag then
     storage[section_cleanup.DONE] = nil
   end
+  local apply_other_hubs = filters.apply
+  filters.apply = function(candidate)
+    if candidate.index ~= index then return apply_other_hubs(candidate) end
+  end
   local _, _, cleaned = fixture.upgrade_state(player_index, platform_index, neighbour_index)
   return 'group uses before upgrade=' .. members .. ' dressed=' .. dressed .. ' cleaned=' .. tostring(cleaned) .. ' pending=' .. tostring(section_cleanup.pending())
     .. ' state=' .. fixture.upgrade_state(player_index, platform_index, neighbour_index)

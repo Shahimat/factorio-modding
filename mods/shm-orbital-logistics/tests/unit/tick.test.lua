@@ -11,6 +11,7 @@ local function sandbox(with_driver, debug_setting)
     return function() runtime.calls[#runtime.calls + 1] = name end
   end
   local env = setmetatable({
+    storage = {},
     settings = { startup = { [OWNER .. '-debug'] = debug_setting } },
     game = {
       tick = 0,
@@ -118,6 +119,81 @@ local function destruction(elements)
 end
 
 describe('Orbital event registration', function()
+  it('expires the last rejection on tick 1800 in the registered game and simulation paths', function()
+    for _, simulation in ipairs({ false, true }) do
+      local world = sandbox(simulation)
+      world.init()
+      local function tick(time)
+        world.env.game.tick = time
+        if simulation then
+          for _, hook in ipairs(world.hooks) do world.remote[hook]() end
+        else
+          world.events.on_tick({ tick = time })
+        end
+      end
+      local notices = world.modules['prototypes.rejection_notices']
+      local platform = { force = { name = 'crew' }, index = 4 }
+      local refreshed, previews = {}, {}
+      world.modules['src.gui.model'].refresh_watched = function(force_name, index)
+        refreshed[#refreshed + 1] = { force_name, index }
+      end
+      world.modules['src.gui.modal.shared.reorder'].expire_rejections = function(force_name, index, ids)
+        previews[#previews + 1] = { force_name, index, ids }
+      end
+      tick(43)
+      notices.set(platform, 9, 'iron|normal', 1)
+      tick(99)
+      notices.set(platform, 9, 'copper|rare', 2, 'kind')
+      notices.set(platform, 8, 'steel|normal', 1)
+      notices.set(platform, 7, 'iron|normal', 1)
+      notices.remove(platform, 7)
+      tick(1843)
+      tick(1898)
+      assert_eq(notices.get(platform, 9), { item = 'copper|rare', other = 2, tick = 99, reason = 'kind' })
+      assert_nil(notices.get(platform, 7))
+      assert_eq(refreshed, {})
+      assert_eq(previews, {})
+      tick(1899)
+      assert_nil(notices.get(platform, 9))
+      assert_nil(notices.get(platform, 8))
+      assert_eq(refreshed, {{ 'crew', 4 }})
+      assert_eq(previews, {{ 'crew', 4, { [7] = true, [8] = true, [9] = true } }})
+      tick(1900)
+      assert_eq(#refreshed, 1)
+      assert_eq(#previews, 1)
+    end
+  end)
+
+  it('imports legacy notices once and keeps their original deadline through a cold load', function()
+    local world = sandbox(false)
+    local saved = world.env.storage
+    local platform = { force = { name = 'crew' }, index = 4 }
+    saved.v2_notices = { crew = {
+      [4] = { [8] = { item = 'iron|rare', other = 1, tick = 40 } },
+      [5] = { [9] = { item = 'coal|normal', other = 2, tick = 20 } },
+    } }
+    local refreshed = {}
+    local function refresh(name, index) refreshed[#refreshed + 1] = { name, index } end
+    world.modules['src.gui.model'].refresh_watched = refresh
+    world.env.game.tick = 1821
+    local notices = world.modules['prototypes.rejection_notices']
+    assert_nil(notices.get({ force = platform.force, index = 5 }, 9))
+    world.events.on_tick({ tick = 1821 })
+    assert_eq(refreshed, {{ 'crew', 5 }})
+    assert_eq(notices.get(platform, 8), { item = 'iron|rare', other = 1, tick = 40 })
+    local loaded = sandbox(false)
+    loaded.env.storage = saved
+    loaded.modules['src.gui.model'].refresh_watched = refresh
+    loaded.load()
+    loaded.env.game.tick = 1839
+    loaded.remote.on_game_tick()
+    assert_eq(loaded.modules['prototypes.rejection_notices'].get(platform, 8).tick, 40)
+    loaded.env.game.tick = 1840
+    loaded.remote.on_game_tick()
+    assert_eq(refreshed, {{ 'crew', 5 }, { 'crew', 4 }})
+    assert_nil(next(saved.v2_notices))
+  end)
+
   it('shares one dispatcher with the no-argument E2E probe and visits players only on repair ticks', function()
     local world = sandbox(false)
     assert_eq(world.events.on_tick, world.remote.on_game_tick)

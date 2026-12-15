@@ -1,4 +1,5 @@
 local options = require("run-options")
+local request_minimum = require("__shm-orbital-logistics__/tests/ui/request-minimum")
 local OWNER = "shm-orbital-logistics"
 local IRON, COPPER = "iron-plate", "copper-plate"
 local MIX = { IRON, COPPER, "steel-plate", "stone-brick", "coal", "battery", "plastic-bar" }
@@ -94,6 +95,7 @@ local cases, by_silo, by_force = {}, {}, {}
 local checks = {}
 local age, player, failed, frozen = 0, nil, false, false
 local slot_events, slot_phase, slot_watch = {}, "idle", false
+local reorder_watch
 
 local function emit(event)
   event.protocol, event.run_id, event.tick = 1, options.run_id, game.tick
@@ -121,8 +123,8 @@ local function inventory(entity)
     and defines.inventory.cargo_landing_pad_main or defines.inventory.hub_main))
 end
 
-local function count(entity, item)
-  return inventory(entity).get_item_count{name = item or IRON, quality = "normal"}
+local function count(entity, item, quality)
+  return inventory(entity).get_item_count{name = item or IRON, quality = quality or "normal"}
 end
 
 local function incoming(entity)
@@ -499,6 +501,8 @@ local function observe_departure(event)
     source = origin and origin.valid and case.roles[origin.unit_number] or "rocket",
     destination = destination and destination.valid and case.roles[destination.unit_number] or "other",
     tick = age, iron = contents_count(cargo, IRON), copper = contents_count(cargo, COPPER),
+    rare_iron = case.track_rare and contents_count(cargo, IRON, "rare") or nil,
+    rare_copper = case.track_rare_copper and contents_count(cargo, COPPER, "rare") or nil,
   }
 end
 
@@ -545,12 +549,23 @@ end
 local function sample(case)
   discover_pods(case)
   local physical = case.drained
-  for _, entity in pairs(case.entities) do physical = physical + count(entity) end
+  local rare = 0
+  for _, entity in pairs(case.entities) do
+    physical = physical + count(entity)
+    if case.track_rare then rare = rare + count(entity, IRON, "rare") end
+  end
   for _, pod in pairs(case.pods) do
-    if pod.valid then physical = physical + pod.get_inventory(defines.inventory.cargo_unit).get_item_count(IRON) end
+    if pod.valid then
+      local cargo = pod.get_inventory(defines.inventory.cargo_unit)
+      physical = physical + cargo.get_item_count{name = IRON, quality = "normal"}
+      if case.track_rare then rare = rare + cargo.get_item_count{name = IRON, quality = "rare"} end
+    end
   end
   if physical ~= case.introduced + case.launched and not case.errors.ledger then
     case.errors.ledger = "tick " .. age .. ": physical=" .. physical .. ", introduced+launched=" .. (case.introduced + case.launched)
+  end
+  if case.track_rare and rare ~= case.track_rare and not case.errors.rare then
+    case.errors.rare = "tick " .. age .. ": physical rare iron=" .. rare .. ", introduced=" .. case.track_rare
   end
 end
 
@@ -2140,7 +2155,8 @@ local function retry_case()
     check(what .. "the service groups of the failing hub wait with their foreign member", NAMED_HELD, c.witness)
     check(what .. "two service groups are left and the save keeps the flag for a retry", "2/true", c.service)
     check(what .. "the first tick repeats the cleanup of the hub that failed", "2/0/2/0/0", c.retried)
-    check(what .. "the repeated cleanup unlinks and marks the sections of that hub", own, c.repaired)
+    check(what .. "the first tick repairs the hub and keeps its Fulgora request inactive above Nauvis",
+      "1 hold|true|true|" .. HELD_MARKED .. ";1 req_fulgora|true|false|" .. FREIGHT_REQUEST, c.repaired)
     check(what .. "the repeated cleanup releases the foreign member of the waiting group", "-|true|true|iron-plate/0:all:-", c.released)
     check(what .. "no service group is left and the flag is cleared", "0/false", c.after)
     check(what .. "a cleanup after the retry changes nothing", "0/0/0/0/0", c.again)
@@ -2599,6 +2615,420 @@ local function state_change_case()
   end
 end
 
+local quota_cases = {}
+
+function quota_cases.repeated_edits(c)
+  local group_name, idle_name = "Queued rare copper", "Stationary rare copper"
+  local label = "repeated group edits beside a proxy: "
+  local workers = {}
+  local group, requests, proxy, collector, normal_hold, rare_hold, mixed_hold, edit
+  local seen, opened, posted, first_sweep = {}, false, false, nil
+  local last_minimum, largest_slice = {}, 0
+  local minimum, edits = 40, 100
+  local function value(quality)
+    return {type = "item", name = COPPER, quality = quality, comparator = "="}
+  end
+  local function lock(entity, id)
+    local section = id and service_section(entity, id, "hold")
+    if not section then return "missing" end
+    return section.active and "on" or "off"
+  end
+  local function add_worker(i)
+    local station = hub(c, "queued " .. i)
+    local id = assign(c, station, {kind = "reserve", from = {"nauvis"}, source = "any", items = {}})
+    local name = options.negative and i == 17 and idle_name or group_name
+    remote.call(ADAPTER, "debug_group", player.index, station.surface.platform.index, id, 1, name, false)
+    workers[i] = station
+  end
+  c.at[5800] = function()
+    c.track_rare_copper = true
+    local previous = player.force
+    local sections = c.pad.get_logistic_sections()
+    group = assert(sections.add_section(group_name))
+    group.active = false
+    group.set_slot(1, {value = value("rare"), min = minimum})
+    if options.negative then
+      local idle = assert(sections.add_section(idle_name))
+      idle.active = false
+      idle.set_slot(1, {value = value("rare"), min = minimum})
+    end
+    requests = assert(sections.add_section())
+    for i = 1, 17 do add_worker(i) end
+    proxy = hub(c, "queue proxy")
+    normal_hold = assign(c, proxy, {key = "normal buffer", kind = "depot", supply = "planet", proxy = true,
+      from = {"nauvis"}, items = {{COPPER, 120}}})
+    rare_hold = assign(c, proxy, {key = "rare buffer", kind = "depot", supply = "planet", proxy = true,
+      from = {"nauvis"}, items = {{COPPER, 6, "rare"}}})
+    collector = hub(c, "normal copper collector")
+    assign(c, collector, {key = "collector A", kind = "reserve", source = "platforms", from = {"nauvis"}, items = {}})
+    patch(c, collector, "collector A", {blocks = {
+      {active = true, items = {{name = COPPER, min = 60}}}, {active = true, items = {{name = COPPER, min = 40}}},
+    }})
+    assign(c, collector, {key = "collector B", kind = "reserve", source = "platforms", from = {"nauvis"}, items = {{COPPER, 20}}})
+    local dest = inventory(collector)
+    assert(dest.insert{name = "steel-plate", count = 4} == 4)
+    local stone = dest.count_empty_stacks() * prototypes.item.stone.stack_size
+    assert(dest.insert{name = "stone", count = stone} == stone)
+    assert(inventory(proxy).insert{name = COPPER, count = 120} == 120)
+    player.force = previous
+  end
+  c.at[6200] = function()
+    check(label .. "both qualities are initially wanted and held for their collectors", "on/on", lock(proxy, normal_hold) .. "/" .. lock(proxy, rare_hold))
+    local previous = player.force
+    mixed_hold = assign(c, collector, {key = "steel proxy", kind = "depot", supply = "planet", proxy = true,
+      from = {"nauvis"}, items = {{"steel-plate", 4}}})
+    player.force = previous
+    requests.set_slot(1, {value = value("normal"), min = 8})
+    requests.set_slot(2, {value = value("rare"), min = 6})
+  end
+  c.at[6550] = function()
+    local dest = inventory(collector)
+    check(label .. "an unrelated steel proxy on the full collector does not remove its 120-plate copper demand",
+      "on/off/0/120/0/0", lock(proxy, normal_hold) .. "/" .. lock(collector, mixed_hold) .. "/" .. dest.get_insertable_count(COPPER)
+        .. "/" .. count(proxy, COPPER) .. "/" .. count(collector, COPPER) .. "/" .. count(c.pad, COPPER))
+    if not options.negative then
+      local stone = 2 * prototypes.item.stone.stack_size
+      assert(dest.remove{name = "stone", count = stone} == stone)
+    end
+  end
+  c.at[8100] = function()
+    local normal_pods, delivered = 0, 0
+    for _, route in ipairs(c.routes) do
+      if route.source == "queue proxy" and route.destination == "normal copper collector" and route.copper > 0 then
+        normal_pods, delivered = normal_pods + 1, delivered + route.copper
+      end
+    end
+    check(label .. "one physical pod covers the mixed collector's 60+40+20 quota", "1/120", normal_pods .. "/" .. delivered)
+    check(label .. "once space opens the mixed hub receives its full normal quota and its steel remains independent",
+      "120/4/0/0", count(collector, COPPER) .. "/" .. count(collector, "steel-plate") .. "/" .. count(proxy, COPPER) .. "/" .. count(c.pad, COPPER))
+    check(label .. "with all updates settled the satisfied normal pair opens while the rare pair stays held",
+      "off/on", lock(proxy, normal_hold) .. "/" .. lock(proxy, rare_hold))
+    assert(inventory(proxy).insert{name = COPPER, count = 8} == 8)
+    assert(inventory(proxy).insert{name = COPPER, quality = "rare", count = 6} == 6)
+    edit = 0
+    local began = age
+    local function revise()
+      local visited, stale, changed = 0, 0, 0
+      for i, station in ipairs(workers) do
+        local active, physical = request_minimum(station, COPPER, "rare", "nauvis")
+        if last_minimum[i] and physical ~= last_minimum[i] then changed = changed + 1 end
+        last_minimum[i] = physical
+        if active == physical and physical > minimum then seen[i] = true end
+        if seen[i] then visited = visited + 1 end
+        if physical ~= minimum + edit then stale = stale + 1 end
+      end
+      largest_slice = math.max(largest_slice, changed)
+      if visited == #workers and not first_sweep then first_sweep = edit end
+      if stale > 0 and edit > 0 then
+        if lock(proxy, normal_hold) == "off" and lock(proxy, rare_hold) == "on" then opened = true end
+        for _, route in ipairs(c.routes) do
+          if route.tick >= began and route.source == "queue proxy" and route.destination == "planet" and route.copper == 8 then posted = true end
+        end
+      end
+      if edit == edits then return end
+      edit = edit + 1
+      group.set_slot(1, {value = value("rare"), min = minimum + edit})
+      c.at[age + 10] = revise
+    end
+    revise()
+  end
+  c.at[10800] = function()
+    local final, rare = 0, 0
+    for _, station in ipairs(workers) do
+      local active, physical = request_minimum(station, COPPER, "rare", "nauvis")
+      if active == minimum + edits and physical == active then final = final + 1 end
+      rare = rare + count(station, COPPER, "rare")
+    end
+    check(label .. "every hub advances while the group is still being edited once per slice", true, first_sweep ~= nil and first_sweep < edits)
+    check(label .. "each ten-tick sample of the broad native edits changes at most eight real hub minima",
+      true, largest_slice > 0 and largest_slice <= 8)
+    check(label .. "all hubs converge to the last native value after edits stop", #workers, final)
+    check(label .. "the already open normal pair can serve the pad during repeated edits to the rare pair", true, opened)
+    check(label .. "normal cargo leaves for the pad before the repeated native edits drain", true, posted)
+    check(label .. "the pad gets eight normal and no rare copper", "8/0", count(c.pad, COPPER) .. "/" .. count(c.pad, COPPER, "rare"))
+    check(label .. "rare cargo reaches collectors instead of the pad; the mixed hub keeps its normal quota",
+      "6/120/0/0", rare .. "/" .. count(collector, COPPER) .. "/" .. count(proxy, COPPER) .. "/" .. count(proxy, COPPER, "rare"))
+    probe("repeated group edits", {"first full sweep at edit=" .. tostring(first_sweep), "largest slice=" .. largest_slice, "settled hubs=" .. final,
+      "independent lock=" .. tostring(opened), "pad departure during edits=" .. tostring(posted)})
+  end
+end
+
+function quota_cases.incompatible()
+  local c = new_case("incompatible assignments on one hub")
+  local subject = hub(c, "reserve")
+  local index = subject.surface.platform.index
+  cell(c, nil)
+  local group = "Import from Fulgora"
+  local member = assert(c.pad.get_logistic_sections().add_section(group))
+  member.active = false
+  member.set_slot(1, {value = item_value(COPPER), min = 100})
+  local first = assign(c, subject, {key = "first", kind = "reserve", source = "any", from = {"nauvis"}, items = {{IRON, 100}}})
+  local second = assign(c, subject, {key = "second", kind = "reserve", source = "any",
+    from = {options.negative and "nauvis" or "fulgora"}, items = {}})
+  remote.call(ADAPTER, "debug_group", player.index, index, second, 1, group, false)
+  assign(c, subject, {key = "third", kind = "reserve", source = "any", from = {"nauvis"}, items = {{IRON, 20}}})
+  local editor = hub(c, "remote editor")
+  local editor_index = editor.surface.platform.index
+  local linked = assign(c, editor, {kind = "reserve", source = "any", from = {"fulgora"}, items = {}})
+  remote.call(ADAPTER, "debug_group", player.index, editor_index, linked, 1, group, false)
+  local function minima(item)
+    local _, nauvis = request_minimum(subject, item, "normal", "nauvis")
+    local _, fulgora = request_minimum(subject, item, "normal", "fulgora")
+    return nauvis .. "/" .. fulgora
+  end
+  local function board(id, items)
+    remote.call(ADAPTER, "debug_board_set", player.index, index, id, 1, items)
+  end
+  local function notice(id)
+    local notices = helpers.json_to_table(remote.call(ADAPTER, "debug_notices"))[c.force.name] or {}
+    local on_hub = notices[index] or notices[tostring(index)] or {}
+    local current = on_hub[id] or on_hub[tostring(id)]
+    return current and (current.item .. "/" .. current.other) or "-"
+  end
+  c.at[1000] = function()
+    local previous = player.force
+    player.force = c.force
+    board(second, {{name = COPPER, min = 100}, {name = IRON, min = 50}})
+    check(c.name .. ": a later incompatible assignment cannot pick the earlier owners' iron", "120/0", minima(IRON))
+    check(c.name .. ": the notice on the later assignment names its pair and owner", IRON .. "|normal/" .. first, notice(second))
+    board(first, {{name = IRON, min = 100}, {name = COPPER, min = 50}})
+    check(c.name .. ": an earlier assignment cannot pick the later one's copper", "0/100", minima(COPPER))
+    check(c.name .. ": the notice on the earlier assignment names its pair and owner", COPPER .. "|normal/" .. second, notice(first))
+    player.force = previous
+  end
+  c.at[2000] = function()
+    local previous = player.force
+    player.force = c.force
+    if options.negative then
+      board(first, {{name = IRON, min = 100}})
+      member.clear_slot(2)
+      patch(c, subject, "second", {from = {"fulgora"}})
+    end
+    member.set_slot(2, {value = item_value(IRON), min = 50})
+    player.force = previous
+  end
+  c.at[3000] = function()
+    check(c.name .. ": the external edit remains in the player's group", 50, member.get_slot(2).min)
+    check(c.name .. ": the first and third contributions sum while the middle ID is suppressed", "120/0", minima(IRON))
+    check(c.name .. ": the linked assignment keeps its independent copper", "0/100", minima(COPPER))
+  end
+  c.at[4000] = function()
+    if not options.negative then
+      local previous = player.force
+      player.force = c.force
+      board(first, {})
+      player.force = previous
+    end
+  end
+  c.at[4900] = function()
+    check(c.name .. ": releasing the earliest ID promotes the previously suppressed linked group", "0/50", minima(IRON))
+    check(c.name .. ": the empty assignment leaves no service section", "", assignment_slots(subject, first))
+    member.clear_slot(2)
+  end
+  c.at[5100] = function()
+    check(c.name .. ": clearing the group's iron restores the third assignment without another edit", "20/0", minima(IRON))
+    check(c.name .. ": clearing iron never clears the group's copper", "0/100", minima(COPPER))
+  end
+  local rare_board = {{name = COPPER, min = 100, pos = 1}, {name = IRON, quality = "rare", min = 7, pos = 2}}
+  local added = {rare_board[1], rare_board[2], {name = IRON, min = 50, pos = 3}}
+  local function remote_board(items)
+    local previous = player.force
+    player.force = c.force
+    remote.call(ADAPTER, "debug_board_set", player.index, editor_index, linked, 1, items)
+    player.force = previous
+  end
+  local function pair_on_both(quality)
+    local _, near = request_minimum(editor, IRON, quality, "fulgora")
+    local _, far = request_minimum(subject, IRON, quality, "fulgora")
+    return near .. "/" .. far
+  end
+  c.at[5200] = function() remote_board(rare_board) end
+  c.at[5300] = function()
+    check(c.name .. ": an eligible rare group pick on another hub reaches both hubs", "7/7", pair_on_both("rare"))
+    if options.negative then member.set_slot(3, {value = item_value(IRON), min = 50})
+    else remote_board(added) end
+  end
+  c.at[5450] = function()
+    check(c.name .. ": a manual edit that conflicts only on a different hub leaves the native group intact",
+      "1=copper-plate/100,2=iron-plate/7", filters_text(member))
+    check(c.name .. ": refusal leaves both physical normal requests untouched", "0/0", pair_on_both("normal"))
+    check(c.name .. ": refusal preserves the eligible quality on both hubs", "7/7", pair_on_both("rare"))
+    if member.get_slot(3) then member.clear_slot(3) end
+    local previous = player.force
+    player.force = c.force
+    remote.call(ADAPTER, "debug_group", player.index, index, second, 1, "", false)
+    player.force = previous
+    remote_board(added)
+  end
+  c.verify = function()
+    check(c.name .. ": the same manual edit succeeds after the conflicting remote link is removed",
+      "50/0", pair_on_both("normal"))
+    local accepted = member.get_slot(3)
+    check(c.name .. ": the native group contains the accepted slot while the detached hub keeps its saved quality",
+      "50/7/7", tostring(accepted and accepted.min or "-") .. "/" .. pair_on_both("rare"))
+  end
+  quota_cases.repeated_edits(c)
+end
+
+function quota_cases.compatible()
+  local c = new_case("compatible reserve quotas on one hub")
+  local reserve, advance, freight = hub(c, "reserve"), hub(c, "advance"), hub(c, "freight")
+  local index = reserve.surface.platform.index
+  local group = "Reserve supplement"
+  local native = assert(advance.get_logistic_sections().add_section(group))
+  native.active = false
+  native.set_slot(1, {value = item_value(IRON), min = 40})
+  local a = assign(c, reserve, {key = "A", kind = "reserve", source = "any", from = {"nauvis"}, items = {{IRON, 60}}})
+  local function blocks(enabled)
+    return {{active = true, items = {{name = IRON, min = 60}}}, {active = enabled, group = group}}
+  end
+  patch(c, reserve, "A", {blocks = blocks(true)})
+  local b = assign(c, reserve, {key = "B", kind = "reserve", source = "any", from = {"nauvis"}, items = {}})
+  local part = options.negative and 19 or 20
+  remote.call(ADAPTER, "debug_board_set", player.index, index, b, 1,
+    {{name = IRON, min = part}, {name = IRON, quality = "rare", min = 11}})
+  remote.call(ADAPTER, "debug_board_set", player.index, index, b, 1,
+    {{name = IRON, min = part}, {name = IRON, quality = "rare", min = 11},
+      {name = IRON, quality = options.negative and "epic" or "normal", min = 70}})
+  check(c.name .. ": a duplicate cannot occupy two slots of the same editor block",
+    "-|true|false|iron-plate|normal@1/20,iron-plate|rare@2/11", block_state(reserve, b))
+  for _, entity in ipairs({advance, freight}) do
+    assign(c, entity, {kind = "transport", source = "platforms", from = {"fulgora"}, to = {"aquilo"}, sink = "platforms",
+      items = {{IRON, 200}, {IRON, 20, "rare"}}})
+  end
+  seed(c, reserve, IRON, 50)
+  seed(c, advance, IRON, 30)
+  seed(c, freight, IRON, 200)
+  assert(inventory(reserve).insert{name = IRON, quality = "rare", count = 4} == 4)
+  assert(inventory(freight).insert{name = IRON, quality = "rare", count = 20} == 20)
+  c.track_rare = 24
+  local function at(tick, action)
+    c.at[tick] = function()
+      local previous = player.force
+      player.force = c.force
+      action()
+      player.force = previous
+    end
+  end
+  local function move(destination, amount, quality)
+    if amount <= 0 then return end
+    local stack = {name = IRON, quality = quality or "normal", count = amount}
+    stack.count = inventory(reserve).remove(stack)
+    if stack.count > 0 then assert(inventory(destination).insert(stack) == stack.count, "Returned stock did not fit") end
+  end
+  local function quotas(label, normal, rare)
+    for quality, want in pairs({normal = normal, rare = rare}) do
+      local active, prepared = request_minimum(reserve, IRON, quality, "nauvis")
+      check(c.name .. ": " .. label .. " active and prepared " .. quality .. " minimum on the real hub",
+        want .. "/" .. want, active .. "/" .. prepared)
+    end
+  end
+  local function stock(entity)
+    return count(entity) .. "/" .. count(entity, IRON, "rare")
+  end
+  local function physical_slots()
+    local parts, sections = {}, reserve.get_logistic_sections()
+    for index = 1, sections.sections_count do
+      local section = sections.get_section(index)
+      if section.is_manual then
+        parts[#parts + 1] = index .. ":" .. section.group .. "/" .. tostring(section.active) .. "/" .. section.multiplier
+        for position = 1, section.filters_count do
+          parts[#parts + 1] = position .. "=" .. slot_detail(section.get_slot(position))
+        end
+      end
+    end
+    return table.concat(parts, ";")
+  end
+  local function manifest(first)
+    local routes = {}
+    for i = first, #c.routes do
+      local route = c.routes[i]
+      routes[#routes + 1] = route.source .. ">" .. route.destination .. ":" .. route.iron .. "/" .. route.rare_iron
+    end
+    table.sort(routes)
+    return table.concat(routes, ",")
+  end
+  local function delivery_round(start, stop, label)
+    local first, supplied, in_flight
+    local function watch()
+      if not supplied and count(reserve) == 50 and incoming(reserve) == 30 then
+        supplied = true
+        local previous = player.force
+        patch(c, freight, nil, {to = {"nauvis"}})
+        player.force = previous
+      elseif supplied and count(reserve) == 50 and count(freight) == 160 and incoming(reserve) == 70 then
+        in_flight = true
+        return
+      end
+      if age + 1 < stop then c.at[age + 1] = watch end
+    end
+    at(start, function()
+      patch(c, freight, nil, {to = {"aquilo"}})
+      move(advance, 30 - count(advance))
+      move(freight, 200 - count(freight))
+      move(freight, 20 - count(freight, IRON, "rare"), "rare")
+      check(c.name .. ": " .. label .. " starts with the same physical supply, receiver and empty reservation",
+        "30/0,200/20,50/4,0", stock(advance) .. "," .. stock(freight) .. "," .. stock(reserve) .. "," .. incoming(reserve))
+      quotas(label, 120, 11)
+      first = #c.routes + 1
+      patch(c, advance, nil, {to = {"nauvis"}})
+      c.at[age + 1] = watch
+    end)
+    at(stop, function()
+      check(c.name .. ": " .. label .. " opens the second supplier with 50 aboard and 30 addressed", true, supplied == true)
+      check(c.name .. ": " .. label .. " sends the remaining 40 before the advance lands", true, in_flight == true)
+      check(c.name .. ": " .. label .. " physical pod manifest by origin, destination and quality",
+        "advance>reserve:30/0,freight>reserve:0/7,freight>reserve:40/0", manifest(first))
+      check(c.name .. ": " .. label .. " retains all surplus on the supplier and clears the reservation",
+        "0/0,160/13,120/11,0", stock(advance) .. "," .. stock(freight) .. "," .. stock(reserve) .. "," .. incoming(reserve))
+    end)
+  end
+  delivery_round(1200, 3300, "original order")
+  local original_slots, launches
+  at(3501, function()
+    original_slots, launches = physical_slots(), #c.routes
+    reorder_watch = {hub = reserve, writes = 0}
+    remote.call(ADAPTER, "persistence_reorder", player.index, index)
+    local order = remote.call(ADAPTER, "debug_reorder_orders", player.index, index, a)
+    check(c.name .. ": both editor lists really moved", "2,1/2,1", order.assignments .. "/" .. order.blocks)
+    if options.negative then native.set_slot(1, {value = item_value(IRON), min = 41}) end
+  end)
+  at(3900, function()
+    check(c.name .. ": moving the rows leaves every physical slot and its position intact", original_slots, physical_slots())
+    check(c.name .. ": moving the rows causes no hub slot event", 0, reorder_watch.writes)
+    check(c.name .. ": a saturated reordered hub causes no new departure", launches, #c.routes)
+    reorder_watch = nil
+    if options.negative then native.set_slot(1, {value = item_value(IRON), min = 40}) end
+  end)
+  delivery_round(4500, 6600, "reversed order")
+  local first
+  at(6800, function()
+    first = #c.routes + 1
+    native.set_slot(1, {value = item_value(IRON), min = 50})
+  end)
+  at(8100, function()
+    quotas("external group edit", 130, 11)
+    check(c.name .. ": the edited group adds only ten normal plates", "freight>reserve:10/0", manifest(first))
+    check(c.name .. ": stock after external edit", "130/11", stock(reserve))
+    patch(c, reserve, "A", {blocks = blocks(false)})
+    move(freight, count(reserve) - 25)
+    first = #c.routes + 1
+  end)
+  at(9500, function()
+    quotas("disabled linked block", 80, 11)
+    check(c.name .. ": disabling the fifty leaves a refill of 55 above 25 on board", "freight>reserve:55/0", manifest(first))
+    check(c.name .. ": stock with the linked block off", "80/11", stock(reserve))
+    remote.call(ADAPTER, "debug_assignment_remove", player.index, index, a)
+    move(freight, count(reserve) - 5)
+    first = #c.routes + 1
+  end)
+  c.verify = function()
+    quotas("removed assignment A", 20, 11)
+    check(c.name .. ": B refills only its surviving fifteen normal plates", "freight>reserve:15/0", manifest(first))
+    check(c.name .. ": the remaining normal and rare stocks are separate", "20/11", stock(reserve))
+  end
+end
+
 local function build()
   local reserve = new_case("reserve from planets")
   local r = hub(reserve, "reserve", true)
@@ -2972,37 +3402,7 @@ local function build()
     check(c.name .. ": both depots kept their stock", "100/0", count(full) .. "/" .. count(empty))
   end
 
-  local shared = new_case("one item one assignment")
-  local first = hub(shared, "first")
-  assign(shared, first, {key = "first", name = "first", kind = "reserve", source = "platforms", from = {}, items = {{IRON, 100}}})
-  assign(shared, first, {key = "second", name = "second", kind = "reserve", source = "platforms", from = {}, items = {{COPPER, 100}}})
-  shared.at[1000] = function(c)
-    player.force = shared.force
-    remote.call("shm-orbital-ui-tests", "debug_board_set", player.index, first.surface.platform.index, c.filters.second, 1,
-      { {name = COPPER, min = 100}, {name = IRON, min = 50} })
-    c.slots_after_pick = assignment_slots(first, c.filters.second)
-    remote.call("shm-orbital-ui-tests", "debug_board_set", player.index, first.surface.platform.index, c.filters.first, 1,
-      { {name = IRON, min = 100}, {name = COPPER, min = 50} })
-    c.earlier_after_pick = assignment_slots(first, c.filters.first)
-    c.notices = remote.call("shm-orbital-ui-tests", "debug_notices")
-  end
-  shared.at[2000] = function(c)
-    patch(c, first, "second", {items = {{COPPER, 100}, {IRON, 50}}})
-    c.slots_while_foreign = assignment_slots(first, c.filters.second)
-  end
-  shared.at[4000] = function(c)
-    patch(c, first, "first", {items = {}})
-    c.slots_after_release = assignment_slots(first, c.filters.second)
-    c.first_slots = assignment_slots(first, c.filters.first)
-  end
-  shared.verify = function(c)
-    check(c.name .. ": a pick of an item kept by another assignment is not added", "copper-plate:0:-", c.slots_after_pick)
-    check(c.name .. ": an earlier assignment cannot take an item from a later one by a manual pick", "iron-plate:0:-", c.earlier_after_pick)
-    check(c.name .. ": the refused pick is recorded for the pane", true, c.notices:find("iron-plate", 1, true) ~= nil)
-    check(c.name .. ": an external edit leaves the item with the smaller id", "copper-plate:0:-", c.slots_while_foreign)
-    check(c.name .. ": the released item returns to the other assignment", "copper-plate:0:-,iron-plate:0:-", c.slots_after_release)
-    check(c.name .. ": the assignment without items has no sections", "", c.first_slots)
-  end
+  quota_cases.incompatible()
 
   local sealed = new_case("transport delivers to platforms only")
   local carrier = hub(sealed, "giver")
@@ -3328,6 +3728,9 @@ local function build()
   ordinary_rocket_case()
   last_slot_case()
   state_change_case()
+  local previous = player.force
+  quota_cases.compatible()
+  player.force = previous
 end
 
 local function verify_common(case)
@@ -3386,8 +3789,11 @@ script.on_event(defines.events.on_space_platform_changed_state, function(event)
 end)
 
 script.on_event(defines.events.on_entity_logistic_slot_changed, function(event)
-  if not slot_watch then return end
   local section = event.section
+  if reorder_watch and section and section.valid and section.owner == reorder_watch.hub then
+    reorder_watch.writes = reorder_watch.writes + 1
+  end
+  if not slot_watch then return end
   local alive = section and section.valid or false
   slot_events[#slot_events + 1] = table.concat({
     slot_phase, "i=" .. tostring(event.slot_index), "v=" .. tostring(alive),
@@ -3403,7 +3809,12 @@ script.on_event(defines.events.on_player_created, function(event)
     assert(settings.global["shm-orbital-logistics-enabled"].value, "Production controller is disabled")
     player = assert(game.get_player(event.player_index))
     player.gui.screen.add{type = "label", caption = "Assignment acceptance", ignored_by_interaction = true}.location = {16, 16}
-    build()
+    if options.shared_quota_cases then
+      quota_cases.incompatible()
+      quota_cases.compatible()
+    else
+      build()
+    end
     if not options.negative then pass() end
     game.speed = 10
     emit{type = "started", scenario = "orbital-assignments-production-world"}

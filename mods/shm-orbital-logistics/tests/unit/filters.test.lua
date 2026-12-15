@@ -80,6 +80,15 @@ describe('the assignment entity (code name filter)', function()
       items = { { name = 'coal', min = 20 } },
     }, PLANETS)
     assert_eq(roles_of(collector), { hold = true })
+    local platform_sink = { kind = 'transport', source = 'planet', sink = 'platforms', from = { nauvis = true }, to = {},
+      items = { { name = 'coal', min = 30 } } }
+    assert_eq(roles_of(filters.compile(platform_sink, PLANETS)), { req_nauvis = true, hold = true })
+    assert_false(filters.hold_active(platform_sink, 'nauvis', false))
+    assert_true(filters.hold_active(platform_sink, 'fulgora', false))
+    local pod_source = { kind = 'transport', source = 'platforms', from = { nauvis = true }, to = {}, items = platform_sink.items }
+    assert_eq(roles_of(filters.compile(pod_source, PLANETS)), { hold = true })
+    assert_true(filters.hold_active(pod_source, 'nauvis', false))
+    assert_false(filters.hold_active(pod_source, 'fulgora', false))
   end)
 
   it('compiles depot by direction: the planet fills it, or it never orders from the planet', function()
@@ -227,15 +236,16 @@ describe('the assignment entity (code name filter)', function()
     assert_eq(filters.transition(reserve, pods), { req_nauvis = 'drop', hold = 'write' })
   end)
 
-  it('one item — one assignment: the smaller id keeps the item, the other assignment drops it', function()
+  it('the smaller id keeps a pair under incompatible policies and the other assignment drops it', function()
     local resolved = {
       [3] = { { name = 'iron-plate', quality = 'normal', min = 100 } },
       [5] = { { name = 'iron-plate', quality = 'normal', min = 50 }, { name = 'copper-plate', quality = 'normal', min = 20 } },
     }
-    local own, duplicates = filters.own_items(resolved, 3)
+    local records = { [3] = { kind = 'reserve' }, [5] = { kind = 'depot' } }
+    local own, duplicates = filters.own_items(resolved, 3, records)
     assert_eq(#own, 1)
     assert_nil(next(duplicates))
-    own, duplicates = filters.own_items(resolved, 5)
+    own, duplicates = filters.own_items(resolved, 5, records)
     assert_eq(#own, 1)
     assert_eq(own[1].name, 'copper-plate')
     assert_eq(duplicates, { ['iron-plate|normal'] = 3 })
@@ -300,7 +310,7 @@ describe('the assignment entity (code name filter)', function()
     assert_eq({ copy[2].items[1].name, copy[2].items[1].min, copy[2].items[1].pos }, { 'coal', 5, 3 })
   end)
 
-  it('resolve merges the active inline blocks and keeps the larger minimum of a shared item', function()
+  it('adds the minima of separate enabled blocks in slot order and rounds each contribution down', function()
     local platform = { hub = nil }
     local filter = { blocks = {
       { items = { { name = 'coal', min = 5 }, { name = 'iron-ore', min = 10 } } },
@@ -309,11 +319,46 @@ describe('the assignment entity (code name filter)', function()
     } }
     local items = filters.resolve(platform, filter)
     assert_eq(#items, 3)
-    assert_eq({ items[1].name, items[1].min }, { 'coal', 8 })
+    assert_eq({ items[1].name, items[1].min }, { 'coal', 13 })
     assert_eq({ items[2].name, items[2].min }, { 'iron-ore', 10 })
     assert_eq({ items[3].name, items[3].min }, { 'stone', 1 })
     local linked = { blocks = { { group = 'Base' }, { items = { { name = 'coal', min = 2 } } } } }
     assert_eq(#filters.resolve(platform, linked), 1)
+  end)
+
+  it('compares only the normalized fields used by each kind of assignment', function()
+    local stock = { kind = 'reserve', from = { nauvis = true, fulgora = true }, source = 'planet' }
+    local same = { kind = 'reserve', from = { fulgora = true, aquilo = false, nauvis = true },
+      name = 'Other', to = { aquilo = true }, proxy = true, supply = 'planet', sink = 'platforms' }
+    assert_nil(filters.conflict_reason(stock, same))
+    for _, pair in ipairs({
+      { { kind = 'reserve' }, { kind = 'depot' }, 'kind' },
+      { stock, { kind = 'reserve' }, 'from' },
+      { { kind = 'reserve' }, { kind = 'reserve', source = 'platforms' }, 'source' },
+      { { kind = 'transport' }, { kind = 'transport', to = { aquilo = true } }, 'to' },
+      { { kind = 'transport' }, { kind = 'transport', sink = 'planet' }, 'sink' },
+      { { kind = 'depot' }, { kind = 'depot', supply = 'planet' }, 'supply' },
+      { { kind = 'depot' }, { kind = 'depot', proxy = true }, 'proxy' },
+    }) do
+      assert_eq(filters.conflict_reason(pair[1], pair[2]), pair[3])
+      assert_eq(filters.conflict_reason(pair[2], pair[1]), pair[3])
+    end
+    assert_nil(filters.conflict_reason({ kind = 'depot' }, { kind = 'depot', from = {}, to = { aquilo = true },
+      source = 'platforms', sink = 'planet', proxy = false, supply = 'platform' }))
+    assert_nil(filters.conflict_reason({ kind = 'transport', from = {}, to = {} },
+      { kind = 'transport', source = 'planet', sink = 'any', proxy = true, supply = 'planet' }))
+  end)
+
+  it('finds the incompatible claimant even when the smallest ID is compatible or is the target itself', function()
+    local ore = { { name = 'ore', min = 5 } }
+    local resolved = { [3] = ore, [5] = ore, [7] = ore }
+    local stock, depot = { kind = 'reserve' }, { kind = 'depot' }
+    local records = { [3] = stock, [5] = depot, [7] = stock }
+    for _, id in ipairs({ 1, 3, 6, 7, 9 }) do
+      local owner, reason = filters.item_owner_of(resolved, 'ore|normal', id, records, stock)
+      assert_eq({ owner, reason }, { 5, 'kind' })
+    end
+    assert_eq(filters.foreign_of(resolved, 5, ore, records, depot), { ['ore|normal'] = 3 })
   end)
 
   it('an assignment may have no groups at all', function()

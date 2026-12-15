@@ -1,5 +1,6 @@
 local SETTING = 'shm-orbital-logistics-enabled'
 local EMPTY = {}
+local GROUP_BATCH = 8
 local WARNING = 'Orbital Logistics: section marker refused: '
 local REPLACED = 'Orbital Logistics: request section replaced: '
 local vanilla_groups = require('prototypes.vanilla_groups')
@@ -9,6 +10,7 @@ local item = require('prototypes.item')
 local board = require('prototypes.board')
 local marker = require('prototypes.marker')
 local legacy_cleanup = require('prototypes.legacy_cleanup')
+local rejection_notices = require('prototypes.rejection_notices')
 
 local filters = {}
 
@@ -27,6 +29,7 @@ local warned = {}
 local lookup = { done = true }
 local known = nil
 local confirmed = {}
+local group_revision = 0
 
 local function name_of(value)
   return type(value) == 'string' and value or value and value.name
@@ -270,40 +273,99 @@ local function owner_force(platform)
   return force
 end
 
-function filters.block_items(platform, block)
-  local group = block.group
-  if not group then
-    return block.items or {}
-  end
+local function group_items(platform, group, cache)
+  if cache and cache[group] ~= nil then return cache[group] or nil end
   local force = owner_force(platform)
   local items = force and vanilla_groups.read(force, group) or nil
-  if items then
-    block.snapshot = items
-  end
+  if cache then cache[group] = items or false end
   return items
 end
 
-function filters.resolve(platform, filter)
-  local merged, by_key = {}, {}
-  for _, block in ipairs(filters.blocks_of(filter)) do
+local function read_block(platform, block, cache)
+  if not block.group then return block.items or EMPTY end
+  return group_items(platform, block.group, cache)
+end
+
+function filters.applied_block_items(block)
+  if block.applied_snapshot ~= nil then return block.applied_snapshot or nil end
+  if block.group then return block.snapshot end
+  return block.items or EMPTY
+end
+
+local function keep_applied_snapshot(block)
+  if block.applied_snapshot == nil then block.applied_snapshot = block.snapshot or false end
+end
+
+local function observed_items(block, items)
+  keep_applied_snapshot(block)
+  block.snapshot = items
+end
+
+function filters.block_items(platform, block)
+  local pending = storage and storage.v2_group_updates
+  if block.active ~= false and pending and pending[platform.index] then return filters.applied_block_items(block) end
+  local items = read_block(platform, block)
+  if items and block.group then observed_items(block, items) end
+  return items
+end
+
+local function resolve(platform, filter, groups, save_snapshots)
+  local merged, by_key, occurrences = {}, {}, {}
+  local missing, missing_count = nil, 0
+  for index, block in ipairs(filters.blocks_of(filter)) do
     local items
-    if block.active ~= false then
-      items = filters.block_items(platform, block)
+    if save_snapshots or block.active ~= false then items = read_block(platform, block, groups) end
+    if items and save_snapshots then
+      if save_snapshots == true then
+        if block.group then observed_items(block, items) end
+      elseif block.group or block.applied_snapshot ~= nil then
+        save_snapshots[block] = items
+      end
     end
-    for _, entry in ipairs(items or EMPTY) do
-      local min = math.max(0, math.floor(entry.min or 0))
-      local key = item.key_of(entry)
-      local existing = by_key[key]
-      if existing then
-        existing.min = math.max(existing.min, min)
-      else
-        local copy = { name = entry.name, quality = item.quality_of(entry), min = min }
-        by_key[key] = copy
-        merged[#merged + 1] = copy
+    if block.active ~= false then
+      if not items and not block.snapshot then
+        missing, missing_count = missing or index, missing_count + 1
+      end
+      for _, entry in ipairs(items or block.snapshot or EMPTY) do
+        local min = math.min(item.MAX_LOGISTIC_MIN, math.max(0, math.floor(entry.min or 0)))
+        local key = item.key_of(entry)
+        local existing = by_key[key]
+        if not existing then
+          local copy = { name = entry.name, quality = item.quality_of(entry), min = min }
+          by_key[key] = { item = copy, block = index }
+          merged[#merged + 1] = copy
+          occurrences[key] = 1
+        elseif existing.block ~= index then
+          existing.item.min = math.min(item.MAX_LOGISTIC_MIN, existing.item.min + min)
+          existing.block = index
+          occurrences[key] = occurrences[key] + 1
+        end
       end
     end
   end
-  return merged
+  local remainder
+  if missing then
+    remainder = {}
+    for _, prior in ipairs(filter.items or EMPTY) do
+      local key = item.key_of(prior)
+      local existing = by_key[key]
+      local min = math.min(item.MAX_LOGISTIC_MIN, prior.min or 0) - (existing and existing.item.min or 0)
+      local copy = board.copy_entry(prior, prior.pos)
+      copy.min = math.max(0, min)
+      remainder[#remainder + 1] = copy
+      if existing then
+        existing.item.min = existing.item.min + copy.min
+      else
+        merged[#merged + 1] = copy
+      end
+      occurrences[key] = (occurrences[key] or 0) + missing_count
+    end
+  end
+  return merged, occurrences, remainder, missing
+end
+
+function filters.resolve(platform, filter)
+  return resolve(platform, filter, {}, true)
 end
 
 local function copy_input(filter)
@@ -312,11 +374,11 @@ local function copy_input(filter)
     items[#items + 1] = board.copy_entry(entry, entry.pos)
   end
   local from, to = {}, {}
-  for name in pairs(filter.from or {}) do
-    from[name] = true
+  for name, enabled in pairs(filter.from or {}) do
+    if enabled then from[name] = true end
   end
-  for name in pairs(filter.to or {}) do
-    to[name] = true
+  for name, enabled in pairs(filter.to or {}) do
+    if enabled then to[name] = true end
   end
   return {
     id = filter.id, name = filter.name, kind = filter.kind,
@@ -325,12 +387,13 @@ local function copy_input(filter)
   }
 end
 
-function filters.own_items(resolved, id)
+function filters.own_items(resolved, id, records, owners)
   local own, duplicates = {}, {}
   for _, entry_item in ipairs(resolved[id] or {}) do
-    local holder = filters.item_owner_of(resolved, item.key_of(entry_item), id)
-    if holder and holder < id then
-      duplicates[item.key_of(entry_item)] = holder
+    local key = item.key_of(entry_item)
+    local holder = owners and owners[key] or filters.item_owner_of(resolved, key)
+    if holder ~= id and (not records or filters.conflict_reason(records[id], records[holder])) then
+      duplicates[key] = holder
     else
       own[#own + 1] = entry_item
     end
@@ -338,28 +401,32 @@ function filters.own_items(resolved, id)
   return own, duplicates
 end
 
-function filters.item_owner_of(resolved, key, except)
-  local owner
+function filters.item_owner_of(resolved, key, except, records, proposed)
+  local owner, reason
   for other_id, items in pairs(resolved) do
-    if other_id ~= except then
+    if other_id ~= except and (not owner or other_id < owner) then
       for _, entry_item in ipairs(items) do
-        if item.key_of(entry_item) == key and (not owner or other_id < owner) then
-          owner = other_id
+        if item.key_of(entry_item) == key then
+          local difference = proposed and filters.conflict_reason(proposed, records[other_id])
+          if not proposed or difference then owner, reason = other_id, difference end
+          break
         end
       end
     end
   end
-  return owner
+  return owner, reason
 end
 
-function filters.foreign_of(resolved, id, items)
-  local foreign = {}
-  for _, entry_item in ipairs(items or {}) do
-    if entry_item.name then
-      local key = item.key_of(entry_item)
-      local holder = filters.item_owner_of(resolved, key)
-      if holder and holder ~= id then
-        foreign[key] = holder
+function filters.foreign_of(resolved, id, items, records, proposed)
+  local wanted, foreign = {}, {}
+  for _, entry in ipairs(items or EMPTY) do
+    if entry.name then wanted[item.key_of(entry)] = true end
+  end
+  for other, entries in pairs(resolved) do
+    if other ~= id and (not proposed or filters.conflict_reason(proposed, records[other])) then
+      for _, entry in ipairs(entries) do
+        local key = item.key_of(entry)
+        if wanted[key] and (not foreign[key] or other < foreign[key]) then foreign[key] = other end
       end
     end
   end
@@ -367,6 +434,7 @@ function filters.foreign_of(resolved, id, items)
 end
 
 local function same_items(a, b)
+  if a == b then return true end
   if #a ~= #(b or {}) then
     return false
   end
@@ -394,55 +462,209 @@ local function same_map(a, b)
   return true
 end
 
-function filters.resolve_all(platform)
-  local resolved = {}
+function filters.resolve_all(platform, groups, save_snapshots)
+  local resolved, occurrences = {}, {}
+  groups = groups or {}
   for id, filter in filters.each(platform) do
-    resolved[id] = filters.resolve(platform, filter)
+    resolved[id], occurrences[id] = resolve(platform, filter, groups, save_snapshots)
   end
-  return resolved
+  return resolved, occurrences
 end
 
-function filters.foreign_items(platform, id, items)
-  return filters.foreign_of(filters.resolve_all(platform), id, items)
+local function source_of(filter)
+  return filters.SOURCES[filter.source] and filter.source or 'planet'
+end
+
+local function supply_of(filter)
+  return filter.supply == 'planet' and 'planet' or 'platform'
+end
+
+local function same_places(a, b)
+  for name, enabled in pairs(a or EMPTY) do
+    if enabled and not (b and b[name]) then return false end
+  end
+  for name, enabled in pairs(b or EMPTY) do
+    if enabled and not (a and a[name]) then return false end
+  end
+  return true
+end
+
+function filters.conflict_reason(left, right)
+  if left.kind ~= right.kind then return 'kind' end
+  if not same_places(left.from, right.from) then return 'from' end
+  if left.kind == 'depot' then
+    if supply_of(left) ~= supply_of(right) then return 'supply' end
+    if (left.proxy == true) ~= (right.proxy == true) then return 'proxy' end
+  else
+    if source_of(left) ~= source_of(right) then return 'source' end
+    if left.kind == 'transport' then
+      if not same_places(left.to, right.to) then return 'to' end
+      if filters.sink_of(left) ~= filters.sink_of(right) then return 'sink' end
+    end
+  end
+end
+
+function filters.foreign_items(platform, id, items, proposed, groups)
+  local entry = entry_of(platform)
+  if not entry then return {} end
+  return filters.foreign_of(filters.resolve_all(platform, groups), id, items, entry.filters, proposed or entry.filters[id])
 end
 
 function filters.item_owner(platform, key)
   return filters.item_owner_of(filters.resolve_all(platform), key, nil)
 end
 
-local function platform_notices(platform, create)
-  local all = storage.v2_notices
-  if create then
-    all = all or {}
-    storage.v2_notices = all
-    all[platform.force.name] = all[platform.force.name] or {}
-    local force = all[platform.force.name]
-    force[platform.index] = force[platform.index] or {}
+function filters.shared_quota(platform, id, key)
+  local entry = entry_of(platform)
+  local quota = entry and entry.shared_quotas and entry.shared_quotas[key]
+  if quota and quota.by_id[id] ~= nil then return quota end
+  return nil
+end
+
+function filters.physical_items(filter)
+  return filter.physical_items or filter.items or EMPTY
+end
+
+local function uses_group(filter, group, active_only)
+  for _, block in ipairs(filters.blocks_of(filter)) do
+    if block.group == group and (not active_only or block.active ~= false) then return true end
   end
-  local force = all and all[platform.force.name]
-  return force and force[platform.index]
+  return false
+end
+
+local function group_edit_check(group, edited, groups)
+  local positions = {}
+  for index, slot in ipairs(edited) do positions[item.key_of(slot)] = index end
+  return { group = group, edited = edited, positions = positions, matches = {}, groups = groups }
+end
+
+local function first_edited_pair(items, check)
+  local first = check.matches[items]
+  if first ~= nil then return first end
+  first = false
+  for _, slot in ipairs(items) do
+    local position = check.positions[item.key_of(slot)]
+    if position and (not first or position < first) then first = position end
+    if first == 1 then break end
+  end
+  check.matches[items] = first
+  return first
+end
+
+local function affected_pair(platform, filter, check)
+  local first
+  for _, block in ipairs(filters.blocks_of(filter)) do
+    if block.active ~= false then
+      if block.group == check.group then return 1 end
+      local items = read_block(platform, block, check.groups) or block.snapshot or filter.items or EMPTY
+      local position = first_edited_pair(items, check)
+      if position and (not first or position < first) then first = position end
+      if first == 1 then break end
+    end
+  end
+  return first
+end
+
+local function group_conflict(platform, check, preferred)
+  local entry = entry_of(platform)
+  if not entry then return end
+  local records, claimant = entry.filters, preferred
+  if not (claimant and records[claimant] and uses_group(records[claimant], check.group, true)) then
+    claimant = nil
+    for id, filter in pairs(records) do
+      if (not claimant or id < claimant) and uses_group(filter, check.group, true) then claimant = id end
+    end
+  end
+  if not claimant then return end
+  local policy = records[claimant]
+  local first, holder, reason
+  for id, other in pairs(records) do
+    if id ~= claimant and (first ~= 1 or id < holder) then
+      local field = filters.conflict_reason(policy, other)
+      local position = field and affected_pair(platform, other, check)
+      if position and (not first or position < first or position == first and id < holder) then
+        first, holder, reason = position, id, field
+      end
+    end
+  end
+  if holder then return item.key_of(check.edited[first]), holder, claimant, reason end
+end
+
+local function group_notice(platform, id, filter, notice, attempt)
+  local group = attempt.group
+  local name, quality = item.split(notice.item)
+  local existing = platform.force.get_logistic_group(group)
+  if attempt.binding then
+    local block = filters.block(platform, id, attempt.binding.index, attempt.binding.guard)
+    if existing or not block or not board.holds(read_block(platform, block) or EMPTY, name, quality) then return end
+  elseif not existing or not uses_group(filter, group) then
+    return
+  end
+  local target = platform
+  if attempt.other_platform_index then
+    target = platform.force.platforms[attempt.other_platform_index]
+    if not (target and target.valid and target.force == platform.force and target.scheduled_for_deletion == 0) then return end
+  end
+  local edited = { { name = name, quality = quality } }
+  local key, holder, claimant, reason = group_conflict(target, group_edit_check(group, edited, {}), attempt.claimant)
+  if not key then return end
+  local result = { item = key, other = holder, reason = reason, tick = notice.tick }
+  if target.index ~= platform.index then
+    local other_name = assignment(target, holder).name
+    result.other_platform_index = target.index
+    result.other_platform_name = target.name and target.name ~= '' and target.name or tostring(target.index)
+    result.other_caption = other_name and other_name ~= '' and other_name or { 'shm-orbital-logistics.assignment-unnamed', holder }
+  elseif holder == id then
+    result.other = claimant
+  end
+  return result
 end
 
 function filters.notice(platform, id)
-  local notices = platform_notices(platform)
-  local notice = notices and notices[id]
-  if notice then
-    local holder = filters.item_owner(platform, notice.item)
-    if holder and holder ~= id then
-      return { item = notice.item, other = holder, tick = notice.tick }
+  local notice = rejection_notices.get(platform, id)
+  if not notice then return nil end
+  local entry = entry_of(platform)
+  local filter = entry and entry.filters[id]
+  if filter then
+    local attempt = type(notice.reason) == 'table' and notice.reason or EMPTY
+    if attempt.group then
+      local result = group_notice(platform, id, filter, notice, attempt)
+      if result then return result end
+    else
+      local name, quality = item.split(notice.item)
+      local fulfilled = not attempt.policy and not attempt.had_pair and board.holds(filter.items or EMPTY, name, quality)
+      if not fulfilled then
+        local resolved = filters.resolve_all(platform)
+        if not attempt.requires_item or board.holds(resolved[id], name, quality) then
+          local holder, reason = filters.item_owner_of(resolved, notice.item, id, entry.filters, attempt.policy or filter)
+          if holder then return { item = notice.item, other = holder, tick = notice.tick, reason = notice.reason and reason } end
+        end
+      end
     end
   end
+  rejection_notices.remove(platform, id)
 end
 
-function filters.reject_foreign(platform, id, items)
-  if not items or not next(items) then
+function filters.reject_foreign(platform, id, items, proposed, previous_counts, groups)
+  local current = assignment(platform, id)
+  if not (proposed or current) or not items or not next(items) then
     return false
   end
-  local foreign = filters.foreign_items(platform, id, items)
+  local foreign = filters.foreign_items(platform, id, items, proposed, groups)
   for _, entry in ipairs(items) do
     local key = item.key_of(entry)
     if foreign[key] then
-      platform_notices(platform, true)[id] = { item = key, other = foreign[key], tick = game.tick }
+      local other = assignment(platform, foreign[key])
+      local reason = filters.conflict_reason(proposed or current, other)
+      if proposed then
+        reason = { field = reason, requires_item = previous_counts and previous_counts[key] ~= nil, policy = {
+          kind = proposed.kind, from = proposed.from, to = proposed.to, source = proposed.source,
+          sink = proposed.sink, supply = proposed.supply, proxy = proposed.proxy,
+        } }
+      elseif current and board.holds(current.items or EMPTY, entry.name, item.quality_of(entry)) then
+        reason = { field = reason, had_pair = true }
+      end
+      rejection_notices.set(platform, id, key, foreign[key], reason)
       return true
     end
   end
@@ -544,7 +766,7 @@ function filters.hold_active(filter, location, collectors)
   if location == nil then
     return true
   end
-  if collectors and filter.kind == 'depot' and filter.proxy and filters.working(filter, location) then
+  if collectors and filter.kind == 'depot' and filter.supply == 'planet' and filter.proxy and filters.working(filter, location) then
     return true
   end
   if filters.gives_to_pad(filter, location) then
@@ -554,11 +776,12 @@ function filters.hold_active(filter, location, collectors)
 end
 
 function filters.hold_used(filter)
-  return filter.kind ~= 'transport' or next(filter.to) ~= nil
+  return filter.kind ~= 'transport' or next(filter.to or EMPTY) ~= nil or filters.sink_of(filter) == 'platforms'
+    or (next(filter.from or EMPTY) ~= nil and not filters.planet_intake(filter))
 end
 
 function filters.compile(filter, planets)
-  local items = filter.items or {}
+  local items = filters.physical_items(filter)
   local plan = {}
   if #items == 0 then
     return plan
@@ -568,7 +791,8 @@ function filters.compile(filter, planets)
       local role = filters.req_role(place)
       local slots = {}
       for _, entry in ipairs(items) do
-        slots[#slots + 1] = { name = entry.name, quality = item.quality_of(entry), min = entry.min or 0, import_from = place }
+        slots[#slots + 1] = { name = entry.name, quality = item.quality_of(entry),
+          min = math.min(item.MAX_LOGISTIC_MIN, entry.min or 0), import_from = place }
       end
       plan[role] = { role = role, place = place, slots = slots }
     end
@@ -629,7 +853,7 @@ end
 
 function filters.deficit(filter, contents, incoming)
   local total = 0
-  for _, entry in ipairs(filter.items or {}) do
+  for _, entry in ipairs(filters.physical_items(filter)) do
     local key = item.key_of(entry)
     local have = (contents or {})[key] or 0
     local on_the_way = (incoming or {})[key] or 0
@@ -638,16 +862,20 @@ function filters.deficit(filter, contents, incoming)
   return total
 end
 
-local function normalize(filter)
-  filter.kind = filters.KINDS[filter.kind] and filter.kind or nil
-  filter.source = filters.SOURCES[filter.source] and filter.source or 'planet'
+local function normalize_settings(filter)
+  filter.source = source_of(filter)
   filter.name = filter.name or ''
   filter.from = filter.from or {}
   filter.to = filter.to or {}
-  filter.items = filter.items or {}
   filter.proxy = filter.proxy == true
-  filter.supply = filter.supply == 'planet' and 'planet' or 'platform'
+  filter.supply = supply_of(filter)
   filter.sink = filters.sink_of(filter)
+end
+
+local function normalize(filter)
+  filter.kind = filters.KINDS[filter.kind] and filter.kind or nil
+  normalize_settings(filter)
+  filter.items = filter.items or {}
   filter.compiled = nil
   filter.broken = nil
   local blocks = {}
@@ -1087,44 +1315,55 @@ local function role_section(hub, platform_index, filter, part, entry)
   return write_section(hub, platform_index, filter, part, entry)
 end
 
-local function role_of_section(section, platform_index, id, role)
-  if not section.is_manual then
-    return false
-  end
+local function dropped_role(section, platform_index, drops)
+  if not section.is_manual then return false end
   local mark = marker.read(section)
   if not mark then
     local parsed = filters.parse(section.group)
-    return parsed ~= nil and parsed.platform_index == platform_index and parsed.id == id and parsed.role == role
+    local roles = parsed and parsed.platform_index == platform_index and drops[parsed.id]
+    return roles and roles[parsed.role]
   end
-  if mark.platform_index ~= platform_index or mark.id ~= id then
-    return false
-  end
-  local base, place = filters.role_parts(role)
-  if base == filters.HOLD then
-    return mark.base == filters.HOLD
-  end
-  return place ~= nil and mark.base == 'req' and marker.place(section) == place
+  local roles = mark.platform_index == platform_index and drops[mark.id]
+  if not roles then return false end
+  if mark.base == filters.HOLD then return roles[filters.HOLD] end
+  local place = marker.place(section)
+  return place and roles[filters.req_role(place)]
 end
 
-local function remove_role_sections(hub, platform_index, id, role)
-  local entry = storage.v2 and storage.v2[platform_index]
+local function forget_unmarked(hub, entry, id, roles, indices)
+  local refs = entry.sections and entry.sections[id]
+  if not (entry.unmarked and refs) then return end
+  for role in pairs(roles or refs) do
+    local key = role_key(id, role)
+    if entry.unmarked[key] then
+      if live(refs[role]) and refs[role].owner == hub then indices[refs[role].index] = true end
+      entry.unmarked[key] = nil
+    end
+  end
+  if not next(entry.unmarked) then entry.unmarked = nil end
+end
+
+local function drop_sections(hub, platform_index, entry, drops)
+  local unmarked = {}
+  for id, roles in pairs(drops) do
+    forget_unmarked(hub, entry, id, roles, unmarked)
+    local refs = entry.sections and entry.sections[id]
+    for role in pairs(roles) do
+      if refs then refs[role] = nil end
+      confirmed[own_key(platform_index, id, role)] = nil
+    end
+  end
   local sections = hub.get_logistic_sections()
+  if sections.sections_count ~= entry.section_count then entry.dirty = true end
   for index = sections.sections_count, 1, -1 do
     local section = sections.get_section(index)
-    if role_of_section(section, platform_index, id, role) then
+    if unmarked[index] or dropped_role(section, platform_index, drops) then
       local group = section.group
       sections.remove_section(index)
       release_group(hub.force, group)
     end
   end
-  local refs = entry and entry.sections and entry.sections[id]
-  if refs then
-    refs[role] = nil
-  end
-  confirmed[own_key(platform_index, id, role)] = nil
-  if entry then
-    remember(hub, entry)
-  end
+  remember(hub, entry)
 end
 
 local function ours(section, platform_index, id)
@@ -1140,10 +1379,12 @@ local function ours(section, platform_index, id)
 end
 
 local function remove_filter_sections(hub, platform_index, filter)
+  local entry, unmarked = storage.v2[platform_index], {}
+  forget_unmarked(hub, entry, filter.id, nil, unmarked)
   local sections = hub.get_logistic_sections()
   for index = sections.sections_count, 1, -1 do
     local section = sections.get_section(index)
-    if ours(section, platform_index, filter.id) then
+    if unmarked[index] or ours(section, platform_index, filter.id) then
       local group = section.group
       sections.remove_section(index)
       release_group(hub.force, group)
@@ -1152,16 +1393,15 @@ local function remove_filter_sections(hub, platform_index, filter)
   for role in pairs(filters.compiled(filter)) do
     confirmed[own_key(platform_index, filter.id, role)] = nil
   end
-  local entry = storage.v2 and storage.v2[platform_index]
-  if entry then
-    remember(hub, entry)
-  end
+  remember(hub, entry)
 end
 
 local function release_hub(hub, platform_index)
+  local entry, unmarked = storage.v2[platform_index], {}
+  for id in pairs(entry.filters) do forget_unmarked(hub, entry, id, nil, unmarked) end
   local sections = hub.get_logistic_sections()
   for index = sections.sections_count, 1, -1 do
-    if ours(sections.get_section(index), platform_index) then
+    if unmarked[index] or ours(sections.get_section(index), platform_index) then
       sections.remove_section(index)
     end
   end
@@ -1199,12 +1439,13 @@ function filters.locate(platform)
   if not entry then
     return
   end
-  local location = platform.space_location and platform.space_location.name or nil
+  local place = platform.space_location
+  local location = place and place.name
   if entry.location ~= location or entry.applied_location == nil then
     entry.location = location
     entry.applied_location = false
   end
-  filters.hub_of(platform)
+  return filters.hub_of(platform)
 end
 
 local function settle(filter, role, section, problem, entry)
@@ -1215,8 +1456,9 @@ local function settle(filter, role, section, problem, entry)
   end
 end
 
-function filters.apply(platform)
-  local entry = storage.v2 and storage.v2[platform.index]
+function filters.apply(platform, known_enabled)
+  local platform_index = platform.index
+  local entry = storage.v2 and storage.v2[platform_index]
   if not entry then
     return
   end
@@ -1224,19 +1466,19 @@ function filters.apply(platform)
   if not (hub and hub.valid) then
     return
   end
-  if entry.links ~= 0 and filters.enabled() then sync_group_usage(platform, entry) end
+  if entry.links ~= 0 and (known_enabled or filters.enabled()) then sync_group_usage(platform, entry) end
   if hub.providing_to_other_platforms then
     hub.providing_to_other_platforms = false
   end
   local location = entry.location
   local moved = entry.applied_location ~= location
-  prepare(hub, platform.index, entry)
+  prepare(hub, platform_index, entry)
   local contents, incoming = nil, nil
   for _, filter in pairs(entry.filters) do
     local plan = filters.compiled(filter)
     local shortage = filters.needs_deficit(filter, location)
     for role, part in pairs(plan) do
-      local section, created, problem = role_section(hub, platform.index, filter, part, entry)
+      local section, created, problem = role_section(hub, platform_index, filter, part, entry)
       settle(filter, role, section, problem, entry)
       if section and (moved or shortage or created) then
         local active
@@ -1244,7 +1486,7 @@ function filters.apply(platform)
           active = filters.hold_active(filter, location, filter.collectors == true)
         else
           local deficit
-          if shortage then
+          if shortage and part.place == location then
             if not contents then
               contents, incoming = pods.contents(hub), pods.station_incoming(hub)
             end
@@ -1301,16 +1543,61 @@ local function copy_block_positions(source, blocks)
   end
 end
 
-local function store(platform, input, keep_tokens)
+local function valid_slots(items, previous)
+  local seen = {}
+  for _, entry in ipairs(items or EMPTY) do
+    if not entry.name then return false end
+    local key = item.key_of(entry)
+    if seen[key] then return false end
+    seen[key] = true
+    if (entry.min or 0) > item.MAX_LOGISTIC_MIN then
+      local kept = false
+      for _, old in ipairs(previous or EMPTY) do
+        if item.key_of(old) == key and old.min == entry.min then kept = true break end
+      end
+      if not kept then return false end
+    end
+  end
+  return true
+end
+
+local function rejects_edit(platform, filter, previous)
+  local groups = {}
+  local proposed, counts = resolve(platform, filter, groups)
+  if #proposed == 0 then return false end
+  local before, previous_counts = {}, {}
+  if previous then before, previous_counts = resolve(platform, previous, groups) end
+  if not previous or filters.conflict_reason(previous, filter) then
+    return filters.reject_foreign(platform, filter.id, proposed, filter, previous_counts, groups)
+  end
+  local old_min, edited = {}, {}
+  for _, quota in ipairs(before) do old_min[item.key_of(quota)] = quota.min end
+  for _, quota in ipairs(proposed) do
+    local key = item.key_of(quota)
+    local prior = previous_counts[key] or 0
+    if counts[key] > prior or counts[key] == prior and quota.min ~= old_min[key] then edited[#edited + 1] = quota end
+  end
+  return filters.reject_foreign(platform, filter.id, edited, nil, nil, groups)
+end
+
+local function store(platform, input, keep_tokens, check_edit)
   if not filters.KINDS[input.kind] then
     return nil
   end
   local filter = normalize(copy_input(input))
-  local entry = registry_entry(platform)
   local next_id = filters.next_id(platform)
   filter.id = filter.id or next_id
+  local previous = assignment(platform, filter.id)
+  if check_edit then
+    local prior_blocks = previous and filters.blocks_of(previous) or EMPTY
+    for index, block in ipairs(filter.blocks) do
+      local prior = prior_blocks[index]
+      if not valid_slots(block.items, prior and prior.items) then return nil end
+    end
+    if rejects_edit(platform, filter, previous) then return nil, 'platform' end
+  end
+  local entry = registry_entry(platform)
   entry.next_id = math.max(next_id, filter.id + 1)
-  local previous = entry.filters[filter.id]
   local copied_layout = false
   for index, block in ipairs(filter.blocks) do
     local source = input.blocks and input.blocks[index]
@@ -1328,6 +1615,7 @@ local function store(platform, input, keep_tokens)
   end
   if copied_layout then copy_block_positions(input.blocks, filter.blocks) end
   if not previous then
+    rejection_notices.remove(platform, filter.id)
     local order = assignment_order(entry)
     order[#order + 1] = filter.id
     if storage.v2_empty_next_ids then storage.v2_empty_next_ids[platform.index] = nil end
@@ -1339,14 +1627,14 @@ local function store(platform, input, keep_tokens)
 end
 
 function filters.set(platform, input)
-  return store(platform, input, false)
+  return store(platform, input, false, true)
 end
 
 function filters.add(platform)
   return filters.set(platform, { name = 'Assignment ' .. filters.next_id(platform), kind = 'reserve' })
 end
 
-local function patch_assignment(platform, id, patch, keep_tokens)
+local function patch_assignment(platform, id, patch, keep_tokens, check_edit)
   local filter = assignment(platform, id)
   if not filter then
     return false
@@ -1360,7 +1648,7 @@ local function patch_assignment(platform, id, patch, keep_tokens)
   end
   input.id = id
   input.blocks = patch.blocks or filters.copy_blocks(filter)
-  return store(platform, input, keep_tokens)
+  return store(platform, input, keep_tokens, check_edit)
 end
 
 function filters.patch(platform, id, patch)
@@ -1380,7 +1668,8 @@ function filters.patch(platform, id, patch)
       return id, filters.resync(platform) and 'platform' or nil
     end
   end
-  return patch_assignment(platform, id, patch, patch.blocks == nil)
+  local stored, scope = patch_assignment(platform, id, patch, patch.blocks == nil, true)
+  return stored or false, scope
 end
 
 function filters.group_names(force)
@@ -1391,36 +1680,30 @@ function filters.group_names(force)
   return names
 end
 
-local function linked_blocks(entry)
-  for _, filter in pairs(entry.filters) do
-    for _, block in ipairs(filters.blocks_of(filter)) do
-      if block.group then
-        return true
-      end
-    end
+local function copy_remainder(items, carries_minimum)
+  local kept = board.copy(items or EMPTY)
+  if not carries_minimum then
+    for _, slot in ipairs(kept) do slot.min = 0 end
   end
-  return false
+  return kept
 end
 
-local function kept_items(block, filter)
-  if block.snapshot then
-    return board.copy(block.snapshot)
-  end
-  if block.active == false then
-    return {}
-  end
-  return board.copy(filter.items or {})
+local function recovered_items(platform, filter, block, index, groups)
+  if block.snapshot then return board.copy(block.snapshot) end
+  if block.active == false then return {} end
+  local _, _, remainder, missing = resolve(platform, filter, groups)
+  return copy_remainder(remainder, index == missing)
 end
 
-function filters.recover_groups(platform, cache)
+function filters.recover_groups(platform, cache, groups)
   local entry = storage.v2 and storage.v2[platform.index]
   if not entry then
     return false
   end
-  if entry.links == nil then
+  if entry.links ~= 0 and not entry.group_counts then
     count_links(entry)
   end
-  if entry.links == 0 or not linked_blocks(entry) then
+  if entry.links == 0 then
     return false
   end
   local force = owner_force(platform)
@@ -1433,19 +1716,33 @@ function filters.recover_groups(platform, cache)
     names = filters.group_names(force)
     cache[force.name] = names
   end
-  local changed = false
+  local missing = false
+  for group in pairs(entry.group_counts) do
+    if not names[group] then missing = true break end
+  end
+  if not missing then return false end
+  groups = groups or {}
   for _, filter in pairs(entry.filters) do
-    for _, block in ipairs(filters.blocks_of(filter)) do
+    local remainder, first_missing
+    for index, block in ipairs(filters.blocks_of(filter)) do
       if block.group and not names[block.group] then
-        block.group, block.items, block.snapshot = nil, kept_items(block, filter), nil
-        changed = true
+        local kept
+        if block.snapshot or block.active == false then
+          kept = board.copy(block.snapshot or EMPTY)
+        else
+          if not remainder then
+            local _, _, rest, first = resolve(platform, filter, groups)
+            remainder, first_missing = rest or EMPTY, first
+          end
+          kept = copy_remainder(remainder, index == first_missing)
+        end
+        keep_applied_snapshot(block)
+        block.group, block.items, block.snapshot = nil, kept, nil
       end
     end
   end
-  if changed then
-    count_links(entry)
-  end
-  return changed
+  count_links(entry)
+  return true
 end
 
 function filters.recover(platform, cache)
@@ -1459,67 +1756,81 @@ function filters.recover(platform, cache)
   return true
 end
 
+local function append_update(order, index)
+  local last = order.last
+  order.links[index] = { previous = last }
+  if last then order.links[last].next = index else order.first = index end
+  order.last = index
+end
+
+local function group_update_order(pending)
+  local order = storage.v2_group_update_order
+  if not order then
+    order = { links = {} }
+    for _, index in ipairs(sorted_keys(pending)) do append_update(order, index) end
+    storage.v2_group_update_order = order
+  end
+  return order
+end
+
+local function queue_group_update(platform)
+  local pending = storage.v2_group_updates
+  if not pending then
+    pending = {}
+    storage.v2_group_updates = pending
+    storage.v2_group_update_order = { links = {} }
+  end
+  local index = platform.index
+  if not pending[index] then append_update(group_update_order(pending), index) end
+  pending[index] = platform
+end
+
+local function finish_group_update(index)
+  local pending = storage.v2_group_updates
+  if not (pending and pending[index]) then return end
+  local order = group_update_order(pending)
+  local link = order.links[index]
+  local before, after = link.previous, link.next
+  if before then order.links[before].next = after else order.first = after end
+  if after then order.links[after].previous = before else order.last = before end
+  order.links[index], pending[index] = nil, nil
+  if not order.first then storage.v2_group_updates, storage.v2_group_update_order = nil, nil end
+end
+
+local function update_platforms(affected, names, immediate, notify, groups)
+  if #affected == 0 then return false end
+  group_revision = group_revision + 1
+  local revision = group_revision
+  local idle = not storage.v2_group_updates
+  groups = groups or {}
+  for _, platform in ipairs(affected) do queue_group_update(platform) end
+  if not idle then return true end
+  for _, platform in ipairs(affected) do
+    if #affected <= GROUP_BATCH or platform == immediate then
+      if revision ~= group_revision then names, groups, revision = {}, {}, group_revision end
+      local force = platform.force.name
+      groups[force] = groups[force] or {}
+      filters.resync(platform, nil, nil, names, nil, groups[force])
+      if notify and filters.recovered_hook then filters.recovered_hook(platform) end
+    end
+  end
+  return true
+end
+
+function filters.finish_recovery(affected, names)
+  return update_platforms(affected, names, nil, true)
+end
+
 function filters.recover_force(force)
-  local cache, changed = {}, false
+  local affected = {}
+  local names = {}
   for _, platform in pairs(force.platforms) do
-    if platform.valid then
-      changed = filters.recover(platform, cache) or changed
-    end
+    if platform.valid and filters.recover_groups(platform, names) then affected[#affected + 1] = platform end
   end
-  return changed
+  return filters.finish_recovery(affected, names)
 end
 
-local function snapshots(platform, entry)
-  for _, filter in pairs(entry.filters) do
-    for _, block in ipairs(filters.blocks_of(filter)) do
-      if block.group then
-        filters.block_items(platform, block)
-      end
-    end
-  end
-end
-
-function filters.resync(platform, id, previous, cache)
-  local entry = storage.v2 and storage.v2[platform.index]
-  if not entry then
-    return false
-  end
-  if entry.links ~= 0 then
-    snapshots(platform, entry)
-    filters.recover_groups(platform, cache)
-  end
-  if (entry.links ~= 0 or group_holders.tracks(platform.index)) and filters.enabled() then
-    sync_group_usage(platform, entry)
-  end
-  local resolved = filters.resolve_all(platform)
-  local changed = false
-  for other_id, filter in pairs(entry.filters) do
-    local items, duplicates = filters.own_items(resolved, other_id)
-    local same = same_items(items, filter.items) and same_map(duplicates, filter.duplicates)
-    if not same or other_id == id then
-      changed = true
-      local before = filter
-      if other_id == id then
-        before = previous
-      end
-      local updated = {}
-      for field, value in pairs(filter) do
-        updated[field] = value
-      end
-      updated.blocks = filters.blocks_of(filter)
-      updated.items, updated.duplicates, updated.compiled = items, duplicates, nil
-      entry.filters[other_id] = updated
-      filters.write(platform, updated, before)
-    end
-  end
-  return changed
-end
-
-function filters.write(platform, filter, previous)
-  local entry = entry_of(platform)
-  if not entry then
-    return
-  end
+local function write_changes(platform, entry, changes, membership_changed)
   entry.version = (entry.version or 0) + 1
   entry.applied_location = false
   if not filters.enabled() then
@@ -1530,28 +1841,147 @@ function filters.write(platform, filter, previous)
     return
   end
   filters.locate(platform)
+  local drops = {}
+  for _, change in ipairs(changes) do
+    local plan = filters.compiled(change.filter)
+    for role in pairs(change.before and filters.compiled(change.before) or EMPTY) do
+      if not plan[role] then
+        local id = change.filter.id
+        drops[id] = drops[id] or {}
+        drops[id][role] = true
+      end
+    end
+  end
+  if next(drops) then drop_sections(hub, platform.index, entry, drops) end
   prepare(hub, platform.index, entry)
-  local plan = filters.compiled(filter)
-  local moves = filters.transition(previous, filter)
-  for _, role in ipairs(sorted_keys(moves)) do
-    if moves[role] == 'drop' then
-      remove_role_sections(hub, platform.index, (previous or filter).id, role)
+  for _, change in ipairs(changes) do
+    local filter = change.filter
+    local plan = filters.compiled(filter)
+    local broken
+    for _, role in ipairs(sorted_keys(plan)) do
+      local section, _, problem = write_section(hub, platform.index, filter, plan[role], entry)
+      if not section or problem then
+        broken = broken or {}
+        broken[role] = true
+      end
     end
+    filter.broken = broken
   end
-  local broken = nil
-  for _, role in ipairs(sorted_keys(plan)) do
-    local section, _, problem = write_section(hub, platform.index, filter, plan[role], entry)
-    if not section or problem then
-      broken = broken or {}
-      broken[role] = true
-    end
-  end
-  filter.broken = broken
   remember(hub, entry)
   filters.apply(platform)
   if filters.changed_hook then
-    filters.changed_hook(platform)
+    filters.changed_hook(platform, membership_changed)
   end
+end
+
+function filters.write(platform, filter, previous)
+  local entry = entry_of(platform)
+  if entry then write_changes(platform, entry, { { filter = filter, before = previous } }) end
+end
+
+local function contributions(entry, resolved, occurrences)
+  local owners, owner_min, shared = {}, {}, {}
+  for id, items in pairs(resolved) do
+    for _, quota in ipairs(items) do
+      local key = item.key_of(quota)
+      if not owners[key] or id < owners[key] then owners[key], owner_min[key] = id, quota.min end
+    end
+  end
+  local own, duplicates = {}, {}
+  for id in pairs(resolved) do
+    own[id], duplicates[id] = filters.own_items(resolved, id, entry.filters, owners)
+    for _, quota in ipairs(own[id]) do
+      local key = item.key_of(quota)
+      local owner = owners[key]
+      if owner ~= id or occurrences[id][key] > 1 then
+        local record = shared[key]
+        if not record then
+          record = { total = owner_min[key], by_id = { [owner] = owner_min[key] } }
+          shared[key] = record
+        end
+        if owner ~= id then
+          record.total = math.min(item.MAX_LOGISTIC_MIN, record.total + quota.min)
+          record.by_id[id] = quota.min
+        end
+      end
+    end
+  end
+  return own, duplicates, owners, next(shared) and shared or nil
+end
+
+local function physical_items(id, items, owners, shared)
+  if not shared then return items end
+  local physical = {}
+  for _, quota in ipairs(items) do
+    local key = item.key_of(quota)
+    if owners[key] == id then
+      local record = shared[key]
+      if record and record.total ~= quota.min then
+        physical[#physical + 1] = { name = quota.name, quality = quota.quality, min = record.total }
+      else
+        physical[#physical + 1] = quota
+      end
+    end
+  end
+  return physical
+end
+
+function filters.resync(platform, id, previous, cache, rewrite_all, groups)
+  local entry = entry_of(platform)
+  if not entry then return false end
+  local revision = group_revision
+  if not entry.quotas_rebuilt then
+    rewrite_all = rewrite_all or entry.quotas_rebuilt == false
+    for _, filter in pairs(entry.filters) do normalize_settings(filter) end
+  end
+  groups = groups or {}
+  if entry.links ~= 0 then filters.recover_groups(platform, cache, groups) end
+  if (entry.links ~= 0 or group_holders.tracks(platform.index)) and filters.enabled() then
+    sync_group_usage(platform, entry)
+  end
+  local snapshots = {}
+  local resolved, occurrences = filters.resolve_all(platform, groups, snapshots)
+  local own, duplicates, owners, shared = contributions(entry, resolved, occurrences)
+  local changes = {}
+  for _, other_id in ipairs(sorted_keys(entry.filters)) do
+    local filter = entry.filters[other_id]
+    local items = own[other_id]
+    local physical = physical_items(other_id, items, owners, shared)
+    if rewrite_all or id == other_id or not same_items(items, filter.items)
+      or not same_items(physical, filters.physical_items(filter)) or not same_map(duplicates[other_id], filter.duplicates) then
+      local updated = {}
+      for field, value in pairs(filter) do updated[field] = value end
+      updated.blocks = filters.blocks_of(filter)
+      updated.items, updated.duplicates, updated.compiled = items, duplicates[other_id], nil
+      updated.physical_items = not same_items(physical, items) and physical or nil
+      entry.filters[other_id] = updated
+      local before = filter
+      if other_id == id then before = previous end
+      changes[#changes + 1] = { filter = updated, before = before }
+    end
+  end
+  if #changes > 0 then
+    local first_assignment = id ~= nil and previous == nil and next(entry.filters) == id and next(entry.filters, id) == nil
+    entry.quotas_rebuilt = false
+    local ok, failure = pcall(write_changes, platform, entry, changes, first_assignment)
+    if not ok then
+      entry.dirty = true
+      queue_group_update(platform)
+      error(failure, 0)
+    end
+  end
+  for block, items in pairs(snapshots) do
+    if block.group then block.snapshot = items end
+    block.applied_snapshot = nil
+  end
+  entry.shared_quotas = shared
+  entry.quotas_rebuilt = true
+  local pending = storage.v2_group_updates
+  if pending and pending[platform.index] then
+    finish_group_update(platform.index)
+    if revision ~= group_revision then queue_group_update(platform) end
+  end
+  return #changes > 0
 end
 
 function filters.circle_done()
@@ -1569,47 +1999,100 @@ local function registered(index)
   return nil
 end
 
-function filters.rewrite_all()
+function filters.rewrite_all(only_old)
   local cache = {}
   for index, entry in pairs(managed()) do
-    local platform = registered(index)
-    if platform then
-      filters.recover_groups(platform, cache)
-      filters.locate(platform)
-      filters.resync(platform, nil, nil, cache)
-      for _, filter in pairs(entry.filters) do
-        filters.write(platform, filter, nil)
-      end
+    if not only_old or not entry.quotas_rebuilt then
+      local platform = registered(index)
+      if platform then filters.resync(platform, nil, nil, cache, true) end
     end
   end
 end
 
-local function visit_group(force, group, visit)
-  local changed = false
-  local cache = {}
+local function links_to(entry, group)
+  if not entry or entry.links == 0 then return false end
+  if entry.group_counts then return entry.group_counts[group] ~= nil end
+  for _, filter in pairs(entry.filters) do
+    if uses_group(filter, group) then return true end
+  end
+  return false
+end
+
+local function include_linked(list, entry, group, platform, preferred)
+  if links_to(entry, group) then
+    if platform == preferred then table.insert(list, 1, platform) else list[#list + 1] = platform end
+  end
+end
+
+local function linked_platforms(force, group, preferred, second_group)
+  local affected, additional = {}, second_group and {}
   for _, platform in pairs(force.platforms) do
-    if platform.valid then
-      local linked = false
-      for _, filter in filters.each(platform) do
-        for _, block in ipairs(filters.blocks_of(filter)) do
-          if block.group == group then
-            linked = true
-            if visit then visit(block) end
-          end
-        end
-      end
-      if linked then
-        count_links(storage.v2[platform.index])
-        filters.resync(platform, nil, nil, cache)
-        changed = true
-      end
+    local entry = platform.valid and entry_of(platform)
+    if entry and entry.links ~= 0 and platform.scheduled_for_deletion == 0 then
+      include_linked(affected, entry, group, platform, preferred)
+      if additional then include_linked(additional, entry, second_group, platform, preferred) end
     end
   end
-  return changed
+  return affected, additional
 end
 
-function filters.refresh_group(force, group)
-  return visit_group(force, group)
+local function change_group_links(affected, group, visit, immediate, additional)
+  for _, platform in ipairs(affected) do
+    local entry = entry_of(platform)
+    for _, filter in pairs(entry.filters) do
+      for _, block in ipairs(filters.blocks_of(filter)) do
+        if block.group == group then visit(block) end
+      end
+    end
+    count_links(entry)
+  end
+  if additional and #additional > 0 then
+    local included = {}
+    for _, platform in ipairs(affected) do included[platform.index] = true end
+    for _, platform in ipairs(additional) do
+      if not included[platform.index] then affected[#affected + 1] = platform end
+    end
+  end
+  return update_platforms(affected, {}, immediate)
+end
+
+function filters.refresh_group(force, group, immediate)
+  return update_platforms(linked_platforms(force, group, immediate), {}, immediate)
+end
+
+function filters.pending_group_updates()
+  return storage.v2_group_updates
+end
+
+function filters.flush_group_updates()
+  local pending = storage.v2_group_updates
+  if not pending then return end
+  local order = group_update_order(pending)
+  if not order.first then
+    storage.v2_group_updates, storage.v2_group_update_order = nil, nil
+    return
+  end
+  local names, groups = {}, {}
+  local revision = group_revision
+  for _ = 1, GROUP_BATCH do
+    local index = order.first
+    if not index then break end
+    local platform = pending[index]
+    if platform.valid and platform.scheduled_for_deletion == 0 and entry_of(platform) then
+      if revision ~= group_revision then names, groups, revision = {}, {}, group_revision end
+      local force = platform.force.name
+      groups[force] = groups[force] or {}
+      local ok, failure = pcall(filters.resync, platform, nil, nil, names, nil, groups[force])
+      if not ok then
+        finish_group_update(index)
+        queue_group_update(platform)
+        error(failure, 0)
+      end
+      if filters.recovered_hook then filters.recovered_hook(platform) end
+    else
+      finish_group_update(index)
+    end
+  end
 end
 
 local function write_blocks(platform, id, blocks)
@@ -1666,7 +2149,7 @@ function filters.block_active(platform, id, index, active)
   if not block then return false end
   active = active == true
   if active == (block.active ~= false) then return true end
-  if active and filters.reject_foreign(platform, id, filters.block_items(platform, block) or EMPTY) then
+  if active and filters.reject_foreign(platform, id, read_block(platform, block) or block.snapshot or EMPTY) then
     return false, 'platform'
   end
   local blocks = filters.copy_blocks(assignment(platform, id))
@@ -1674,29 +2157,51 @@ function filters.block_active(platform, id, index, active)
   return write_blocks(platform, id, blocks)
 end
 
-local function write_board(platform, id, index, block, current, items)
-  if board.same(current, items) then return true end
-  local existing, seen, added = {}, {}, {}
-  for _, entry in ipairs(current) do
-    existing[item.key_of(entry)] = true
-  end
-  for _, entry in ipairs(items) do
-    if not entry.name then return false end
-    local key = item.key_of(entry)
-    if seen[key] then return false end
-    seen[key] = true
-    if not existing[key] then
-      added[#added + 1] = entry
+local function rejects_group_edit(platform, id, group, edited, added, affected, groups, binding)
+  if #edited == 0 then return false end
+  local local_check = group_edit_check(group, edited, groups)
+  local remote_check = local_check
+  if #added ~= #edited then remote_check = #added > 0 and group_edit_check(group, added, groups) or nil end
+  for _, target in ipairs(affected) do
+    local local_edit = target.index == platform.index
+    local check = local_edit and local_check or remote_check
+    if not check then break end
+    local key, holder, claimant, reason = group_conflict(target, check, local_edit and id or nil)
+    if holder then
+      local attempt = { field = reason, group = group, claimant = claimant, binding = binding }
+      if not local_edit then
+        attempt.other_platform_index = target.index
+      elseif holder == id then
+        holder = claimant
+      end
+      rejection_notices.set(platform, id, key, holder, attempt)
+      return true
     end
   end
-  if filters.reject_foreign(platform, id, added) then
-    return false, 'platform'
+  return false
+end
+
+local function write_board(platform, id, index, block, current, items)
+  if board.same(current, items) then return true end
+  if not valid_slots(items, current) then return false end
+  local existing, edited, added = {}, {}, {}
+  for _, entry in ipairs(current) do
+    existing[item.key_of(entry)] = entry.min or 0
+  end
+  for _, entry in ipairs(items) do
+    local key = item.key_of(entry)
+    if existing[key] ~= (entry.min or 0) then edited[#edited + 1] = entry end
+    if block.group and existing[key] == nil then added[#added + 1] = entry end
   end
   if block.group then
+    local affected = linked_platforms(platform.force, block.group, platform)
+    local groups = {}
+    if rejects_group_edit(platform, id, block.group, edited, added, affected, groups) then return false, 'platform' end
     if not vanilla_groups.write(platform.hub, block.group, items) then return false end
-    filters.refresh_group(platform.force, block.group)
+    update_platforms(affected, {}, platform, false, { [platform.force.name] = groups })
     return true, 'force'
   end
+  if block.active ~= false and filters.reject_foreign(platform, id, edited) then return false, 'platform' end
   local blocks = filters.copy_blocks(assignment(platform, id))
   blocks[index].items = items
   return write_blocks(platform, id, blocks)
@@ -1704,14 +2209,14 @@ end
 
 function filters.board_set(platform, id, index, items)
   local block = filters.block(platform, id, index)
-  local current = block and filters.block_items(platform, block)
+  local current = block and read_block(platform, block)
   if not current then return false end
   return write_board(platform, id, index, block, current, items)
 end
 
 function filters.board_pick(platform, id, index, name, quality, pos)
   local block = filters.block(platform, id, index)
-  local current = block and filters.block_items(platform, block)
+  local current = block and read_block(platform, block)
   local items = current and board.add(current, name, quality, 0, pos)
   if not items then return false end
   return write_board(platform, id, index, block, current, items)
@@ -1719,7 +2224,7 @@ end
 
 function filters.slot(platform, id, index, pos, name, quality, expected_block)
   local block = filters.block(platform, id, index, expected_block)
-  local current = block and filters.block_items(platform, block)
+  local current = block and read_block(platform, block)
   local entry = current and board.at(current, pos)
   if board.matches(entry, name, quality) then
     return entry, block, current
@@ -1758,14 +2263,24 @@ local function trimmed(text)
   return type(text) == 'string' and string.match(text, '^%s*(.-)%s*$') or ''
 end
 
+local function rejects_new_name(platform, id, index, block, name, affected, items)
+  if #affected == 0 then return false end
+  items = items or read_block(platform, block) or EMPTY
+  local binding = { index = index, guard = filters.block_guard(block, index) }
+  return rejects_group_edit(platform, id, name, items, items, affected, {}, binding)
+end
+
 function filters.block_rename(platform, id, index, text, expected)
   local block = filters.block(platform, id, index, expected)
   local name = trimmed(text)
   if not block or not vanilla_groups.player_name(block.group) or not vanilla_groups.player_name(name)
     or block.group == name then return false end
   local old = block.group
+  if platform.force.get_logistic_group(name) then return false end
+  local affected, additional = linked_platforms(platform.force, old, platform, name)
+  if rejects_new_name(platform, id, index, block, name, additional) then return false, 'platform' end
   if not vanilla_groups.rename(platform, old, name) then return false end
-  visit_group(platform.force, old, function(candidate) candidate.group = name end)
+  change_group_links(affected, old, function(candidate) candidate.group = name end, platform, additional)
   return true, 'force'
 end
 
@@ -1787,33 +2302,35 @@ function filters.group_set(platform, id, index, text, whole, expected, known_nam
   if name == (block.group or '') then return true end
   local blocks = filters.copy_blocks(assignment(platform, id))
   local target = blocks[index]
-  local created = false
+  local additional
   if name == '' then
-    target.items = filters.block_items(platform, block) or target.snapshot or {}
+    target.items = read_block(platform, block) or recovered_items(platform, assignment(platform, id), block, index, {})
     target.group, target.snapshot = nil, nil
   else
     if not vanilla_groups.player_name(name) then return false end
     local linked = vanilla_groups.read(platform.force, name)
     if known_names and listed(known_names, name) ~= (linked ~= nil) then return false end
     if linked then
-      if filters.reject_foreign(platform, id, linked) then return false, 'platform' end
+      if block.active ~= false and filters.reject_foreign(platform, id, linked) then return false, 'platform' end
     elseif block.group and whole then
       return filters.block_rename(platform, id, index, name, expected)
     else
-      local current = filters.block_items(platform, block)
+      local current = read_block(platform, block)
       if not current then return false end
-      created = vanilla_groups.write(platform.hub, name, current)
-      if not created then return false end
+      additional = linked_platforms(platform.force, name, platform)
+      if rejects_new_name(platform, id, index, block, name, additional, current) then return false, 'platform' end
+      if not vanilla_groups.write(platform.hub, name, current) then return false end
     end
     target.group, target.items, target.snapshot = name, nil, nil
   end
   local stored, scope = write_blocks(platform, id, blocks)
-  if created then
+  if additional then
     if not stored then
       assert(vanilla_groups.delete(platform.force, name))
       return false
     end
-    filters.refresh_group(platform.force, name)
+    if additional[1] == platform then table.remove(additional, 1) end
+    update_platforms(additional, {})
     return true, 'force'
   end
   return stored, scope
@@ -1827,9 +2344,10 @@ function filters.group_delete(force, name, platform, id, index, expected, known_
   end
   local items = vanilla_groups.read(force, name)
   if not items or not vanilla_groups.delete(force, name) then return false end
-  visit_group(force, name, function(candidate)
+  change_group_links(linked_platforms(force, name, platform), name, function(candidate)
+    keep_applied_snapshot(candidate)
     candidate.group, candidate.items, candidate.snapshot = nil, board.copy(items), nil
-  end)
+  end, platform)
   return true, 'force'
 end
 
@@ -1895,15 +2413,11 @@ function filters.remove(platform, id)
   entry.next_id = entry.next_id or filters.next_id(platform)
   entry.filters[id] = nil
   count_links(entry)
-  local notices = platform_notices(platform)
-  if notices then
-    notices[id] = nil
-  end
-  filters.resync(platform)
-  entry.version = (entry.version or 0) + 1
-  entry.applied_location = false
-  if filters.changed_hook then
-    filters.changed_hook(platform)
+  rejection_notices.remove(platform, id)
+  if not filters.resync(platform) then
+    entry.version = (entry.version or 0) + 1
+    entry.applied_location = false
+    if filters.changed_hook then filters.changed_hook(platform, next(entry.filters) == nil) end
   end
   return true, 'platform'
 end
@@ -1994,6 +2508,7 @@ local function rediscover(platform, entry)
   entry.next_id = top
   entry.assignment_order = nil
   entry.links, entry.group_counts = 0, nil
+  entry.quotas_rebuilt, entry.shared_quotas = nil, nil
   group_holders.sync(platform, nil)
 end
 

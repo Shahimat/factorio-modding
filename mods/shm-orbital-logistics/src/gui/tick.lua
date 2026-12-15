@@ -2,6 +2,9 @@ local gui = require('src.gui.engine')
 local open_button = require('src.gui.btn-modal-open.button')
 local legacy_cleanup = require('src.gui.legacy_cleanup')
 local controller = require('prototypes.controller')
+local notices = require('prototypes.rejection_notices')
+local model = require('src.gui.model')
+local reorder = require('src.gui.modal.shared.reorder')
 local apply = require('src.gui.modal.shared.apply')
 local drag = require('src.gui.modal.shared.drag')
 local pipette = require('src.gui.modal.shared.pipette')
@@ -11,6 +14,7 @@ local handed_over = false
 local roots_cleaned = false
 
 local function inputs(event)
+  notices.expire(game.tick, model.refresh_watched, reorder.expire_rejections)
   apply.on_tick(event)
   drag.on_tick(event)
   pipette.on_tick(event)

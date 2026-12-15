@@ -8,12 +8,13 @@ local item = require('prototypes.item')
 local AssignmentSettings = require('src.gui.modal.feat.assignment_settings_gui')
 local AssignmentGroup = require('src.gui.modal.feat.assignment_group_gui')
 
-local function status(row, width)
+local function status(row, width, platform_index)
+  local incoming_key = row.shared_incoming and '.state-hub-incoming' or '.state-incoming'
   local children = {
     views.heading('pane-state'),
     {
       type = 'label', key = 'line', name = 'shm_ol_assignment_status', raise_hover_events = true,
-      caption = { '', row.status_icon, ' ', row.status_caption, ' · ', { constants.PREFIX .. '.state-incoming', row.incoming } },
+      caption = { '', row.status_icon, ' ', row.status_caption, ' · ', { constants.PREFIX .. incoming_key, row.incoming } },
       style_mods = { single_line = false, maximal_width = width },
     },
   }
@@ -29,7 +30,20 @@ local function status(row, width)
       constants.PREFIX .. (notice.kind == 'duplicate' and '.warning-duplicate' or '.warning-rejected'),
       rich, notice.other_caption,
     } }
-    children[#children + 1] = views.warning(key, name, caption, width)
+    if notice.reason then
+      local field = notice.reason == 'from' and row.kind == 'depot' and 'where' or notice.reason
+      caption[#caption + 1] = ' · '
+      caption[#caption + 1] = { constants.PREFIX .. '.warning-conflict-field', { constants.PREFIX .. '.pane-' .. field } }
+    end
+    if notice.other_platform_index then
+      local platform_name = notice.other_platform_name
+      caption[#caption + 1] = ' · '
+      caption[#caption + 1] = { '', { 'entity-name.space-platform-hub' }, { 'colon' }, ' ',
+        platform_name and platform_name ~= '' and platform_name or '#' .. notice.other_platform_index }
+    end
+    local warning = views.warning(key, name, caption, width)
+    if notice.kind == 'rejected' then warning.tags = { card = platform_index, rejected_assignment = row.index } end
+    children[#children + 1] = warning
   end
   return views.section('status', children)
 end
@@ -71,7 +85,7 @@ end
 
 local AssignmentEditor = {
   name = 'AssignmentEditor',
-  version = 2,
+  version = 4,
   props = { platform_index = 0, width = 0 },
   on_create = function(ctx)
     local row = ctx.props.row
@@ -97,7 +111,7 @@ local AssignmentEditor = {
           },
         },
         groups(props, row),
-        status(row, props.width),
+        status(row, props.width, props.platform_index),
       }
     else
       children = {{

@@ -1,6 +1,8 @@
 local gui = require('gui-engine.init')
 local render = require('gui-engine.render')
 local view = require('src.gui.modal.shared.reorder_view')
+local reorder = require('src.gui.modal.shared.reorder')
+local notices = require('prototypes.rejection_notices')
 local model = require('src.gui.model')
 local detail_model = require('src.gui.modal.shared.detail_model')
 local Modal = require('src.gui.modal.modal_gui')
@@ -93,7 +95,7 @@ local function open_player(engine, index)
 end
 
 local function fixture(run)
-  local saved_game, saved_script = game, script
+  local saved_game, saved_script, saved_storage = game, script, storage
   game, script = {tick = 15}, {mod_name = 'shm-orbital-logistics'}
   local adapter = setmetatable({}, {__index = render})
   function adapter.create(parent, options)
@@ -118,7 +120,7 @@ local function fixture(run)
   local f = open_player(engine, 1)
   f.rows = rows
   local ok, err = pcall(run, f)
-  game, script = saved_game, saved_script
+  game, script, storage = saved_game, saved_script, saved_storage
   if not ok then error(err, 0) end
 end
 
@@ -128,6 +130,76 @@ local function move(session, dx, dy)
 end
 
 describe('visible row reorder', function()
+  it('expires only the addressed rejection in stationary assignment and group previews at the last refusal’s deadline', function()
+    fixture(function(f)
+      storage = {}
+      local crew, other = { name = 'crew', index = 1 }, { name = 'other', index = 2 }
+      game.forces = { crew = crew, other = other }
+      local p, neighbour = { force = crew, index = 7 }, { force = crew, index = 8 }
+      local rejected = 'shm_ol_assignment_notice_rejected-iron-plate|normal'
+      for _, row in ipairs(f.rows) do
+        row.broken = true
+        row.notices = {
+          { kind = 'duplicate', key = 'coal|normal', item = 'coal', other_caption = 'Fuel' },
+          { kind = 'rejected', key = 'iron-plate|normal', item = 'iron-plate', other_caption = 'Reserve' },
+        }
+      end
+      local detail = detail_model.project(f.rows)
+      f.engine.store:set(model.row_ref('crew', 7, 'detail').path, detail)
+      f.engine.store:set(model.row_ref('crew', 8, 'header').path, { index = 8, name = 'Other ship', route = { stops = {} } })
+      f.engine.store:set(model.row_ref('crew', 8, 'detail').path, detail)
+      f.engine.store:set(model.force_ref('crew', 'ids').path, { 7, 8 })
+      f.engine.store:set(model.expanded_ref(1, 'crew', 8).path, true)
+      local peer = open_player(f.engine, 2)
+      assert_true(f.engine:dispatch('on_gui_click', { player_index = 2, element = find(peer.frame, 'shm_ol_assignment_name_7_2') }))
+      local a = f.start('shm_ol_assignment_grip_7_1', 350, 155)
+      local b = peer.start('shm_ol_v2_block_grip_7_2_2', 650, 250)
+      assert_eq(move(a, 0, 68).assignment, 3)
+      local gap = a.placeholder
+      local card, adjacent, peer_card = find(a.preview, 'shm_ol_row_7'), find(a.preview, 'shm_ol_row_8'), find(b.preview, 'shm_ol_row_7')
+      local first, second, third = find(card, rejected), find(peer_card, rejected), find(adjacent, rejected)
+      local duplicate = find(card, 'shm_ol_assignment_notice')
+      local status, broken = find(card, 'shm_ol_assignment_status'), find(card, 'shm_ol_assignment_warning')
+      local holds = { { force = 1, session = a }, { force = 1, session = b } }
+      storage.row_drags = holds
+      local function expire(tick)
+        game.tick = tick
+        notices.expire(tick, function(_, index)
+          assert_eq(index, 7, 'An already resolved notice must not rebuild its hub')
+        end, reorder.expire_rejections)
+      end
+      game.tick = 20
+      notices.set(p, 1, 'iron-plate|normal', 4)
+      notices.set({ force = other, index = 7 }, 1, 'iron-plate|normal', 4)
+      game.tick = 30
+      notices.set(p, 1, 'iron-plate|normal', 4)
+      game.tick = 45
+      notices.set(p, 2, 'iron-plate|normal', 4)
+      game.tick = 65
+      notices.set(neighbour, 1, 'iron-plate|normal', 4)
+      expire(1820)
+      expire(1829)
+      assert_true(first.valid and second.valid and third.valid)
+      expire(1830)
+      assert_false(first.valid)
+      assert_nil(find(card, rejected))
+      assert_true(second.valid and third.valid)
+      assert_true(duplicate.valid and broken.valid and status.valid)
+      expire(1845)
+      assert_false(second.valid)
+      assert_true(third.valid and a.preview.visible and b.preview.visible)
+      notices.remove(neighbour, 1)
+      expire(1865)
+      assert_false(third.valid)
+      assert_true(storage.row_drags == holds and a.placeholder == gap and gap.valid)
+      assert_true(find(card, 'shm_ol_assignment_notice') == duplicate and find(card, 'shm_ol_assignment_status') == status)
+      assert_eq(move(a, 0, 68).assignment, 3)
+      assert_eq(move(b, 0, 60).block, 3)
+      view.restore(a)
+      view.restore(b)
+    end)
+  end)
+
   it('leaves a hidden foreign frame or incompatible shell untouched on press and during old-session cleanup', function()
     fixture(function(f)
       local name = 'shm_ol_reorder_preview'

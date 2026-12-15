@@ -62,6 +62,10 @@ local function paint(instances, parent, node, scene)
   if options.type == 'textfield' or options.type == 'text-box' then copy.text = real.text end
   local element, default = render.create(parent, copy)
   render.patch(element, {}, copy, {}, node.style_mods, default)
+  if tags and tags.rejected_assignment then
+    scene.rejections = scene.rejections or {}
+    scene.rejections[tags.card] = { assignment = tags.rejected_assignment, label = element }
+  end
   if real == scene.original_row then scene.row = element end
   if options.name == SCROLL then scene.scroll = element end
   for _, child in ipairs(node.children) do paint(instances, element, child, scene) end

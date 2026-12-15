@@ -22,34 +22,34 @@ local function rebuild_portions(all, names)
   for part = 0, controller.SLICES - 1 do
     managed[part] = {}
   end
-  local indexed = {}
+  local by_index, recovered = {}, {}
   for _, platform in ipairs(all) do
     local index = platform.index
-    indexed[#indexed + 1] = { index = index, platform = platform }
+    by_index[index] = platform
     if filters.managed(platform) then
       local list = managed[index % controller.SLICES]
       list[#list + 1] = platform
-      if names then
-        filters.recover(platform, names)
-      end
+      if names and filters.recover_groups(platform, names) then recovered[#recovered + 1] = platform end
       dispatcher.index(platform)
     end
   end
-  portions = { managed = managed, indexed = indexed }
+  if #recovered > 0 then filters.finish_recovery(recovered, names) end
+  portions = { managed = managed, by_index = by_index }
 end
 
-function controller.on_assignment_changed(platform)
+function controller.on_assignment_changed(platform, membership_changed)
   if filters.enabled() then
     dispatcher.index(platform)
   end
-  portions = nil
+  if membership_changed ~= false then portions = nil end
 end
 
 local function platforms()
   local list = {}
   for _, force in pairs(game.forces) do
     for _, platform in pairs(force.platforms) do
-      if platform.valid and platform.hub and platform.hub.valid and platform.scheduled_for_deletion == 0 then
+      local hub = platform.valid and platform.hub
+      if hub and hub.valid and platform.scheduled_for_deletion == 0 then
         list[#list + 1] = platform
       end
     end
@@ -68,32 +68,25 @@ local function sweep()
   return list
 end
 
-local function apply(platform)
-  if not filters.managed(platform) then
-    return
-  end
-  local hub = filters.hub_of(platform)
-  if hub and hub.valid then
-    filters.apply(platform)
-  end
-end
-
 function controller.pass()
   filters.migrate()
+  filters.rewrite_all(true)
+  filters.flush_group_updates()
   if not filters.enabled() then
     return
   end
   local all = sweep()
   rebuild_portions(all, {})
   for _, platform in ipairs(all) do
-    apply(platform)
+    if filters.managed(platform) then filters.apply(platform, true) end
   end
   unscanned = 0
   filters.circle_done()
-  dispatcher.pass(portions.indexed, game.tick)
+  dispatcher.pass(portions, game.tick)
 end
 
 function controller.slice(event)
+  filters.flush_group_updates()
   if not filters.enabled() then
     return
   end
@@ -109,7 +102,7 @@ function controller.slice(event)
   end
   local meter = controller.meter and controller.meter('slice-managed')
   for _, platform in ipairs(portions.managed[slice]) do
-    apply(platform)
+    if platform.valid then filters.apply(platform, true) end
   end
   if unscanned > 0 then
     unscanned = unscanned - 1
@@ -119,7 +112,7 @@ function controller.slice(event)
   end
   if meter then meter() end
   meter = controller.meter and controller.meter('slice-dispatch')
-  dispatcher.pass(portions.indexed, event.tick)
+  dispatcher.pass(portions, event.tick)
   if meter then meter() end
 end
 
@@ -131,7 +124,7 @@ function controller.on_platform_changed(event)
     return
   end
   dispatcher.index(platform)
-  filters.apply(platform)
+  filters.apply(platform, true)
 end
 
 function controller.release_all()
@@ -143,6 +136,7 @@ end
 
 function controller.first_tick()
   local result = section_cleanup.first_tick()
+  filters.rewrite_all(true)
   filters.restore_group_usage()
   return result
 end

@@ -1,3 +1,4 @@
+local LOCALISATION_PARAMETERS = 20
 local STATUS_ICONS = {
   working = 'utility/status_working',
   held = 'utility/status_yellow',
@@ -10,6 +11,44 @@ local planet_supply = require('prototypes.planet_supply')
 local constants = require('src.gui.modal.shared.constants')
 
 local detail_model = {}
+local quota_views = setmetatable({}, { __mode = 'k' })
+
+local function assignment_caption(filter)
+  return filter.name and filter.name ~= '' and filter.name or { constants.PREFIX .. '.assignment-unnamed', filter.id }
+end
+
+local function join_lines(lines)
+  while #lines > 1 do
+    local chunks = {}
+    for first = 1, #lines, LOCALISATION_PARAMETERS do
+      local chunk = { '' }
+      for i = first, math.min(first + LOCALISATION_PARAMETERS - 1, #lines) do
+        chunk[#chunk + 1] = lines[i]
+      end
+      chunks[#chunks + 1] = chunk
+    end
+    lines = chunks
+  end
+  return lines[1]
+end
+
+local function shared_view(quota, assignments, version)
+  if not quota then return nil end
+  local cached = quota_views[quota]
+  if cached and cached.version == version then return cached.view end
+  local ids, lines = {}, {}
+  for id in pairs(quota.by_id) do ids[#ids + 1] = id end
+  table.sort(ids)
+  for index, id in ipairs(ids) do
+    lines[index] = { '', assignment_caption(assignments[id]), ' — ', quota.by_id[id], '\n' }
+  end
+  local view = {
+    total = quota.total,
+    tooltip = { constants.PREFIX .. '.board-shared-target', quota.total, join_lines(lines) },
+  }
+  quota_views[quota] = { version = version, view = view }
+  return view
+end
 
 local function status_of(filter, location)
   local prefix = constants.PREFIX
@@ -87,6 +126,7 @@ end
 
 local function assignment_rows(platform, snap, planet_supplies)
   local order, by_id = filters.editor_assignments(platform)
+  local version = filters.version(platform)
   local rows = {}
   for _, id in ipairs(order) do
     local filter = by_id[id]
@@ -106,17 +146,24 @@ local function assignment_rows(platform, snap, planet_supplies)
     local notice = filters.notice(platform, id)
     if notice then
       local name, quality = item.split(notice.item)
-      notices[#notices + 1] = { kind = 'rejected', item = name, quality = quality, key = notice.item, other = notice.other }
+      notices[#notices + 1] = { kind = 'rejected', item = name, quality = quality, key = notice.item,
+        other = notice.other, reason = notice.reason, other_caption = notice.other_caption,
+        other_platform_index = notice.other_platform_index, other_platform_name = notice.other_platform_name }
     end
     table.sort(notices, function(a, b)
       return a.kind == b.kind and a.key < b.key or a.kind < b.kind
     end)
     for _, line in ipairs(notices) do
-      local holder = by_id[line.other]
-      line.other_caption = holder and (holder.name ~= '' and holder.name or { constants.PREFIX .. '.assignment-unnamed', line.other })
-        or tostring(line.other)
+      if line.other_platform_index then
+        line.other_caption = line.other_caption or { constants.PREFIX .. '.assignment-unnamed', line.other }
+      else
+        local holder = by_id[line.other]
+        if holder and line.kind == 'duplicate' then line.reason = filters.conflict_reason(filter, holder) end
+        line.other_caption = holder and assignment_caption(holder) or tostring(line.other)
+      end
     end
     local blocks = {}
+    local has_shared
     for index, block in ipairs(filters.blocks_of(filter)) do
       local active = block.active ~= false
       local items = filters.block_items(platform, block)
@@ -129,11 +176,14 @@ local function assignment_rows(platform, snap, planet_supplies)
           if active and planet_intake and prototype and prototypes.quality[item.quality_of(entry)] then
             on_planet = planet_supply.available(planet_supplies, platform.force, snap.location, entry, key)
           end
+          local shared = shared_view(filters.shared_quota(platform, id, key), by_id, version)
+          if shared then has_shared = true end
           live[key] = {
             label = prototype and prototype.localised_name or entry.name,
             stored = snap.contents[key] or 0,
             incoming = snap.incoming[key] or 0,
             on_planet = on_planet,
+            shared = shared,
           }
         end
       end
@@ -154,7 +204,7 @@ local function assignment_rows(platform, snap, planet_supplies)
       index = id,
       force_name = platform.force.name,
       name = filter.name,
-      caption = filter.name ~= '' and filter.name or { constants.PREFIX .. '.assignment-unnamed', id },
+      caption = assignment_caption(filter),
       tooltip = { constants.PREFIX .. '.assignment-tooltip-' .. filter.kind, { constants.PREFIX .. '.kind-' .. filter.kind } },
       kind = filter.kind,
       from_names = from_names,
@@ -171,6 +221,7 @@ local function assignment_rows(platform, snap, planet_supplies)
       status_caption = caption,
       intake_open = intake_open == true,
       incoming = incoming,
+      shared_incoming = has_shared,
     }
   end
   return rows

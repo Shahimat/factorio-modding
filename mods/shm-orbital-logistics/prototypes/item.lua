@@ -1,10 +1,12 @@
 local ANY_QUALITY = '*'
 local NORMAL_QUALITY = 'normal'
+local MAX_LOGISTIC_MIN = 2147483647
 
 local item = {}
 
 item.ANY_QUALITY = ANY_QUALITY
 item.NORMAL_QUALITY = NORMAL_QUALITY
+item.MAX_LOGISTIC_MIN = MAX_LOGISTIC_MIN
 
 function item.key(name, quality)
   return name .. '|' .. (quality or ANY_QUALITY)

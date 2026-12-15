@@ -9,6 +9,7 @@ local RELAY_COPY = 'copper-plate|uncommon@1/43'
 local LOST_BLOCK = '-/false/' .. RELAY_COPY .. '/'
 local LOST_WINDOW = 'shm-orbital-logistics.block-unassigned/false/item/copper-plate/43'
 local options = require('run-options')
+local request_minimum = require('request-minimum')
 local first_tick
 
 local function mark(phase, kind)
@@ -121,6 +122,67 @@ local function legacy_roots(player, expected)
   end
 end
 
+local function prepare_quota(player)
+  local function platform(name)
+    local platform = assert(player.force.create_space_platform{
+      name = name, planet = 'nauvis', starter_pack = 'space-platform-starter-pack',
+    })
+    platform.apply_starter_pack()
+    platform.hub.request_missing_construction_materials = false
+    platform.hub.get_inventory(defines.inventory.hub_main).clear()
+    return platform
+  end
+  local function assignment(platform, patch)
+    patch.id = remote.call(ADAPTER, 'debug_assignment_add', player.index, platform.index)
+    remote.call(ADAPTER, 'debug_assignment', player.index, platform.index, patch)
+    return patch.id
+  end
+  local function block(minimum)
+    return {active = true, items = {{name = 'iron-plate', min = minimum}}}
+  end
+  local receiver, donor = platform('Old shared reserve'), platform('Quota supplier')
+  local last = options.negative and 19 or 20
+  assignment(receiver, {name = 'A', kind = 'reserve', from = {nauvis = true}, source = 'any', blocks = {block(60), block(40)}})
+  local function empty(name)
+    return assignment(receiver, {name = name, kind = 'reserve', from = {nauvis = true}, source = 'any', blocks = {{active = true, items = {}}}})
+  end
+  local b, rejected = empty('B'), empty('Refused pick')
+  local group = 'Old shared iron input'
+  local sections = donor.hub.get_logistic_sections()
+  local member = assert(sections.add_section(group))
+  member.active = false
+  remote.call(ADAPTER, 'debug_group', player.index, receiver.index, b, 1, group, false)
+  member.set_slot(1, {value = {type = 'item', name = 'iron-plate', quality = 'normal', comparator = '='}, min = last})
+  remote.call(ADAPTER, 'debug_group', player.index, receiver.index, b, 1, '', false)
+  assert(sections.remove_section(member.index))
+  player.force.delete_logistic_group(group)
+  remote.call(ADAPTER, 'debug_board_set', player.index, receiver.index, rejected, 1, {{name = 'iron-plate', min = 15}})
+  assignment(donor, {kind = 'transport', from = {fulgora = true}, to = {nauvis = true}, source = 'platforms',
+    sink = 'platforms', blocks = {block(200)}})
+  local board = remote.call(ADAPTER, 'debug_blocks', receiver.index)
+  for _, min in ipairs({60, 40, last}) do
+    assert(board:find('iron-plate|normal@1/' .. min, 1, true), 'Missing input quota in the old editor: ' .. board)
+  end
+  assert(receiver.hub.get_inventory(defines.inventory.hub_main).insert{name = 'iron-plate', count = 25} == 25)
+  storage.quota_receiver, storage.quota_donor, storage.quota_rejected = receiver.index, donor.index, rejected
+end
+
+local function quota_hub(index)
+  return game.get_player(storage.player).force.platforms[index].hub
+end
+
+local function quota_error(phase, expected)
+  local active, prepared = request_minimum(quota_hub(storage.quota_receiver), 'iron-plate', 'normal', 'nauvis')
+  local text = phase .. ' planetary iron minimum: expected ' .. expected .. ', active=' .. active .. ', prepared=' .. prepared
+  mark(text, 'upgrade')
+  if active ~= expected or prepared ~= expected then return text end
+  local boards = remote.call(ADAPTER, 'debug_blocks', storage.quota_receiver)
+  for row in boards:gmatch('[^\n]+') do
+    if row == storage.quota_rejected .. ':-|true|false|' then return nil end
+  end
+  return phase .. ': the old refused pick should leave its editor block empty; got ' .. boards
+end
+
 local function prepare(kind, player)
   assert(kind == 'manual' or kind == 'autosave' or kind == 'upgrade', 'Unexpected save scenario: ' .. kind)
   storage.player = player.index
@@ -128,11 +190,14 @@ local function prepare(kind, player)
   storage.run_id, storage.kind = options.run_id, kind
   if kind == 'upgrade' then
     storage.neighbour = remote.call(ADAPTER, 'persistence_neighbour', player.index)
+    prepare_quota(player)
   end
 end
 
 local function request_save(kind)
   if kind == 'upgrade' then
+    local wrong = quota_error('before saving the old max and suppressed duplicate', 60)
+    assert(not wrong, wrong)
     local seeded = remote.call(ADAPTER, 'persistence_upgrade_seed', storage.player, storage.platform, storage.neighbour, options.negative == true)
     log('ORBITAL_SAVE ' .. options.run_id .. ' ' .. kind .. ' seeded: ' .. seeded)
   else
@@ -153,7 +218,7 @@ local function request_save(kind)
 end
 
 script.on_configuration_changed(function()
-  assert(not storage.run_id, 'Mod configuration changed between writing and reading the save')
+  assert(not storage.run_id or storage.kind == 'upgrade', 'Mod configuration changed between writing and reading the save')
 end)
 
 script.on_event(defines.events.on_tick, function(event)
@@ -222,10 +287,14 @@ script.on_event(defines.events.on_tick, function(event)
     add(storage.first_slots)
     add(storage.first_sections)
     add(storage.first_upgrade)
+    if kind == 'upgrade' then add(quota_error('after cold loading the three contributions', 120)) end
     add(not checked and failure or nil)
     add(storage.first_check)
     assert(#problems == 0, table.concat(problems, ' | '))
     storage.lost_at = event.tick + LOST_AT
+    if kind == 'upgrade' then
+      assert(quota_hub(storage.quota_donor).get_inventory(defines.inventory.hub_main).insert{name = 'iron-plate', count = 200} == 200)
+    end
   elseif storage.lost_at and event.tick == storage.lost_at then
     storage.lost = lose_group()
   elseif storage.lost_at and event.tick == storage.lost_at + LOST_DONE_AT then
@@ -238,6 +307,16 @@ script.on_event(defines.events.on_tick, function(event)
     add(lost('window of the deleted group', 'lost_window', LOST_WINDOW))
     add(slot_writes('after the lost group'))
     assert(#problems == 0, table.concat(problems, ' | '))
+    if kind == 'upgrade' then storage.quota_settle = event.tick + 1200
+    else
+      mark('verified', kind)
+      script.finish_test(true)
+    end
+  elseif storage.quota_settle and event.tick == storage.quota_settle then
+    local received = quota_hub(storage.quota_receiver).get_inventory(defines.inventory.hub_main).get_item_count('iron-plate')
+    local left = quota_hub(storage.quota_donor).get_inventory(defines.inventory.hub_main).get_item_count('iron-plate')
+    mark('cold quota delivery: receiver=' .. received .. ', donor=' .. left, kind)
+    assert(received == 120 and left == 105, 'Cold reserve should receive exactly 95 of the 200 plates above its saved 25')
     mark('verified', kind)
     script.finish_test(true)
   end

@@ -8,6 +8,9 @@ local fake = require('gui-engine.tests.unit.support.fake_adapter')
 local stubs = require('stubs.factorio')
 local model = require('src.gui.model')
 local facade = require('src.gui.engine')
+local filters = require('prototypes.filters')
+local notices = require('prototypes.rejection_notices')
+local detail_model = require('src.gui.modal.shared.detail_model')
 local Modal = require('src.gui.modal.modal_gui')
 local constants = require('src.gui.modal.shared.constants')
 
@@ -206,6 +209,304 @@ local function text_writes(element)
 end
 
 describe('reactive platform overview', function()
+  it('removes just the timed refusal on both open cards at its original deadline after reopening', function()
+    local s = scene()
+    local platform = s.force.platforms[1]
+    local records = storage.v2[1].filters
+    records[1].items[2] = { name = 'copper-plate', min = 10, pos = 2 }
+    local items = {{ name = 'copper-plate', min = 5, pos = 1 }}
+    records[2] = { id = 2, name = 'Depot', kind = 'depot', supply = 'platform', from = {}, to = {},
+      items = items, blocks = {{ items = items }} }
+    filters.resync(platform)
+    records[2].broken = { hold = true }
+    storage.v2_notices = { [FORCE] = { [1] = { [2] = { item = ITEM_KEY, other = 1, tick = 0 } } } }
+    local first = s.open(1)
+    s.open(2)
+    for _, host in ipairs({ s.host, s.other_host }) do
+      toggle(s, host, 1)
+      assert_true(facade.dispatch('on_gui_click', {
+        player_index = host.player_index, element = find(host, 'shm_ol_assignment_name_1_2'),
+      }))
+    end
+    local rejected = 'shm_ol_assignment_notice_rejected-iron-plate|normal'
+    local persistent = 'shm_ol_assignment_notice'
+    local status = find(s.other_host, 'shm_ol_assignment_status')
+    local duplicate = find(s.other_host, persistent)
+    local broken = find(s.other_host, 'shm_ol_assignment_warning')
+    local legacy = find(s.other_host, rejected)
+    assert_eq(legacy.caption, { '', { 'shm-orbital-logistics.warning-rejected', '[item=iron-plate]', 'Reserve' } })
+    assert_eq(duplicate.caption[2][1], 'shm-orbital-logistics.warning-duplicate')
+    assert_eq(duplicate.caption[4][2][1], 'shm-orbital-logistics.pane-kind')
+    game.tick = 57
+    local picker = find(s.host, 'shm_ol_v2_quota_1_2_1__slot_2_0')
+    picker.elem_value = { name = IRON, quality = 'normal' }
+    assert_true(facade.dispatch('on_gui_elem_changed', { player_index = 1, element = picker }))
+    assert_eq(find(s.other_host, rejected).caption[2][1], 'shm-orbital-logistics.warning-rejected')
+    assert_eq(find(s.other_host, rejected).caption[4][2][1], 'shm-orbital-logistics.pane-kind')
+    assert_nil(facade.popup_element(1))
+    s.engine:close(first)
+    game.tick = 1001
+    s.open(1)
+    assert_eq(find(s.host, rejected).caption[2][3], 'Reserve')
+    game.tick = 1856
+    notices.expire(game.tick, model.refresh_watched)
+    assert_true(find(s.host, rejected) ~= nil and find(s.other_host, rejected) ~= nil)
+    local before = #s.reads
+    game.tick = 1857
+    notices.expire(game.tick, model.refresh_watched)
+    assert_eq({ #s.reads - before, s.reads[#s.reads] }, { 1, 1 })
+    assert_nil(find(s.host, rejected))
+    assert_nil(find(s.other_host, rejected))
+    assert_true(find(s.other_host, persistent) == duplicate)
+    assert_true(broken ~= nil and find(s.other_host, 'shm_ol_assignment_warning') == broken)
+    assert_true(status ~= nil and find(s.other_host, 'shm_ol_assignment_status') == status)
+  end)
+
+  it('restores a returning player’s open cards immediately, without touching a peer’s hub or the native picker', function()
+    local s = scene()
+    local platform = s.force.platforms[1]
+    local player, peer = game.get_player(1), game.get_player(2)
+    defines.gui_type = { none = 'none', custom = 'custom' }
+    assert_eq(filters.set(platform, { id = 2, kind = 'depot', name = 'Depot', items = {{ name = 'copper-plate', min = 5 }} }), 2)
+    game.tick = 5
+    notices.set(platform, 1, 'copper-plate|normal', 2, 'kind')
+    s.open(1)
+    toggle(s, s.host, 1)
+    s.open(2)
+    toggle(s, s.other_host, 2)
+    local name = 'shm_ol_assignment_notice'
+    assert_eq(find(s.host, name).caption[2][1], 'shm-orbital-logistics.warning-rejected')
+    facade.open_group(player, { player = 1, platform = 1, assignment = 1, block = 1, name = '', groups = { 'Ore' } })
+    local group = facade.popup_element(1)
+    local field = find(group, 'shm_ol_group_name')
+    group.shm_ol_group_name = field
+    field.text = '[item=iron-plate] Draft'
+    local picker = { valid = true }
+    player.opened, player.opened_gui_type = picker, defines.gui_type.custom
+    local function leave()
+      game.connected_players = { peer }
+      facade.on_player_left_game({ player_index = 1 })
+    end
+    local function join(tick)
+      game.tick = tick
+      game.connected_players = { player, peer }
+      local reads = #s.reads
+      facade.on_player_joined_game({ player_index = 1 })
+      assert_eq({ #s.reads - reads, s.reads[#s.reads] }, { 1, 1 })
+      assert_true(player.opened == picker and facade.popup_element(1) == group)
+      assert_true(find(group, 'shm_ol_group_name') == field and field.icon_selector)
+      assert_eq(field.text, '[item=iron-plate] Draft')
+    end
+    leave()
+    join(1804)
+    assert_true(find(s.host, name) ~= nil, 'Joining before the deadline retains the notice')
+    leave()
+    game.tick = 1805
+    local before = #s.reads
+    notices.expire(game.tick, model.refresh_watched)
+    assert_eq(#s.reads, before, 'There is no observer for this hub')
+    assert_nil(notices.get(platform, 1))
+    assert_true(find(s.host, name) ~= nil, 'The disconnected GUI still contains the saved label')
+    join(1810)
+    assert_nil(find(s.host, name))
+    assert_true(find(s.host, 'shm_ol_assignment_status') ~= nil)
+  end)
+
+  it('removes an expired saved refusal on the first writable solo tick without a join or a regular refresh', function()
+    local s = scene()
+    local platform = s.force.platforms[1]
+    assert_eq(filters.set(platform, { id = 2, kind = 'depot', name = 'Depot', items = {{ name = 'copper-plate', min = 5 }} }), 2)
+    game.tick = 5
+    notices.set(platform, 1, 'copper-plate|normal', 2, 'kind')
+    s.open(1)
+    toggle(s, s.host, 1)
+    local label = assert(find(s.host, 'shm_ol_assignment_notice'))
+    local player = game.get_player(1)
+    game.players, game.connected_players = { player }, {}
+    game.is_multiplayer = function() return false end
+    local saved_game = game
+    local fresh = assert(loadfile(assert(package.searchpath('src.gui.engine', package.path))))()
+    local new = gui.new
+    gui.new = function(state, data) return new(state, data, s.adapter) end
+    game = nil
+    local ok, err = pcall(fresh.on_load)
+    gui.new, game = new, saved_game
+    assert(ok, err)
+    assert_true(label.valid)
+    game.tick = 1810
+    fresh.on_tick()
+    assert_false(label.valid)
+    assert_true(fresh.modal_open(1))
+    local reads = #s.reads
+    game.tick = 1811
+    fresh.on_tick()
+    assert_eq(#s.reads, reads, 'Restoring an open card is not a new periodic task')
+  end)
+
+  it('identifies the remote hub and assignment on a rejected group edit even when the local assignment has the same ID', function()
+    local s = scene()
+    local origin, target = s.force.platforms[1], s.force.platforms[2]
+    local group = { filters = {} }
+    s.force.get_logistic_groups = function() return { 'Ore' } end
+    s.force.get_logistic_group = function(name) if name == 'Ore' then return group end end
+    assert_eq(filters.set(origin, { id = 1, name = 'Local reserve', kind = 'reserve', blocks = {{ group = 'Ore' }} }), 1)
+    assert_eq(filters.patch(target, 1, { name = 'Freight reserve' }), 1)
+    assert_eq(filters.set(target, { id = 2, kind = 'depot', blocks = {{ group = 'Ore' }} }), 2)
+    s.open(1)
+    toggle(s, s.host, 1)
+    local picker = find(s.host, 'shm_ol_v2_quota_1_1_1__slot_1_0')
+    picker.elem_value = { name = IRON, quality = 'normal' }
+    assert_true(facade.dispatch('on_gui_elem_changed', { player_index = 1, element = picker }))
+    local label = assert(find(s.host, 'shm_ol_assignment_notice'))
+    assert_eq(label.caption[2][3], 'Freight reserve')
+    assert_eq(label.caption[6], { '', { 'entity-name.space-platform-hub' }, { 'colon' }, ' ', 'P2' })
+    assert_nil(facade.popup_element(1))
+    target.name = 'Second ship'
+    assert_eq(filters.patch(target, 1, { name = '' }), 1)
+    s.tick()
+    assert_true(find(s.host, 'shm_ol_assignment_notice') == label)
+    assert_eq(label.caption[2][3], { 'shm-orbital-logistics.assignment-unnamed', 1 })
+    assert_eq(label.caption[6][5], 'Second ship')
+  end)
+
+  it('edits each shared slot minimum separately and shows one hub stock and shipment against the combined target', function()
+    local s = scene()
+    storage.v2[1].filters[1].items[1].min = 60
+    s.stocks[1] = 70
+    s.open(1)
+    toggle(s, s.host, 1)
+    local function click(name)
+      assert_true(facade.dispatch('on_gui_click', { player_index = 1, element = assert(find(s.host, name)) }))
+    end
+    local function pick_and_set(slot, minimum)
+      local picker = assert(find(s.host, slot .. '_0'))
+      picker.elem_value = { name = IRON, quality = 'normal' }
+      assert_true(facade.dispatch('on_gui_elem_changed', { player_index = 1, element = picker }))
+      local field = assert(find(s.host, 'shm_ol_amount_value'))
+      assert_eq(field.text, '0')
+      field.text = tostring(minimum)
+      assert_true(facade.dispatch('on_gui_text_changed', { player_index = 1, element = field }))
+      assert_true(facade.confirm_amount(1))
+      assert_nil(find(s.host, 'shm_ol_assignment_notice'))
+    end
+    click('shm_ol_v2_group_add_1_1')
+    local second_block = 'shm_ol_v2_quota_1_1_2'
+    pick_and_set(second_block .. '__slot_4', 40)
+    local shared = balance(s, ITEM_KEY).shared
+    assert_eq(shared.tooltip, { 'shm-orbital-logistics.board-shared-target', 100, { '', 'Reserve', ' — ', 100, '\n' } })
+    click('shm_ol_assignment_add_1')
+    pick_and_set('shm_ol_v2_quota_1_2_1__slot_2', 20)
+    assert_eq(find(s.host, 'shm_ol_v2_quota_1_2_1__count_2').caption, '20')
+    assert_eq(find(s.host, 'shm_ol_v2_quota_1_2_1__slot_2').style.name, 'red_slot_button')
+    click('shm_ol_assignment_name_1_1')
+    assert_eq(find(s.host, 'shm_ol_v2_quota_1_1_1__count_1').caption, '60')
+    assert_eq(find(s.host, second_block .. '__count_4').caption, '40')
+    click(second_block .. '__slot_4')
+    assert_eq(find(s.host, 'shm_ol_amount_value').text, '40')
+    facade.close_amount(1)
+    local slot = find(s.host, second_block .. '__slot_4')
+    assert_eq(slot.style.name, 'red_slot_button')
+    local platform = s.force.platforms[1]
+    platform.hub.get_logistic_point = function()
+      return { targeted_items_deliver = {{ name = IRON, count = 17 }} }
+    end
+    s.tick()
+    local rows = s.data.forces[FORCE].rows[1].detail.assignments
+    for _, row in pairs(rows) do
+      local live = row.blocks[1].live[ITEM_KEY]
+      assert_eq({ live.stored, live.incoming, live.shared.total, row.incoming }, { 70, 17, 120, 17 })
+    end
+    assert_eq(slot.style.name, 'yellow_slot_button')
+    assert_eq(find(s.host, 'shm_ol_assignment_status').caption[6], { 'shm-orbital-logistics.state-hub-incoming', 17 })
+    assert_true(filters.patch(platform, 2, { name = 'Outer reserve' }) ~= false)
+    s.tick()
+    assert_eq(balance(s, ITEM_KEY).shared.tooltip[3], { '',
+      { '', 'Reserve', ' — ', 100, '\n' }, { '', 'Outer reserve', ' — ', 20, '\n' },
+    })
+  end)
+
+  it('keeps every contributor in a bounded LocalisedString and reuses the breakdown across ticks and reorder', function()
+    local s = scene()
+    local platform, records = s.force.platforms[1], storage.v2[1].filters
+    local expected = {}
+    for id = 1, 45 do
+      local items = {{ name = IRON, min = id, pos = 1 }}
+      local name = id == 10 and '' or 'Reserve ' .. id
+      records[id] = { id = id, name = name, kind = 'reserve', from = {}, to = {}, source = 'planet',
+        items = items, blocks = {{ items = items }} }
+      expected[id] = { name ~= '' and name or { 'shm-orbital-logistics.assignment-unnamed', id }, id }
+    end
+    filters.resync(platform)
+    local function view()
+      local snap = { contents = {}, incoming = {} }
+      return detail_model.build(platform, snap).assignments[1].blocks[1].live[ITEM_KEY].shared
+    end
+    local initial = view()
+    assert_true(filters.assignment_move(platform, 45, 1))
+    game.tick = 60
+    assert_true(view() == initial, 'Changing only display order must not rebuild the contributors')
+    local found = {}
+    local function inspect(text, depth)
+      if type(text) ~= 'table' then return end
+      assert_true(#text - 1 <= 20 and depth <= 20, 'Factorio LocalisedString limits exceeded')
+      if text[3] == ' — ' then found[#found + 1] = { text[2], text[4] } end
+      for i = 2, #text do inspect(text[i], depth + 1) end
+    end
+    s.open(1)
+    toggle(s, s.host, 1)
+    inspect(find(s.host, 'shm_ol_v2_quota_1_45_1__slot_1').tooltip, 1)
+    assert_eq(found, expected)
+    assert_eq(initial.total, 1035)
+  end)
+
+  it('publishes the ninth linked hub’s slot and its contributions together when its update is applied', function()
+    local s = scene()
+    local group = { filters = { { value = { name = IRON }, min = 40 } } }
+    s.force.get_logistic_groups = function() return { 'Ore' } end
+    s.force.get_logistic_group = function(name) if name == 'Ore' then return group end end
+    for i = 1, 9 do
+      local p = s.force.platforms[i]
+      assert_eq(filters.set(p, { id = 1, kind = 'reserve', name = 'A', blocks = {
+        { items = {{ name = IRON, min = 60 }} }, { group = 'Ore' }, { group = 'Ore', active = false },
+      } }), 1)
+      assert_eq(filters.set(p, { id = 2, kind = 'reserve', name = 'B', items = {{ name = IRON, min = 20 }} }), 2)
+    end
+    group.filters[1].min = 50
+    assert_true(filters.on_group_changed({ section = { valid = true, group = 'Ore', owner = s.force.platforms[1].hub } }))
+    filters.flush_group_updates()
+    local pending = assert(filters.pending_group_updates())
+    local last = assert(next(pending))
+    assert_nil(next(pending, last))
+    local ready = last == 1 and 2 or 1
+    s.open(1)
+    toggle(s, s.host, last)
+    s.open(2)
+    toggle(s, s.other_host, ready)
+    local function expect_card(host, index, linked_min)
+      local board = 'shm_ol_v2_quota_' .. index .. '_1_'
+      assert_eq(find(host, board .. '1__count_1').caption, '60')
+      assert_eq(find(host, board .. '2__count_1').caption, tostring(linked_min))
+      assert_eq(find(host, board .. '3__count_1').caption, '50', 'The disabled block still follows the actual group')
+      local shared = s.data.forces[FORCE].rows[index].detail.assignments[1].blocks[2].live[ITEM_KEY].shared
+      assert_eq(shared.tooltip, { 'shm-orbital-logistics.board-shared-target', 80 + linked_min, { '',
+        { '', 'A', ' — ', 60 + linked_min, '\n' }, { '', 'B', ' — ', 20, '\n' },
+      } })
+    end
+    s.tick()
+    expect_card(s.host, last, 40)
+    expect_card(s.other_host, ready, 50)
+    assert_eq(filters.block(pending[last], 1, 2).snapshot[1].min, 40, 'Rendering must not overwrite the applied snapshot')
+    local before = #s.reads
+    local hook = filters.recovered_hook
+    filters.recovered_hook = facade.groups_recovered
+    local ok, err = pcall(filters.flush_group_updates)
+    filters.recovered_hook = hook
+    assert(ok, err)
+    assert_nil(filters.pending_group_updates())
+    expect_card(s.host, last, 50)
+    assert_eq({ #s.reads - before, s.reads[#s.reads] }, { 1, last }, 'Only the last hub’s open card is republished')
+  end)
+
   it('skips snapshots for all twelve collapsed cards and updates the same expanded slot for hub and planet changes', function()
     local s = scene()
     local stock = { [ITEM_KEY] = 0 }
