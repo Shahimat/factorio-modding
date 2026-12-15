@@ -50,3 +50,6 @@ evidence:
   - date: "2026-12-08"
     source: dist/shm-orbital-logistics_1.0.3.zip
     result: "PASS: рабочая копия и ZIP в виде портала с Space Age без окна загрузили 1.0.3 и создали карту (`--create`, `--check-unused-prototype-data` без предупреждений); без Space Age не проверялось."
+  - date: "2026-12-15"
+    source: dist/shm-orbital-logistics_1.1.0.zip
+    result: "PASS: ZIP в виде портала в изолированном профиле без окна с Space Age загрузил 1.1.0 и создал карту (`--create`, `--check-unused-prototype-data` без предупреждений); затем загрузил эту карту и выполнил 200 тиков (`--benchmark`) без ошибок в журнале; без Space Age не проверялось."

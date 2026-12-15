@@ -50,3 +50,6 @@ evidence:
   - date: "2026-12-08"
     source: mods/shm-orbital-logistics/changelog.txt
     result: "Секция 1.0.3 в браузере модов разобрана по категориям (Bugfixes — 3 записи, Optimizations — 1). Без окна changelog не разбирается: сломанные changelog двух мод-зондов не дали строк в логе — проверка только запуском с окном."
+  - date: "2026-12-15"
+    source: mods/shm-orbital-logistics/changelog.txt
+    result: "Секция 1.1.0 сверена `npm run validate` (разделитель, отступы, версия равна info.json). Вкладка в браузере модов не открывалась: без окна changelog не разбирается — сценарий 1 для 1.1.0 не подтверждён."

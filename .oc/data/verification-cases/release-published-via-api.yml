@@ -89,3 +89,6 @@ evidence:
   - date: "2026-12-08"
     source: https://mods.factorio.com/api/mods/shm-orbital-logistics/full
     result: "PASS: релиз 1.0.3 через `npm run publish:mod` с первого отправления; версия подтверждена коротким API без задержки, SHA-1 `fb17c423…` совпал с локальным архивом."
+  - date: "2026-12-15"
+    source: https://mods.factorio.com/api/mods/shm-orbital-logistics/full
+    result: "PASS: релиз 1.1.0 через `npm run publish:mod` с первого отправления; версия подтверждена коротким API без задержки, SHA-1 `efe1cfb4…` совпал с локальным архивом. `/full` показал выпуск только через 13 минут: ответ кэшируется на 900 с и был прогрет чтением перед публикацией."

@@ -1,6 +1,6 @@
 id: orbital-logistics
 page: https://mods.factorio.com/mod/shm-orbital-logistics
-checked_at: "2026-12-08"
+checked_at: "2026-12-15"
 source: https://mods.factorio.com/api/mods/shm-orbital-logistics/full
 releases:
   - {version: "0.1.0", date: "2026-10-30", note: Первый релиз.}
@@ -9,3 +9,4 @@ releases:
   - {version: "1.0.1", date: "2026-12-01", note: "Без легаси; SHA-1 совпал, описание страницы равно README."}
   - {version: "1.0.2", date: "2026-12-01", note: "Space Age обязателен; после задержки короткого API версия и SHA-1 подтверждены через /full."}
   - {version: "1.0.3", date: "2026-12-08", note: "Исправления диспетчера капсул и правок назначений; SHA-1 совпал, версия подтверждена коротким API без задержки."}
+  - {version: "1.1.0", date: "2026-12-15", note: "Новые возможности редактора, безымянные служебные секции с маркером и миграция сейвов 1.0.x; SHA-1 совпал, версия подтверждена коротким API без задержки, /full показал выпуск после кеша 900 с."}

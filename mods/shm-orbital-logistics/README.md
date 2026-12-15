@@ -31,6 +31,11 @@ over a planet or a slot to pipette it. There is no separate save step.
 - Planets are served by the vanilla logistics — rockets and landing pads;
   platforms get cargo pods from the mod with exactly the missing amount.
   A platform in flight takes nothing from platforms.
+- Updating from 1.0.x: make a copy of your save first. The sections the mod
+  writes on the hub are now unnamed («[No group assigned]») with a marker
+  signal in their first slot — leave the marker alone, the mod restores it.
+  The old named service sections and groups are cleaned up once on the first
+  load; going back to 1.0.3 after that is not supported.
 - Updating from 0.1–1.0.0: tags in group names are no longer read. On the
   first load the mod switches back on the sections its old controller had
   turned off and removes its own service sections; your tagged groups stay

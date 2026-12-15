@@ -80,3 +80,6 @@ evidence:
   - date: "2026-12-08"
     source: dist/shm-orbital-logistics_1.0.3.zip
     result: "PASS: 290 372 байт, SHA-1 `fb17c423…` (совпал на портале), одна папка, 109 файлов, 85 Lua, без tests, fixtures и package.json; отличия от 1.0.2 — 78 изменённых и 11 добавленных файлов рантайма."
+  - date: "2026-12-15"
+    source: dist/shm-orbital-logistics_1.1.0.zip
+    result: "PASS: 339 114 байт, SHA-1 `efe1cfb4…` (совпал на портале), одна папка, 121 файл, 96 Lua (88 мода и 8 runtime-исходников gui-engine), 11 локалей, без tests, fixtures и package.json; все файлы побайтно равны рабочему дереву."

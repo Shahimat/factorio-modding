@@ -1,4 +1,26 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.1.0
+Date: 2026-12-15
+  Features:
+    - Assignments and their item groups can be put in any order: drag a row by its striped handle, the other rows make way while you drag, and the new order is applied when you release the button. Escape or a release outside the window keeps the old order. The order is saved with the map and does not change the priorities, the hub sections or your logistic groups.
+    - Logistic group names can carry icons: the name field in «Change logistic group» has the icon selector of the game, a chosen icon goes in at the caret. The groups of your force are now a list under the name field instead of a drop-down; a click on a line puts its name into the field.
+    - The Orbital Logistics window closes with the game's own controls, Escape and E, and keeps the keyboard focus after a load and after you close a hub window or a popup.
+    - The tooltip of a filled item slot shows the stock like a hub slot: satisfaction, the cargo on the way and the stock available on the planet in the short form (2.0k). The last line reads «—» when there is no suitable planet, the group is switched off or the assignment takes from platforms only.
+  Changes:
+    - Before you update: make a copy of your save. The sections that the mod writes on the hub are now unnamed, «[No group assigned]», and no longer fill the lists of logistic groups of your force. The first slot of such a section holds a marker — a signal of the base game with a number; the items start from the second slot. Do not edit or remove the marker: the mod recognizes its sections by it and puts it back. A save made on 1.0.x or an earlier build is cleaned up once on the first load; going back to 1.0.3 after that is not supported.
+    - Compatible minimums add up: the groups of an assignment and assignments of the same type with matching settings can ask for the same item. The hub aims at their sum, the stock and the cargo on the way are shared. A slot shows the minimum of its group; when two or more slots contribute, the tooltip also shows the common target and the share of each assignment. The status line of such an assignment shows the common cargo as «in transit to the hub». Saves that worked with the highest minimum only may now request more.
+    - The warnings «… — not added» and «… — it does not act here» go out 30 seconds after the last refused edit; the second one names the setting in which the other assignment differs.
+    - Traces of the old panel next to the hub window and of the old supply lines window, left in saves by versions 0.1.x, are removed from the screen after loading.
+  Bugfixes:
+    - Cargo that is already on its way to the hub by rocket — loaded into a silo or still being carried to it — counts as on the way: the dispatcher no longer sends a cargo pod for it.
+    - A logistic group linked to an assignment is no longer deleted from the list while an assignment still reads it: every linked block counts as a use of its group in the hub window, with its checkbox cleared as well.
+    - Pipette (Q) over a filled slot in the remote view takes the item with its quality into the cursor, and a click on an empty slot of another platform pastes it; the cursor used to stay empty.
+    - Q over a filled slot and dragging a slot no longer create items out of nothing: in the character view Q takes your own stack from the inventory or gives a ghost of the requested quality, in the remote view it gives a ghost; the icon of a dragged item is a ghost too.
+    - Typing in the middle of an assignment name, an amount or a group name keeps the caret where you type instead of jumping to the end.
+  Optimizations:
+    - Rocket silos are found once and kept as references instead of a search over the whole planet on every pass of the dispatcher; that search caused short freezes on a loaded planet with a busy silo.
+
+---------------------------------------------------------------------------------------------------
 Version: 1.0.3
 Date: 2026-12-08
   Bugfixes:
