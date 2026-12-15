@@ -97,6 +97,12 @@ function orbitalTrace(): NativeEvent[] {
     ...stepEvents('open', 'mouse_click'),
     ...stepEvents('expand', 'mouse_click'),
     event({ type: 'checkpoint', checks, frame }),
+    ...stepEvents('take-for-cross', 'control'),
+    ...stepEvents('close-cross', 'mouse_click'),
+    ...stepEvents('reopen-cross', 'mouse_click'),
+    ...stepEvents('take-for-key', 'control'),
+    ...stepEvents('close-key', 'control'),
+    ...stepEvents('reopen-key', 'mouse_click'),
     // The pipette on the real hand by the steps of the owner's report.
     ...stepEvents('q-first', 'control'),
     ...stepEvents('hub-name', 'mouse_click'),

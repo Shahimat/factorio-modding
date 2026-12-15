@@ -14,6 +14,7 @@ local function handle(event)
   if not player then
     return
   end
+  engine_api.gui_closed(player, event.element)
   if event.gui_type == defines.gui_type.entity then
     local key = constants.ROOT_KEY .. player.index
     if engine_api.window_location_saved(key) then

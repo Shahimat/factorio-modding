@@ -330,6 +330,11 @@ function adapter.register()
       local element = apply.find_element and apply.find_element(assert(game.get_player(player_index)), name) or nil
       return element and element.valid and element.type or nil
     end,
+    debug_click = function(player_index, name)
+      local player = assert(game.get_player(player_index))
+      local element = assert(gui_engine.find_in_window(player, name), 'Missing fixture control: ' .. name)
+      return gui_engine.dispatch('on_gui_click', {player_index = player_index, element = element, button = defines.mouse_button_type.left})
+    end,
     debug_hovers = function(since_tick)
       local names = {}
       for _, entry in ipairs(hovers) do
@@ -717,6 +722,17 @@ function adapter.register()
       local player = assert(game.get_player(player_index))
       if gui_engine.modal_open(player_index) ~= (open ~= false) then
         gui_engine.toggle_modal(player)
+      end
+    end,
+    debug_seed_unbound_overview = function(player_index)
+      local player = assert(game.get_player(player_index))
+      local frame = assert(player.gui.screen.shm_ol_overview)
+      assert(gui_engine.modal_open(player_index) and frame.visible and player.opened == frame)
+      player.opened = nil
+      local requests = storage.model.focus_requests
+      if requests then
+        requests[player_index] = nil
+        if not next(requests) then storage.model.focus_requests = nil end
       end
     end,
     debug_stock_widgets = function(player_index, platform_index, id)

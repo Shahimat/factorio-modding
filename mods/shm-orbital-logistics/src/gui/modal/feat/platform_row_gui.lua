@@ -40,7 +40,10 @@ local PlatformRow = {
           and player.character.surface == surface then
           position = player.character.position
         end
+        local overview = player.gui.screen[constants.NAME]
+        local was_open = overview and player.opened == overview
         player.set_controller({ type = defines.controllers.remote, surface = surface, position = position })
+        if was_open and not player.opened then player.opened = overview end
       end
     end,
   },

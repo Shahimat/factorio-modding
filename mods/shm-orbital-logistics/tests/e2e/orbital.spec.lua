@@ -1,8 +1,8 @@
 local scenario = {
   name = "orbital",
-  capture = {before = 465},
+  capture = {before = 575},
   result_at = 700,
-  deadline = {before = 2200, complete = 3200}
+  deadline = {before = 2700, complete = 3200}
 }
 local platform_index
 local negative
@@ -16,6 +16,8 @@ local RETIRED_OWN = "⚙ Orbital Logistics — auto #"
 local RETIRED_DEPOT = "⚙ Orbital Logistics — depot #"
 local PLANET_ICON = "shm-ol-planet-"
 local hand = {}
+local close_checks = {}
+local assignment
 
 local function find(root, name)
   if not (root and root.valid) then return nil end
@@ -49,6 +51,43 @@ end
 
 local function read_hand(player, key)
   hand[key] = remote.call("shm-orbital-ui-tests", "debug_cursor_read", player.index)
+end
+
+local function overview_button(player)
+  return assert(find(player.gui.top, "shm_ol_overview_button"), "Overview button is missing")
+end
+
+local function close_button(player)
+  return assert(find(window(player), "shm_ol_modal_close"), "Close button is missing")
+end
+
+local function board_slot(player)
+  return assert(find(row(player), "shm_ol_v2_quota_" .. platform_index .. "_" .. assignment .. "_1__slot_1"),
+    "Filled slot for the pipette is missing")
+end
+
+local function check_close(name, expected, actual)
+  close_checks[#close_checks + 1] = {name = name, expected = expected, actual = actual}
+end
+
+local function check_stack(player, label, held)
+  local stack = remote.call("shm-orbital-ui-tests", "debug_cursor_hand", player.index)
+  local inventory = player.character.get_main_inventory()
+  check_close(label .. ": stack in hand", held and "stack:iron-plate|rare|7" or "", stack)
+  check_close(label .. ": plates in inventory", held and 0 or 7, inventory.get_item_count{name = "iron-plate", quality = "rare"})
+end
+
+local function check_hidden(player, label)
+  check_close(label .. ": overview hidden", false, window(player).visible)
+  check_close(label .. ": native GUI released", true, player.opened == nil)
+  check_stack(player, label, false)
+end
+
+local function check_reopened(player, label)
+  local frame = window(player)
+  check_close(label .. ": expanded overview active again", true,
+    frame.visible and player.opened == frame and board_slot(player).valid)
+  check_stack(player, label, false)
 end
 
 local function stops(player)
@@ -171,9 +210,7 @@ function scenario.setup(player, options)
 end
 
 scenario.actions = {
-  {id = "open", locate_at = 30, click_at = 45, element = function(player)
-    return assert(find(player.gui.top, "shm_ol_overview_button"), "Overview button is missing")
-  end},
+  {id = "open", locate_at = 30, click_at = 45, element = overview_button},
   {id = "expand", locate_at = 75, click_at = 90, element = function(player)
     header_position = header_center()
     route_elements = route_parts(player)
@@ -181,29 +218,64 @@ scenario.actions = {
   end, after = function(player)
     remote.call("shm-orbital-ui-tests", "debug_migrate")
   end},
-  {id = "q-first", locate_at = 125, click_at = 135, control = "pipette", element = function(player)
+  {id = "take-for-cross", locate_at = 125, click_at = 136, control = "pipette", element = board_slot,
+    before = function(player)
+      player.cheat_mode = false
+      local inventory = player.character.get_main_inventory()
+      assert(inventory.insert{name = "iron-plate", quality = "rare", count = 7} == 7)
+      assignment = remote.call("shm-orbital-ui-tests", "debug_assignment_add", player.index, platform_index)
+      remote.call("shm-orbital-ui-tests", "debug_board_set", player.index, platform_index, assignment, 1,
+        {{name = "iron-plate", quality = "rare", min = 0}})
+    end},
+  {id = "close-cross", locate_at = 147, click_at = 154, element = close_button,
+    before = function(player) check_stack(player, "before the cross", true) end,
+    after = function(player) check_hidden(player, "cross") end},
+  {id = "reopen-cross", locate_at = 166, click_at = 177, element = overview_button,
+    after = function(player) check_reopened(player, "after the cross") end},
+  {id = "take-for-key", locate_at = 190, click_at = 200, control = "pipette", element = board_slot},
+  {id = "close-key", locate_at = 211, click_at = 220, control = "toggle-menu", element = close_button,
+    before = function(player)
+      check_stack(player, "before the close control", true)
+      check_close("overview owns the close control", true, player.opened == window(player))
+    end,
+    after = function(player) check_hidden(player, "close control") end},
+  {id = "reopen-key", locate_at = 232, click_at = 242, element = overview_button,
+    after = function(player)
+      check_reopened(player, "after the close control")
+      remote.call("shm-orbital-ui-tests", "debug_assignment_remove", player.index, platform_index, assignment)
+    end},
+  {id = "q-first", locate_at = 255, click_at = 265, control = "pipette", element = function(player)
     return assert(stops(player)[1], "First route stop is missing")
   end, after = function(player) read_hand(player, "first") end},
-  {id = "hub-name", locate_at = 145, click_at = 150, element = function(player)
+  {id = "hub-name", locate_at = 275, click_at = 280, element = function(player)
     return assert(find(row(player), "shm_ol_row_name"), "Platform name button is missing")
   end, before = function(player) read_hand(player, "first_kept") end,
-    after = function(player) read_hand(player, "after_hub") end,
-    hooks = { [205] = function(player) player.opened = nil end }},
-  {id = "q-remote", locate_at = 230, click_at = 240, control = "pipette", element = function(player)
+    after = function(player)
+      read_hand(player, "after_hub")
+      check_close("opening the hub leaves the overview visible beside it", true,
+        player.opened == retired_hub and window(player).visible)
+    end,
+    hooks = { [335] = function(player) player.opened = nil end }},
+  {id = "q-remote", locate_at = 360, click_at = 370, control = "pipette", element = function(player)
     return assert(stops(player)[1], "First route stop is missing")
-  end, after = function(player) read_hand(player, "remote") end},
-  {id = "stop-click", locate_at = 250, click_at = 260, element = function(player)
+  end, after = function(player)
+    read_hand(player, "remote")
+    check_close("closing the hub restores the active overview", true, player.opened == window(player))
+  end},
+  {id = "stop-click", locate_at = 380, click_at = 390, element = function(player)
     return assert(stops(player)[2], "Second route stop is missing")
   end, before = function(player) read_hand(player, "remote_kept") end,
     after = function(player) read_hand(player, "after_stop") end},
-  {id = "q-after-stop", locate_at = 275, click_at = 285, control = "pipette", element = function(player)
+  {id = "q-after-stop", locate_at = 405, click_at = 415, control = "pipette", element = function(player)
     return assert(stops(player)[1], "First route stop is missing")
   end, after = function(player)
     read_hand(player, "after_stop_q")
+    check_close("the route stop leaves the overview active in remote view", true,
+      player.controller_type == defines.controllers.remote and player.opened == window(player))
     header_position = header_center()
     route_elements = route_parts(player)
   end},
-  {id = "q-release", locate_at = 295, click_at = 305, control = "pipette", element = add_button,
+  {id = "q-release", locate_at = 425, click_at = 435, control = "pipette", element = add_button,
     after = function(player) read_hand(player, "released") end},
   {id = "collapse", locate_at = 620, click_at = 650, element = function(player)
     local button = toggle(player)
@@ -273,7 +345,7 @@ function scenario.checks(player, observed)
     names[#names + 1] = event.name
     if event.owner ~= "shm-orbital-logistics" then all_owned = false end
   end
-  return with_route_checks({
+  local checks = with_route_checks({
     {name = "production mod loaded", expected = true, actual = script.active_mods["shm-orbital-logistics"] ~= nil},
     {name = "production GUI owner", expected = "shm-orbital-logistics", actual = item.get_mod()},
     {name = "overview still visible", expected = true, actual = player.gui.screen.shm_ol_overview.visible},
@@ -281,7 +353,8 @@ function scenario.checks(player, observed)
     {name = "platform header y stays fixed on collapse", expected = header_position.y, actual = position.y},
     {name = "row collapsed", expected = false, actual = find(item, "shm_ol_row_detail") ~= nil},
     {name = "expand tooltip restored", expected = "shm-orbital-logistics.expand", actual = toggle(player).tooltip[1]},
-    {name = "native GUI targets", expected = "shm_ol_overview_button,shm_ol_row_toggle,shm_ol_row_name,shm_ol_route_planet,shm_ol_row_toggle", actual = table.concat(names, ",")},
+    {name = "native GUI targets", expected = "shm_ol_overview_button,shm_ol_row_toggle,shm_ol_modal_close,"
+      .. "shm_ol_overview_button,shm_ol_overview_button,shm_ol_row_name,shm_ol_route_planet,shm_ol_row_toggle", actual = table.concat(names, ",")},
     {name = "native GUI events belong to production mod", expected = true, actual = all_owned},
     {name = "Q over a route stop puts the planet icon into the hand", expected = PLANET_ICON .. "nauvisx1", actual = hand.first},
     {name = "the icon stays in the hand", expected = PLANET_ICON .. "nauvisx1", actual = hand.first_kept},
@@ -291,6 +364,8 @@ function scenario.checks(player, observed)
     {name = "Q after a stop click puts the icon into the hand", expected = PLANET_ICON .. "nauvisx1", actual = hand.after_stop_q},
     {name = "Q off the stops releases the icon", expected = "", actual = hand.released}
   }, player)
+  for _, check in ipairs(close_checks) do checks[#checks + 1] = check end
+  return checks
 end
 
 return scenario

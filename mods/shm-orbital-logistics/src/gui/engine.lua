@@ -3,6 +3,7 @@ local POPUP_TICKS = 6
 local REFRESH_TICKS = 60
 
 local gui_engine = require('gui-engine.init')
+local native_render = require('gui-engine.render')
 local layout = require('src.gui.overview_layout')
 local constants = require('src.gui.modal.shared.constants')
 local model = require('src.gui.model')
@@ -15,6 +16,21 @@ local items_available = require('prototypes.items_available')
 local engine_api = {}
 local engine
 local saved_model
+local check_singleplayer_load = true
+
+local function request_focus(player_index, closed)
+  local requests = saved_model.focus_requests or {}
+  requests[player_index] = closed or requests[player_index] or true
+  saved_model.focus_requests = requests
+end
+
+local window_render = setmetatable({}, { __index = native_render })
+
+function window_render.create(parent, options)
+  local element, style = native_render.create(parent, options)
+  if options.type == 'frame' and not parent.parent then request_focus(element.player_index) end
+  return element, style
+end
 
 local function amount_key(player_index)
   return 'shm_ol_amount_' .. player_index
@@ -59,7 +75,7 @@ local function find_named(element, name)
 end
 
 function engine_api.new(state, data)
-  engine = gui_engine.new(state, data)
+  engine = gui_engine.new(state, data, window_render)
   saved_model = data
   model.attach(engine, data)
   apply.refresh_force = model.refresh_watched
@@ -137,15 +153,59 @@ local function window_args_shifted(player)
   return args, height
 end
 
+local function close_modal(key)
+  Modal.actions.close(engine:context(engine:find_window(key)))
+end
+
+function engine_api.gui_closed(player, element)
+  if engine_api.modal_open(player.index) then request_focus(player.index, element or true) end
+end
+
+local function focus_window(player, closed)
+  local key = constants.ROOT_KEY .. player.index
+  if not engine:window_open(key) then return end
+  local frame = engine:window_element(key)
+  if not (frame and frame.valid) then return end
+  local popup = engine_api.popup_element(player.index)
+  if popup and not popup.valid then return end
+  local opened = player.opened
+  if opened == (popup or frame) then return end
+  local kind = player.opened_gui_type
+  if opened ~= frame and (opened or (kind and kind ~= defines.gui_type.none)) then return end
+  if popup and (closed == popup or closed == frame) then
+    engine_api.close_amount(player.index)
+    popup = nil
+  elseif not popup and closed == frame then
+    close_modal(key)
+    return
+  end
+  local target = popup or frame
+  if target.visible and player.opened ~= target then player.opened = target end
+end
+
+function engine_api.on_player_joined_game(event)
+  local index = event.player_index
+  if engine_api.modal_open(index) then request_focus(index) end
+end
+
+local function restore_open_windows()
+  for _, player in pairs(game.players) do
+    if engine_api.modal_open(player.index) then request_focus(player.index) end
+  end
+end
+
 function engine_api.toggle_modal(player)
   model.migrate()
   local args = engine_api.window_args(player)
   if engine:window_open(args.key) then
-    Modal.actions.close(engine:context(engine:find_window(args.key)))
+    close_modal(args.key)
     return
   end
   model.refresh_force(player.force.name, player)
+  engine:window_location_restore(args.key)
   engine:open_window(args)
+  engine_api.window_shift_for_hub(player)
+  focus_window(player)
 end
 
 local function popup_location(player, width, height, anchor)
@@ -177,6 +237,7 @@ local function open_popup(player, name, key, props, size)
   engine_api.close_amount(player.index)
   local location = popup_location(player, size[1], size[2], props.anchor)
   engine:open_window({ host = player.gui.screen, name = name, key = key, props = props })
+  request_focus(player.index, true)
   saved_model.popup_positions = saved_model.popup_positions or {}
   saved_model.popup_positions[player.index] = { key = key, location = location, deadline = game.tick + POPUP_TICKS }
 end
@@ -202,6 +263,7 @@ function engine_api.close_amount(player_index)
   end
   local group = engine:find_window(group_key(player_index))
   if group then engine:destroy(group) end
+  if amount or group then request_focus(player_index, true) end
 end
 
 function engine_api.place_popups()
@@ -231,10 +293,18 @@ end
 
 function engine_api.popup_element(player_index)
   if not engine then return nil end
-  return engine:window_element(amount_key(player_index)) or engine:window_element(group_key(player_index))
+  local amount = amount_key(player_index)
+  if engine:window_open(amount) then return engine:window_element(amount) end
+  local group = group_key(player_index)
+  if engine:window_open(group) then return engine:window_element(group) end
 end
 
 function engine_api.window_shift_for_hub(player)
+  if player.opened_gui_type ~= defines.gui_type.entity then return end
+  local entity = player.opened
+  if not (entity and entity.valid) or (entity.type ~= 'space-platform-hub' and entity.type ~= 'cargo-landing-pad') then return end
+  local key = constants.ROOT_KEY .. player.index
+  if not engine_api.window_open(key) or engine:window_location_saved(key) then return end
   model.migrate()
   local args, height = window_args_shifted(player)
   engine:window_location_save(args.key)
@@ -276,6 +346,7 @@ function engine_api.find_in_window(player, name)
 end
 
 function engine_api.on_init()
+  check_singleplayer_load = false
   storage.gui_engine = gui_engine.create_state()
   storage.model = model.create()
   engine_api.new(storage.gui_engine, storage.model)
@@ -291,6 +362,8 @@ function engine_api.on_configuration_changed()
   engine_api.new(storage.gui_engine, storage.model)
   model.migrate()
   items_available.invalidate()
+  restore_open_windows()
+  check_singleplayer_load = false
 end
 
 function engine_api.on_player_changed_force(event)
@@ -325,13 +398,24 @@ end
 
 local function update_windows(check_each_tick)
   if not engine then return end
+  if check_singleplayer_load then
+    check_singleplayer_load = false
+    if not game.is_multiplayer() then restore_open_windows() end
+  end
   engine_api.place_popups()
   if game.tick % REFRESH_TICKS == 0 then
-    if model.refresh_all() then return end
-  elseif not check_each_tick then
-    return
+    if not model.refresh_all() then engine_api.refresh() end
+  elseif check_each_tick then
+    engine_api.refresh()
   end
-  engine_api.refresh()
+  local pending = saved_model.focus_requests
+  if pending then
+    saved_model.focus_requests = nil
+    for index, closed in pairs(pending) do
+      local player = game.get_player(index)
+      if player then focus_window(player, closed) end
+    end
+  end
 end
 
 function engine_api.on_tick()

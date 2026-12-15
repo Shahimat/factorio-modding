@@ -15,7 +15,7 @@ paths:
   packages/ui-test-engine/src/visual.ts: Проверки изображения; здесь остаётся помеченный @deprecated код кольца.
   packages/ui-test-engine/src/depot-visual.ts: Оставшаяся @deprecated проверка изображения кнопок старого склада.
   mods/shm-orbital-logistics/tests/e2e/: Нативные сценарии модалки рабочего мода.
-  mods/shm-orbital-logistics/tests/ui/depot-run.ts: Запуск проверки перевозок, бюджета тика и холодной загрузки назначений на обычной карте.
+  mods/shm-orbital-logistics/tests/ui/depot-run.ts: Проверки на обычной карте — перевозки, бюджет тика, сохранения и управление окном с клавиатуры.
 invariants:
   - statement: Нативный профиль проверяет настоящий ввод, состояние и изображение GUI. Снимки Counter и gui-engine терминальные, в отдельных процессах baseline и main; профили Orbital идут в одном процессе с двумя снимками и завершаются по готовности сцены. Создание обычного игрока и произвольное сохранение этими профилями не проверяются.
     source: packages/ui-test-engine/README.md
@@ -31,7 +31,7 @@ invariants:
     source: packages/ui-test-engine/src/artifacts.ts
   - statement: Аварийная строка журнала (классы game-crash, mod-load, mod-handler), отсутствие событий протокола за порог от старта, бездействие между событиями и дедлайн останавливают прогон с FAIL; причина лежит в проверках отчёта — класс, строка, последний шаг и хвост журнала. Порог отсутствия событий (90 с) действует до первого события, порог бездействия (60 с) — после него; в сохранённых здоровых прогонах самая длинная тишина — 21,6 с. Парный прогон не запускает вторую фазу после аварийной остановки первой.
     source: packages/ui-test-engine/README.md
-  - statement: Снимки Orbital назначает INNER по готовности сцены, OUTER служит их через UDP-мост, поэтому скорость симуляции не меняет порядок событий. Тики хоста остались только запасными дедлайнами (orbital 2200 и 3200, orbital-v2 1800 и 15 900), то есть принята симуляция не медленнее 0,22–0,25 тика на тик хоста; сохранённые PASS-прогоны шли при 0,29–1,0. Снимок after делается сразу после result и показывает состояние на result, а не долго устоявшееся.
+  - statement: Снимки Orbital запрашивает INNER по готовности сцены, OUTER делает их через UDP-мост. Каждый сценарий задаёт свои запасные дедлайны в тиках хоста. Снимок after показывает состояние сразу после result.
     source: packages/ui-test-engine/README.md
 components: [gui-engine, orbital-logistics]
 engine_facts: [engine-ui-simulations]
@@ -48,6 +48,7 @@ verification_cases:
   - native-e2e-spec-api
   - ui-artifacts-cleanup
   - orbital-row-expands-by-native-input
+  - orbital-overview-keyboard-close
   - orbital-v2-detail-edits
   - orbital-route-stop-opens-remote-view
   - orbital-platform-name-opens-hub

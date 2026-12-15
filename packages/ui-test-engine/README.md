@@ -2,7 +2,7 @@
 
 Движок проверяет GUI нативным вводом в `LuaSimulation`. В отдельных профилях
 работают счётчик, примеры gui-engine и модалка Orbital Logistics. Обмен грузом,
-бюджет тика и сохранность назначений Orbital проверяются [на обычной карте](#обычная-карта-orbital).
+бюджет тика, сохранность назначений и ввод с клавиатуры проверяются [на обычной карте](#обычная-карта-orbital).
 
 Из корня репозитория, с установленными npm-зависимостями и графической Factorio:
 
@@ -23,9 +23,9 @@ npm run test:ui:orbital-v2 -- --negative
 Для нетиповой установки используется `FACTORIO_BIN`; аргументы —
 `npm run test:ui:poc -- --help`.
 
-Orbital требует установленного Space Age. Профиль `orbital` открывает обзор,
-разворачивает и сворачивает карточку платформы, проверяет пипетку на настоящем
-курсоре игрока. Из workspace профиль `orbital` запускает `npm run test:ui -w shm-orbital-logistics`.
+Orbital требует установленного Space Age. Профиль `orbital` раскрывает и сворачивает
+карточку платформы, проверяет пипетку на настоящем курсоре и сравнивает штатное
+закрытие обзора с крестиком при взятой стопке. Из workspace его запускает `npm run test:ui -w shm-orbital-logistics`.
 Для правок в карточке есть отдельный `orbital-v2`. Dev-only адаптер подготавливает
 штатную стартовую кнопку; обработчики ввода не вызываются напрямую.
 
@@ -153,6 +153,26 @@ Escape открывает меню игры, клик по «Save game» отк�
 2.1 и верны для 1280×720, GUI scale 1 и английской локали. Отсутствующий `import` набор
 сообщает до запуска игры. Причина прежних промахов unknown: в двух сохранённых прогонах
 журнал между `ready` и watchdog пуст; теперь промах назван шагом и виден на кадре.
+
+### Закрытие обзора с клавиатуры
+
+Набор [`overview-close`](../../.oc/data/verification-cases/orbital-overview-keyboard-close.yml)
+отправляет Escape и E через `xdotool` в окно игры на отдельном X-дисплее. В отрицательном
+контроле вместо первого Escape нажимается Shift: обзор остаётся открыт, ожидается `FAIL`.
+
+```sh
+node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite overview-close
+node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite overview-close --negative
+```
+
+Для проверки фокуса после загрузки и пересоздания окон нужен ZIP с открытым обзором.
+Если его ещё нет, `npm run test:ui:orbital-save-load` создаст `saves/_autosave-orbital.zip`.
+Подставьте имя каталога из вывода `Artifacts`; стенд загружает копию, затем новым процессом
+открывает сохранение с видимым обзором без `player.opened`.
+
+```sh
+node mods/shm-orbital-logistics/tests/ui/depot-run.ts --suite overview-close --save ".work/ui-test-engine/run-save-load-<id>/saves/_autosave-orbital.zip"
+```
 
 ## Быстрый отказ и причина сбоя
 
@@ -316,10 +336,9 @@ PNG — артефакты конкретного запуска, не сохр�
 Профили `orbital` и `orbital-v2` идут на scenario-backend: один процесс, одна симуляция,
 два снимка. Снимки назначает не таймер хоста, а сама сцена.
 
-- INNER печатает `capture-request before` в возрасте симуляции `scenario.capture.before` —
-  внутри тихого окна между шагами (`orbital`: 465, между `q-release` и `collapse`;
-  `orbital-v2`: 340, между `checkpoint` и `select-depot`), — и `capture-request after`
-  сразу после `result`.
+- INNER печатает `capture-request before` на тике `scenario.capture.before`. В `orbital`
+  это пауза между `q-release` и `collapse`, когда подпись пипетки уже исчезла с экрана;
+  в `orbital-v2` — между `checkpoint` и `select-depot`. Запрос `after` идёт сразу после `result`.
 - Node передаёт запрос OUTER через тот же UDP-мост, что у spec-профилей (игра получает
   `--enable-lua-udp`); OUTER делает снимок и печатает `capture <роль>`. После второго
   снимка и `result` Node командует `complete`.
@@ -332,13 +351,12 @@ PNG — артефакты конкретного запуска, не сохр�
 фиксирует состояние на `result`, а не
 долго устоявшееся; оконный оракул сравнивает его с `before` того же прогона.
 
-Таймеры хоста остались только запасными дедлайнами — `scenario.deadline` в тиках хоста от
-старта сценария: `before` — снимок сохранён (`orbital` 2200, `orbital-v2` 1800), `complete` —
-прогон завершён (3200 и 15 900). Нарушенный дедлайн даёт событие `error` источника `host` и
-FAIL с текстом «the simulation is behind schedule», а не снимок посреди сцены. Дедлайны
-рассчитаны на симуляцию не медленнее 0,22–0,25 тика на тик хоста; сохранённые PASS-прогоны
-шли при 0,29–1,0. `npm run test:ui -w shm-orbital-logistics` идёт с тем же `--timeout 180`,
-что и корневой `test:ui:orbital`.
+Таймеры хоста — запасные дедлайны от старта сценария: к `before` должен быть сохранён
+снимок, к `complete` — завершён прогон. Значения `scenario.deadline` заданы рядом с
+`scenario.capture` в сценариях [`orbital`](../../mods/shm-orbital-logistics/tests/e2e/orbital.spec.lua)
+и [`orbital-v2`](../../mods/shm-orbital-logistics/tests/e2e/orbital-v2.spec.lua). Нарушенный
+дедлайн даёт событие `error` источника `host` и FAIL с текстом «the simulation is behind schedule».
+`npm run test:ui -w shm-orbital-logistics` идёт с тем же `--timeout 180`, что и корневой `test:ui:orbital`.
 
 Движок отвергает сценарий, где `capture.before` попадает раньше контрольной точки или
 позже `result`, а также дедлайн `before` без снимка. Перенос Orbital на spec API —

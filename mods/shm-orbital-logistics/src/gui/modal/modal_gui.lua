@@ -29,6 +29,8 @@ local Modal = {
     close = function(ctx)
       dismiss_inputs(ctx.player_index)
       ctx:close()
+      local player = game.get_player(ctx.player_index)
+      if player and player.opened == ctx:element() then player.opened = nil end
     end,
   },
   render = function(ctx)

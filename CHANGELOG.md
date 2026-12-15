@@ -2,6 +2,8 @@
 
 Формат: «когда» и «почему». Текущее состояние — в коде и [данных проекта](.oc/index.yml).
 
+- 2026-12-15 · [Обзор платформ Orbital Logistics](.oc/data/verification-cases/orbital-overview-keyboard-close.yml) закрывается штатным действием Factorio через `player.opened`. Так игра сама направляет клавишу активному окну, а E остаётся доступной для ввода имени и управления инвентарём.
+
 - 2026-12-15 · Для «В пути» [Orbital Logistics](.oc/data/components/orbital-logistics.yml) хранит ссылки на шахты, а партию читает у игры в момент расчёта. Поиск тех же шахт по всей планете на каждом такте диспетчера вызывал фризы даже при закрытом окне · [сравнение на одном сохранении](.oc/data/verification-cases/orbital-dispatcher-fits-tick-budget.yml).
 
 - 2026-12-14 · В [Orbital Logistics](.oc/data/components/orbital-logistics.yml) смена состояния платформы сразу обновляет её секции и место в индексе, а отправки капсул остаются на штатном такте диспетчера. При общем проходе на каждое событие несколько платформ, одновременно сменивших остановку, повторно обходили одни и те же шахты · [проверка на расписаниях](.oc/data/verification-cases/orbital-dispatcher-fits-tick-budget.yml).

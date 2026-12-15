@@ -44,6 +44,9 @@ const orbital: Profile = {
   reference: { x: 64, y: 48, width: 256, height: 64 },
   // INNER asks for each screenshot when its scene is ready; OUTER serves it over the UDP bridge.
   order: ['started', 'located:open', 'input:open', 'located:expand', 'input:expand', 'checkpoint',
+    'located:take-for-cross', 'input:take-for-cross', 'located:close-cross', 'input:close-cross',
+    'located:reopen-cross', 'input:reopen-cross', 'located:take-for-key', 'input:take-for-key',
+    'located:close-key', 'input:close-key', 'located:reopen-key', 'input:reopen-key',
     'located:q-first', 'input:q-first', 'located:hub-name', 'input:hub-name', 'located:q-remote', 'input:q-remote',
     'located:stop-click', 'input:stop-click', 'located:q-after-stop', 'input:q-after-stop',
     'located:q-release', 'input:q-release',

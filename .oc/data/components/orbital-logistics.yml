@@ -166,6 +166,7 @@ verification_cases:
   - orbital-hub-chooser-stays-open
   - orbital-row-expands-by-native-input
   - orbital-overview-button-matches-mod-gui
+  - orbital-overview-keyboard-close
   - orbital-overview-layout-stays-stable
   - orbital-route-shows-schedule-loop
   - mod-loads-in-target-factorio

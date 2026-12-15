@@ -16,10 +16,11 @@ type NativeEvent = import('../../../../packages/ui-test-engine/src/protocol.ts')
 
 const root = resolve(__dirname, '../../../..');
 const sources = __dirname;
-const suites = ['assignments', 'perf', 'save-load', 'holder', 'assignment-holder'] as const;
+const suites = ['assignments', 'perf', 'save-load', 'holder', 'assignment-holder', 'overview-close'] as const;
 type Suite = typeof suites[number];
 interface Options {
   readonly suite: Suite;
+  readonly save?: string;
   readonly negative: boolean;
   readonly timeoutMs: number;
   readonly help: boolean;
@@ -44,6 +45,8 @@ async function usageText(): Promise<string> {
   const { FATAL_GRACE_MS } = await import('../../../../packages/ui-test-engine/src/process.ts');
   return `Usage: node mods/shm-orbital-logistics/tests/ui/depot-run.ts [options]
   --suite ${suites.join('|')}  Scope (default: assignments)
+  --save <existing.zip>           For overview-close: cold-load a copy of a legacy save with a visible overview
+                                  and check keyboard focus after loading and after native frames are rebuilt
   --negative                     Change the minimum instead of the name of an assignment and remove a marked section before the recovery (assignments) or change To, the number in the probe section signal-0 and the marker of one service section before saving (save-load); for the cleanup cases: a stray obsolete section beside the named ones, the injected hub failure kept armed, the setting left on, the depot's registry record forgotten, the reserve's hub filled and a section of a name that does not parse unlinked; the lost-group case runs with the recovery of lost groups switched off in the adapter; the manual and autosave saves lose the copy of the linked items before saving; the upgrade save keeps the cleanup flag, so the first tick runs no cleanup and the run count stays at zero
   --timeout <seconds>             Watchdog (30–900, default: 240). A run without a single protocol event
                                   stops after ${NO_EVENT_TIMEOUT_MS / 1000} s, one silent for ${STALL_TIMEOUT_MS / 1000} s after its first event, and a fatal
@@ -101,11 +104,15 @@ async function usageText(): Promise<string> {
  assignment-holder: With Orbital Logistics loaded, read SOME_DEL in the native hub picker:
               0 → 1 → 2, cold-load its autosave in a second graphical process, then 2 → 1 → 0.
               --negative links the disabled block to A Empty instead. The expected counts stay the same.
+ overview-close: Send Escape and E to the ordinary game window on a private X display. Check the overview,
+              text input, nested dialogs, the neighbouring hub and the vanilla inventory and menu.
+              --negative presses a modifier instead of the overview's first Escape.
 PNG decoding alone is NOT a visual GUI acceptance oracle.`;
 }
 
 function parseOptions(args: readonly string[]): Options {
   let suite: Suite = 'assignments';
+  let save: string | undefined;
   let negative = false;
   let timeoutMs = 240_000;
   let help = false;
@@ -123,6 +130,11 @@ function parseOptions(args: readonly string[]): Options {
         break;
       }
       case '--negative': negative = true; break;
+      case '--save': {
+        save = args[++index];
+        if (!save || save.startsWith('--') || !save.endsWith('.zip')) throw new Error('--save requires a save ZIP');
+        break;
+      }
       case '--timeout': {
         const text = args[++index];
         const seconds = Number(text);
@@ -138,7 +150,8 @@ function parseOptions(args: readonly string[]): Options {
     }
   }
   if (suite === 'perf' && negative) throw new Error('The perf probe has no negative oracle');
-  return { suite, negative, timeoutMs, help, selfTest };
+  if (save && suite !== 'overview-close') throw new Error('--save requires --suite overview-close');
+  return { suite, negative, timeoutMs, help, selfTest, ...(save ? { save } : {}) };
 }
 
 function parsePerf(line: string): PerfSample | undefined {
@@ -196,7 +209,7 @@ function scenarioMods(suite: Suite): string[] {
 function worldOptions(runId: string, options: Options): string {
   if (!/^run-[A-Za-z0-9-]+$/.test(runId)) throw new Error('Invalid generated run identity');
   const mods = ['space-age', ...scenarioMods(options.suite)].map((name) => JSON.stringify(name)).join(', ');
-  return `return {run_id=${JSON.stringify(runId)}, suite=${JSON.stringify(options.suite)}, negative=${options.negative}, display_scale=1, simulation_mods={${mods}}}\n`;
+  return `return {run_id=${JSON.stringify(runId)}, suite=${JSON.stringify(options.suite)}, restore=${Boolean(options.save)}, negative=${options.negative}, display_scale=1, simulation_mods={${mods}}}\n`;
 }
 
 async function acceptanceMods(suite: Suite): Promise<{ mods: { name: string; enabled: boolean }[] }> {
@@ -213,12 +226,15 @@ async function selfTest(): Promise<void> {
     });
     assert.equal(parseOptions(['--suite', 'perf', '--timeout', '60']).timeoutMs, 60_000);
     for (const suite of suites) assert.equal(parseOptions(['--suite', suite]).suite, suite);
+    const restore = parseOptions(['--suite', 'overview-close', '--save', 'legacy.zip']);
+    assert.equal(restore.save, 'legacy.zip');
+    assert.ok(worldOptions('run-restore-test', restore).includes('restore=true'));
   });
   test('invalid options, incomplete values, repeats and Lua injection fail closed', () => {
     for (const args of [['--suite'], ['--suite', 'native'], ['--suite', 'safety'], ['--suite', 'all"}'], ['--wat'],
       ['--timeout'], ['--timeout', '29'], ['--timeout', '901'], ['--timeout', 'NaN'],
       ['--timeout', '1e2'], ['--timeout', '60.5'], ['--negative', '--negative'],
-      ['--suite', 'perf', '--negative']]) {
+      ['--suite', 'perf', '--negative'], ['--save'], ['--save', 'legacy.zip'], ['--suite', 'overview-close', '--save', '--negative']]) {
       assert.throws(() => parseOptions(args));
     }
     assert.throws(() => worldOptions('run-bad"\n', parseOptions([])));
@@ -349,7 +365,7 @@ async function runAcceptance(options: Options): Promise<number> {
   if (!/Version: 2\.1\./.test(version)) throw new Error('Depot acceptance requires Factorio 2.1');
   const parent = join(root, '.work', 'ui-test-engine');
   await mkdir(parent, { recursive: true });
-  const output = await mkdtemp(join(parent, `run-${options.suite}-`));
+  const output = await mkdtemp(join(parent, `run-${options.save ? 'overview-restore' : options.suite}-`));
   const runId = basename(output);
   const mods = join(output, 'mods');
   const driver = join(mods, 'shm-ui-test-engine');
@@ -372,9 +388,13 @@ async function runAcceptance(options: Options): Promise<number> {
     const { runHolder } = await import('./holder.mts');
     return runHolder(binary, output, options.timeoutMs, options.negative, version);
   }
-  if (options.suite === 'save-load' || options.suite === 'assignment-holder') {
+  if (options.suite === 'save-load' || options.suite === 'assignment-holder' || options.suite === 'overview-close') {
     const { copyLuaLibraries } = await import('../../../../tools/lib/lua-library.ts');
     await copyLuaLibraries(root, orbital, ['gui-engine']);
+    if (options.suite === 'overview-close') {
+      const { runOverviewClose } = await import('./overview-close.mts');
+      return runOverviewClose(binary, output, options.timeoutMs, options.negative, version, options.save);
+    }
     if (options.suite === 'assignment-holder') {
       const { runAssignmentHolder } = await import('./holder.mts');
       return runAssignmentHolder(binary, output, options.timeoutMs, options.negative, version);

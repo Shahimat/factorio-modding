@@ -47,6 +47,7 @@ script.on_event(constants.INPUT_PIPETTE, on_pipette.handle)
 script.on_event(defines.events.on_player_cursor_stack_changed, on_cursor_stack_changed.handle)
 
 script.on_event(defines.events.on_player_created, guard.wrap('on_player_created', open_button.on_player_created))
+script.on_event(defines.events.on_player_joined_game, guard.wrap('on_player_joined_game', gui.on_player_joined_game))
 script.on_event(defines.events.on_player_changed_force, guard.wrap('on_player_changed_force', gui.on_player_changed_force))
 script.on_event(defines.events.on_player_removed, guard.wrap('on_player_removed', gui.on_player_removed))
 

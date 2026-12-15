@@ -15,7 +15,7 @@ goals:
   - key: orbital-assignment-logic
     file: goal--orbital-assignment-logic.yaml
     status: active
-    one_liner: Проверить вставку пипеткой в orbital-v2 на настоящей руке тестового игрока; открытые наблюдения живой игры — в описании.
+    one_liner: Проверить вставку и замену пипеткой планет в orbital-v2 на настоящей руке тестового игрока.
   - key: toolchain
     file: goal--toolchain.yaml
     status: active

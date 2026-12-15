@@ -150,6 +150,9 @@ records:
   - id: orbital-overview-button-matches-mod-gui
     file: orbital-overview-button-matches-mod-gui.yml
     summary: Кнопка Orbital в общей рамке mod-gui, перенос старой кнопки и сохранность соседних кнопок.
+  - id: orbital-overview-keyboard-close
+    file: orbital-overview-keyboard-close.yml
+    summary: Закрытие активного обзора по Escape и E, возврат стопки как при клике по крестику и восстановление фокуса после загрузки и пересоздания окна.
   - id: orbital-overview-layout-stays-stable
     file: orbital-overview-layout-stays-stable.yml
     summary: Обычное раскрытие меняет высоту карточки, но не положение окна и заголовка строки; лишних рамок, padding и горизонтального scroll нет.
