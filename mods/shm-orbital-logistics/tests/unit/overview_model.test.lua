@@ -36,7 +36,7 @@ local function planet_logistics(name, index)
   end
   function ground.network(force, stock)
     networks = networks + 1
-    return { valid = true, network_id = networks, force = force, surface = surface,
+    local network = { valid = true, network_id = networks, force = force, surface = surface, requesters = {},
       get_item_count = function(pair)
         local quality = pair.quality or 'normal'
         local key = pair.name .. '|' .. quality
@@ -44,7 +44,12 @@ local function planet_logistics(name, index)
         assert(prototypes.item[pair.name], 'Unknown item passed to get_item_count: ' .. pair.name)
         assert(prototypes.quality[quality], 'Unknown quality passed to get_item_count: ' .. quality)
         return stock[key] or 0
-      end }
+       end }
+    force.logistic_networks = force.logistic_networks or {}
+    local list = force.logistic_networks[name] or {}
+    force.logistic_networks[name] = list
+    list[#list + 1] = network
+    return network
   end
   function ground.silo(network, automated, enabled)
     local point = { valid = true, enabled = enabled, logistic_network = enabled and network or { valid = false } }
@@ -55,7 +60,7 @@ local function planet_logistics(name, index)
         return order.robots
       end
     end })
-    local silo = { valid = true, active = true, name = 'rocket-silo', type = 'rocket-silo', unit_number = #ground.silos + 1,
+    local silo = { valid = true, active = true, name = 'rocket-silo', type = 'rocket-silo', unit_number = index * 1000 + #ground.silos + 1,
       force = network.force, surface = surface, use_transitional_requests = automated,
       get_inventory = function(kind)
         assert_eq(kind, defines.inventory.rocket_silo_rocket)
@@ -73,6 +78,7 @@ local function planet_logistics(name, index)
       end
     end })
     ground.silos[#ground.silos + 1] = silo
+    if enabled then network.requesters[#network.requesters + 1] = silo end
     return order
   end
   return ground
@@ -81,10 +87,20 @@ end
 local function scene()
   stubs.install()
   local reads, stocks = {}, {}
-  local force = { name = FORCE, index = 2, platforms = {}, recipes = {} }
+  local force = { name = FORCE, index = 2, platforms = {}, recipes = {}, logistic_networks = {}, count_reads = 0 }
   local place = { name = 'nauvis', localised_name = 'Nauvis' }
   local gleba = { name = 'gleba', localised_name = 'Gleba' }
   local ground, neighbour_ground = planet_logistics('nauvis', 1), planet_logistics('gleba', 2)
+  force.get_entity_count = function(name)
+    force.count_reads = force.count_reads + 1
+    local count = 0
+    for _, planet in ipairs({ground, neighbour_ground}) do
+      for _, silo in ipairs(planet.silos) do
+        if silo.valid and silo.name == name and silo.force == force then count = count + 1 end
+      end
+    end
+    return count
+  end
   game.planets = {
     nauvis = { name = 'nauvis', valid = true, surface = ground.surface },
     gleba = { name = 'gleba', valid = true, surface = neighbour_ground.surface },
@@ -92,6 +108,7 @@ local function scene()
   }
   game.surfaces = { ground.surface, neighbour_ground.surface, nauvis = ground.surface, gleba = neighbour_ground.surface }
   prototypes = {
+    get_entity_filtered = function() return { ['rocket-silo'] = {} } end,
     item = { [IRON] = { name = IRON, localised_name = 'Iron', stack_size = 100 },
       ['copper-plate'] = { name = 'copper-plate', localised_name = 'Copper', stack_size = 100 } },
     quality = { normal = { name = 'normal' }, rare = { name = 'rare' } },
@@ -202,6 +219,7 @@ describe('reactive platform overview', function()
     s.tick()
     assert_eq(s.reads, {})
     assert_eq({ s.ground.searches, #s.ground.queries, s.neighbour_ground.searches, #s.neighbour_ground.queries }, { 0, 0, 0, 0 })
+    assert_eq(s.force.count_reads, 0)
     assert_eq(renders(s.state), before)
     assert_eq(s.adapter.creates, created)
 
@@ -306,16 +324,16 @@ describe('reactive platform overview', function()
     s.open(1)
     toggle(s, s.host, 1)
     local slot = assert(find(s.host, 'shm_ol_v2_quota_1_1_1__slot_1'))
-    assert_eq(s.ground.searches, 0, 'Platform-only intake without a planet delivery does not look for silos')
+    assert_eq(s.force.count_reads, 0, 'Platform-only intake without a planet delivery does not look for silos')
     toggle(s, s.host, 2)
     a.waiting, b.waiting = true, true
     first.target, first.cargo, first.robots = a, plates(7), plates(7)
     second.target, second.robots = a, plates(7)
     third.target, third.cargo = b, plates(11, 'rare')
-    local searches = s.ground.searches
+    local count_reads = s.force.count_reads
     s.tick()
     local function row(index) return s.data.forces[FORCE].rows[index].detail.assignments[1] end
-    assert_eq({ s.ground.searches - searches, s.ground.targets, s.ground.loads, s.ground.robots }, {1, 4, 3, 3})
+    assert_eq({ s.force.count_reads - count_reads, s.ground.searches, s.ground.targets, s.ground.loads, s.ground.robots }, {1, 0, 4, 3, 3})
     assert_eq({ row(1).incoming, balance(s, ITEM_KEY).incoming, balance(s, RARE_KEY).incoming }, {44, 44, 0})
     assert_eq({ row(2).blocks[1].live[ITEM_KEY].incoming, row(2).blocks[1].live[RARE_KEY].incoming }, {0, 11})
     assert_true(slot == find(s.host, 'shm_ol_v2_quota_1_1_1__slot_1'))

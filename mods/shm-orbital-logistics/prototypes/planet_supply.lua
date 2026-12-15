@@ -1,6 +1,70 @@
 local item = require('prototypes.item')
 
 local planet_supply = {}
+local silo_prototypes
+
+local function silo_count(force)
+  silo_prototypes = silo_prototypes or prototypes.get_entity_filtered{{ filter = 'type', type = 'rocket-silo' }}
+  local count = 0
+  for name in pairs(silo_prototypes) do count = count + force.get_entity_count(name) end
+  return count
+end
+
+local function find_silos(force, surface, count)
+  local silos, seen = {}, {}
+  for _, networks in pairs(force.logistic_networks) do
+    for _, network in pairs(networks) do
+      for _, entity in ipairs(network.requesters) do
+        if entity.type == 'rocket-silo' and entity.force == force and not seen[entity.unit_number] then
+          seen[entity.unit_number] = true
+          silos[#silos + 1] = entity
+          if #silos == count then return silos end
+        end
+      end
+    end
+  end
+  silos = surface.find_entities_filtered{ type = 'rocket-silo', force = force, limit = count }
+  for _, other in pairs(game.surfaces) do
+    if #silos == count then break end
+    if other ~= surface then
+      for _, silo in ipairs(other.find_entities_filtered{ type = 'rocket-silo', force = force, limit = count - #silos }) do
+        silos[#silos + 1] = silo
+      end
+    end
+  end
+  return silos
+end
+
+local function current(silos, force, expected)
+  if not silos or #silos ~= expected then return false end
+  for _, silo in ipairs(silos) do
+    if not silo.valid or silo.force ~= force then return false end
+  end
+  return true
+end
+
+local function surface_silos(force, surface)
+  local count = silo_count(force)
+  if count == 0 then
+    if storage.rocket_silos then storage.rocket_silos[force.index] = nil end
+    return {}
+  end
+  local registry = storage.rocket_silos or {}
+  local silos = registry[force.index]
+  if not current(silos, force, count) then
+    for index in pairs(registry) do
+      if not game.forces[index] then registry[index] = nil end
+    end
+    silos = find_silos(force, surface, count)
+    registry[force.index] = silos
+    storage.rocket_silos = registry
+  end
+  local found = {}
+  for _, silo in ipairs(silos) do
+    if silo.surface == surface then found[#found + 1] = silo end
+  end
+  return found
+end
 
 local function orbit(cache, force, location)
   local name = force.name
@@ -15,7 +79,7 @@ local function orbit(cache, force, location)
     supply = false
     if planet then
       local surface = planet.surface
-      supply = { silos = surface and surface.find_entities_filtered{ type = 'rocket-silo', force = force } or {} }
+      supply = { silos = surface and surface_silos(force, surface) or {} }
     end
     places[location] = supply
   end

@@ -131,7 +131,7 @@ records:
     summary: Принадлежность пары «предмет + качество» одному назначению и разрешение конфликтов после правки общей группы.
   - id: orbital-dispatcher-fits-tick-budget
     file: orbital-dispatcher-fits-tick-budget.yml
-    summary: Бюджет тика и распределение капсул на множестве платформ с назначениями; замеры насыщенного и холостого хода.
+    summary: Полный тик при загрузке большой планеты с занятой шахтой; бюджет обработчиков и распределение капсул на 300 платформах.
   - id: orbital-route-stop-opens-remote-view
     file: orbital-route-stop-opens-remote-view.yml
     summary: Клик по остановке расписания открывает поверхность планеты в удалённом виде.

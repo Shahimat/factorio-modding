@@ -279,17 +279,23 @@ describe('the pod dispatcher pass on a fake world', function()
     receiver.can_leave_current_location = function() return false end
     local searches, loads = 0, 0
     local staging = hub_inventory({ [IRON] = 60, ['copper-plate'] = 100 })
-    local silo = { transitional_request_target = receiver, get_inventory = function(kind)
+    local force, surface = receiver.force, {}
+    force.index, force.logistic_networks = 1, {}
+    force.get_entity_count = function(name) return name == 'rocket-silo' and 1 or 0 end
+    prototypes.get_entity_filtered = function() return { ['rocket-silo'] = {} } end
+    local silo = { valid = true, surface = surface, force = force, transitional_request_target = receiver, get_inventory = function(kind)
       assert_eq(kind, defines.inventory.rocket_silo_rocket)
       loads = loads + 1
       return staging
     end, get_logistic_point = function()
       return { targeted_items_deliver = {{ name = IRON, quality = 'normal', count = 20 }} }
     end }
-    game.planets = { nauvis = { surface = { find_entities_filtered = function()
+    surface.find_entities_filtered = function()
       searches = searches + 1
       return { silo }
-    end } } }
+    end
+    game.planets = { nauvis = { surface = surface } }
+    game.surfaces, game.forces = { surface }, { force }
     receiver.hub.in_transit = {{ name = IRON, quality = 'normal', count = 20 }}
     local free = 2
     receiver.hub.get_inventory(defines.inventory.hub_main).count_empty_stacks = function() return free end
@@ -298,11 +304,12 @@ describe('the pod dispatcher pass on a fake world', function()
     assert_eq(#created, 0, 'Copper reserved the second empty slot')
     free = 3
     dispatcher.pass(list, 110)
-    assert_eq({#created, cargo_of(created[1]), searches, loads}, {1, 100, 2, 2})
+    assert_eq({#created, cargo_of(created[1]), searches, loads}, {1, 100, 1, 2},
+      'Even outside a network the silo is found only once, but its cargo is read on each pass')
     silo.transitional_request_target = nil
     receiver.hub.in_transit = {{ name = IRON, quality = 'normal', count = 200 }}
     dispatcher.pass(list, 120)
-    assert_eq({#created, searches, loads}, {1, 2, 2}, 'Cargo already addressed to the hub covers its whole quota')
+    assert_eq({#created, searches, loads}, {1, 1, 2}, 'Cargo already addressed to the hub covers its whole quota')
   end)
 
   it('shares the last empty stack with 14 inbound normal plates, never with a different item or quality', function()

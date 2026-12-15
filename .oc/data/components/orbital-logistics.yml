@@ -7,7 +7,7 @@ paths:
   mods/shm-orbital-logistics/control.lua: События и публичный remote pass.
   mods/shm-orbital-logistics/prototypes/README.md: Контракт кодека маркера, кеш ссылок на секции, безымянные служебные секции, отвязка именованных и восстановление по маркеру; снимок предметов и восстановление блока — в разделе [«Связанная группа и её потеря»](../../../mods/shm-orbital-logistics/prototypes/README.md#lost-linked-group).
   mods/shm-orbital-logistics/prototypes/controller.lua: Порции платформ, пересборка индекса, выключение и миграция.
-  mods/shm-orbital-logistics/prototypes/planet_supply.lua: Входящий груз по адресатам автоматических шахт и доступный запас в сетях этих шахт; поиск на планете общий для хабов одной силы за проход.
+  mods/shm-orbital-logistics/prototypes/planet_supply.lua: Входящий груз по адресатам автоматических шахт и доступный запас в их сетях.
   mods/shm-orbital-logistics/prototypes/filters.lua: Владелец реестра, команд редактирования и служебных секций назначений.
   mods/shm-orbital-logistics/prototypes/group_holders.lua: Выключенные участники групп для счётчика в ванильном окне хаба.
   mods/shm-orbital-logistics/prototypes/marker.lua: Кодек маркера служебной секции — сигналы типа и роли, число из тега формата, платформы и назначения.
@@ -15,6 +15,15 @@ paths:
   mods/shm-orbital-logistics/src/gui/README.md: Точки входа в обзор и редактор назначений.
   mods/shm-orbital-logistics/tests/: Lua unit, нативные GUI-профили и сценарии на обычной карте.
 invariants:
+  - statement: >-
+      Между проходами в storage.rocket_silos сохраняются только ссылки на шахты силы.
+      Полнота списка проверяется по get_entity_count для всех прототипов типа rocket-silo,
+      валидности ссылок и текущей силе; поверхность читается у самой шахты. При утрате
+      списка мод ищет шахты среди запросчиков ванильных сетей. Если там видны не все,
+      добирает полный список поиском по поверхностям. События постройки для этого не
+      требуются. Адресат, содержимое ракеты, поставки роботов и остатки сетей общие
+      для хабов за один проход; в следующий проход они читаются заново.
+    source: mods/shm-orbital-logistics/prototypes/planet_supply.lua
   - statement: >-
       Служебные секции назначений на хабе безымянные: мод создаёт ручные секции с пустым `group` и
       не пополняет список групп силы, а группы игрока к хабу не подключает. Переименование
