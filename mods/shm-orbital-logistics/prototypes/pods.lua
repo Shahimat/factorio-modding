@@ -1,10 +1,7 @@
 local item = require('prototypes.item')
+local planet_supply = require('prototypes.planet_supply')
 
 local pods = {}
-
-local function name_of(value)
-  return type(value) == 'string' and value or value and value.name
-end
 
 function pods.inventory(entity)
   if not (entity and entity.valid) then
@@ -22,59 +19,83 @@ function pods.point(entity)
     and defines.logistic_member_index.cargo_landing_pad_requester or defines.logistic_member_index.space_platform_hub_requester)
 end
 
-function pods.read(entity)
-  local contents, incoming = {}, {}
-  for _, stack in pairs(pods.inventory(entity).get_contents()) do
-    local key = item.key(stack.name, name_of(stack.quality))
-    contents[key] = (contents[key] or 0) + stack.count
-  end
-  local requester = pods.point(entity)
-  for _, stack in pairs(requester and requester.targeted_items_deliver or {}) do
-    local key = item.key(stack.name, name_of(stack.quality))
-    incoming[key] = (incoming[key] or 0) + stack.count
-  end
-  return contents, incoming
+function pods.contents(entity)
+  return item.count_into({}, pods.inventory(entity).get_contents())
 end
 
-function pods.capacity(entity, name, quality)
-  quality = quality or item.NORMAL_QUALITY
-  local inv = pods.inventory(entity)
-  if not inv then
-    return 0
+function pods.station_incoming(entity)
+  local requester = pods.point(entity)
+  return requester and item.count_into({}, requester.targeted_items_deliver) or {}
+end
+
+function pods.incoming(entity, cache)
+  local counts = pods.station_incoming(entity)
+  if entity.type == 'space-platform-hub' then
+    local platform = entity.surface.platform
+    local location = platform and platform.space_location
+    if location then planet_supply.add_loading(counts, platform, location.name, cache or {}) end
   end
-  local partial, pending = {}, {}
-  for index = 1, #inv do
+  return counts
+end
+
+function pods.read(entity, cache)
+  return pods.contents(entity), pods.incoming(entity, cache)
+end
+
+local function dedicated_space(inv)
+  local space = {}
+  local limit = inv.supports_bar() and inv.get_bar() - 1 or #inv
+  local filtered = inv.is_filtered()
+  for index = 1, limit do
     local stack = inv[index]
     if stack.valid_for_read then
-      local key = item.key(stack.name, name_of(stack.quality))
-      partial[key] = (partial[key] or 0) + math.max(0, stack.prototype.stack_size - stack.count)
+      local key = item.key_of(stack)
+      space[key] = (space[key] or 0) + math.max(0, stack.prototype.stack_size - stack.count)
+    elseif filtered then
+      local filter = inv.get_filter(index)
+      if type(filter) == 'string' then filter = { name = filter, quality = item.NORMAL_QUALITY } end
+      if filter and filter.name and filter.quality and (filter.comparator or '=') == '=' then
+        local key = item.key_of(filter)
+        space[key] = (space[key] or 0) + prototypes.item[filter.name].stack_size
+      end
     end
   end
-  local requester = pods.point(entity)
-  for _, stack in pairs(requester and requester.targeted_items_deliver or {}) do
-    local key = item.key(stack.name, name_of(stack.quality))
-    pending[key] = (pending[key] or 0) + stack.count
-  end
-  local reserved = 0
-  for key, amount in pairs(pending) do
-    local item_name = string.match(key, '^(.*)|')
-    local size = prototypes.item[item_name].stack_size
-    reserved = reserved + math.ceil(math.max(0, amount - (partial[key] or 0)) / size)
-  end
-  local key, size = item.key(name, quality), prototypes.item[name].stack_size
-  local space = math.max(0, (partial[key] or 0) - (pending[key] or 0))
-    + math.max(0, inv.count_empty_stacks() - reserved) * size
-  return math.min(space, inv.get_insertable_count{ name = name, quality = quality })
+  return space
 end
 
-function pods.send(source, destination, name, quality, amount)
+function pods.capacity(entity, name, quality, pending)
+  quality = quality or item.NORMAL_QUALITY
+  local inv = pods.inventory(entity)
+  if not inv then return 0 end
+  pending = pending or pods.incoming(entity)
+  local key = item.key(name, quality)
+  local own = pending[key] or 0
+  local insertable = inv.get_insertable_count{ name = name, quality = quality }
+  if insertable <= own then return 0 end
+  local first = next(pending)
+  if not first or (first == key and not next(pending, first)) then return insertable - own end
+
+  local dedicated = dedicated_space(inv)
+  local other_slots = 0
+  for other, amount in pairs(pending) do
+    local remaining = amount - (dedicated[other] or 0)
+    if other ~= key and remaining > 0 then
+      local other_name = item.split(other)
+      other_slots = other_slots + math.ceil(remaining / prototypes.item[other_name].stack_size)
+    end
+  end
+  local room = math.max(dedicated[key] or 0, insertable - other_slots * prototypes.item[name].stack_size)
+  return math.max(0, math.min(insertable, room) - own)
+end
+
+function pods.send(source, destination, name, quality, amount, pending)
   quality = quality or item.NORMAL_QUALITY
   if amount < 1 or not (source.valid and destination.valid) then
     return 0
   end
   local size = prototypes.item[name].stack_size
   amount = math.min(amount, pods.inventory(source).get_item_count{ name = name, quality = quality },
-    pods.capacity(destination, name, quality))
+    pods.capacity(destination, name, quality, pending))
   if amount < 1 then
     return 0
   end

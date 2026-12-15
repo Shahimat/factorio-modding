@@ -23,8 +23,9 @@ return function(force)
   power.power_usage, power.power_production = 0, 10000000
   create('substation', 8, 14)
   create('substation', 8, 0)
-  create('roboport', 7, 4).energy = 100000000
+  local roboport = create('roboport', 7, 4)
+  roboport.energy = 100000000
   local silo = create('rocket-silo', 0.5, 0.5)
   silo.use_transitional_requests = true
-  return create('passive-provider-chest', 5.5, 0.5).get_inventory(defines.inventory.chest), silo
+  return create('passive-provider-chest', 5.5, 0.5).get_inventory(defines.inventory.chest), silo, roboport
 end

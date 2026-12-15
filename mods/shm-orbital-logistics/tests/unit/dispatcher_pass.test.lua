@@ -3,7 +3,10 @@ local stubs = require('stubs.factorio')
 local handle = stubs.install()
 defines.inventory.hub_main = 2
 defines.inventory.cargo_unit = 3
-defines.logistic_member_index = { space_platform_hub_requester = 1 }
+defines.logistic_member_index = { space_platform_hub_requester = 1, rocket_silo_requester = 2 }
+defines.inventory.rocket_silo_rocket = 4
+defines.inventory.cargo_landing_pad_main = 5
+defines.logistic_member_index.cargo_landing_pad_requester = 3
 defines.cargo_destination = { station = 'station' }
 local MANY = { 'battery', 'coal', 'copper-plate', 'iron-plate', 'plastic-bar', 'steel-plate', 'stone-brick' }
 local stack_sizes = {}
@@ -15,6 +18,7 @@ local created = {}
 local unit = 0
 local filters = require('prototypes.filters')
 local dispatcher = require('prototypes.dispatcher')
+local pods = require('prototypes.pods')
 
 local function stack(name, count)
   return { name = name, quality = { name = 'normal' }, count = count, prototype = { stack_size = 100 },
@@ -52,7 +56,15 @@ local function hub_inventory(counts)
     return total
   end
   inv.count_empty_stacks = function() return 100 end
-  inv.get_insertable_count = function() return 100000 end
+  inv.supports_bar = function() return false end
+  inv.is_filtered = function() return false end
+  inv.get_insertable_count = function(pair)
+    local room = 100 * inv.count_empty_stacks()
+    for _, slot in ipairs(inv) do
+      if slot.valid_for_read and slot.name == pair.name and slot.quality.name == pair.quality then room = room + 100 - slot.count end
+    end
+    return room
+  end
   inv.is_empty = function() return #inv == 0 end
   return inv
 end
@@ -91,8 +103,13 @@ end
 
 local function hub(counts)
   unit = unit + 1
-  local value = { valid = true, type = 'space-platform-hub', unit_number = unit, in_transit = {}, reads = 0 }
+  local value = { valid = true, type = 'space-platform-hub', unit_number = unit, in_transit = {}, reads = 0, stock_reads = 0 }
   local inv = hub_inventory(counts)
+  local contents = inv.get_contents
+  inv.get_contents = function()
+    value.stock_reads = value.stock_reads + 1
+    return contents()
+  end
   value.get_inventory = function(kind)
     assert_eq(kind, defines.inventory.hub_main)
     return inv
@@ -125,8 +142,10 @@ local function hub(counts)
 end
 
 local function platform(index, hub_value, location)
-  return { index = index, valid = true, hub = hub_value, force = { name = 'player' }, scheduled_for_deletion = 0,
-    space_location = location and { name = location } or nil }
+  local p = { index = index, valid = true, hub = hub_value, force = { name = 'player' }, scheduled_for_deletion = 0,
+    space_location = location and { name = location } or nil, can_leave_current_location = function() return true end }
+  hub_value.surface = { platform = p }
+  return p
 end
 
 local function assign(platform_value, filter)
@@ -190,6 +209,23 @@ local function fresh()
 end
 
 describe('the pod dispatcher pass on a fake world', function()
+  it('still reads stored and directly addressed cargo on a landing pad without a platform', function()
+    local pad = {
+      valid = true, type = 'cargo-landing-pad',
+      get_inventory = function(kind)
+        assert_eq(kind, defines.inventory.cargo_landing_pad_main)
+        return hub_inventory({ [IRON] = 10 })
+      end,
+      get_logistic_point = function(kind)
+        assert_eq(kind, defines.logistic_member_index.cargo_landing_pad_requester)
+        return { targeted_items_deliver = {{ name = IRON, quality = 'rare', count = 8 }} }
+      end,
+    }
+    local stored, pending = pods.read(pad)
+    assert_eq(stored, { [IRON .. '|normal'] = 10 })
+    assert_eq(pending, { [IRON .. '|rare'] = 8 })
+  end)
+
   it('moves the shortage from a transport to a reserve by one pod and stays idle after it', function()
     fresh()
     local giver_hub, taker_hub = hub({ [IRON] = 400 }), hub({})
@@ -222,16 +258,104 @@ describe('the pod dispatcher pass on a fake world', function()
     local list = indexed(first, second, taker)
     dispatcher.pass(list, 100)
     assert_eq(#created, 0)
-    assert_eq(first_hub.reads, 0)
-    assert_eq(second_hub.reads, 0)
+    assert_eq(first_hub.stock_reads, 0)
+    assert_eq(second_hub.stock_reads, 0)
     taker_hub.in_transit[1].count = 50
     dispatcher.pass(list, 110)
     assert_eq(#created, 1)
     assert_eq(cargo_of(created[1]), 150)
     assert_eq(iron(first_hub), 250)
     assert_eq(iron(second_hub), 400)
-    assert_eq(first_hub.reads, 1)
-    assert_eq(second_hub.reads, 0)
+    assert_eq(first_hub.stock_reads, 1)
+    assert_eq(second_hub.stock_reads, 0)
+    assert_eq(first_hub.reads, 0, 'A donor needs no inbound cargo lookup')
+  end)
+
+  it('reserves space for an ordinary planet order on a platform-only receiver and sends only the residual shortage', function()
+    fresh()
+    local donor, receiver = platform(1, hub({ [IRON] = 400 }), 'nauvis'), platform(2, hub({}), 'nauvis')
+    assign(donor, transport('out'))
+    assign(receiver, reserve('from platforms', 200))
+    receiver.can_leave_current_location = function() return false end
+    local searches, loads = 0, 0
+    local staging = hub_inventory({ [IRON] = 60, ['copper-plate'] = 100 })
+    local silo = { transitional_request_target = receiver, get_inventory = function(kind)
+      assert_eq(kind, defines.inventory.rocket_silo_rocket)
+      loads = loads + 1
+      return staging
+    end, get_logistic_point = function()
+      return { targeted_items_deliver = {{ name = IRON, quality = 'normal', count = 20 }} }
+    end }
+    game.planets = { nauvis = { surface = { find_entities_filtered = function()
+      searches = searches + 1
+      return { silo }
+    end } } }
+    receiver.hub.in_transit = {{ name = IRON, quality = 'normal', count = 20 }}
+    local free = 2
+    receiver.hub.get_inventory(defines.inventory.hub_main).count_empty_stacks = function() return free end
+    local list = indexed(donor, receiver)
+    dispatcher.pass(list, 100)
+    assert_eq(#created, 0, 'Copper reserved the second empty slot')
+    free = 3
+    dispatcher.pass(list, 110)
+    assert_eq({#created, cargo_of(created[1]), searches, loads}, {1, 100, 2, 2})
+    silo.transitional_request_target = nil
+    receiver.hub.in_transit = {{ name = IRON, quality = 'normal', count = 200 }}
+    dispatcher.pass(list, 120)
+    assert_eq({#created, searches, loads}, {1, 2, 2}, 'Cargo already addressed to the hub covers its whole quota')
+  end)
+
+  it('shares the last empty stack with 14 inbound normal plates, never with a different item or quality', function()
+    local receiver = hub({})
+    local inv = pods.inventory(receiver)
+    inv.count_empty_stacks = function() return 1 end
+    inv.get_insertable_count = function() return 100 end
+    local pending = { ['iron-plate|normal'] = 14 }
+    assert_eq(pods.capacity(receiver, IRON, 'normal', pending), 86)
+    assert_eq(pods.capacity(receiver, IRON, 'rare', pending), 0)
+    assert_eq(pods.capacity(receiver, 'copper-plate', 'normal', pending), 0)
+    pending['iron-plate|normal'] = 114
+    assert_eq(pods.capacity(receiver, IRON, 'normal', pending), 0)
+    inv.get_insertable_count = function() return 20 end
+    pending['iron-plate|normal'] = 14
+    assert_eq(pods.capacity(receiver, IRON, 'normal', pending), 6, 'The physical insertion limit applies before the reservation')
+  end)
+
+  it('fills matching partial stacks before charging other pairs whole slots', function()
+    local receiver = hub({ [IRON] = 90, ['copper-plate'] = 90 })
+    local inv = pods.inventory(receiver)
+    inv.count_empty_stacks = function() return 1 end
+    inv.get_insertable_count = function() return 110 end
+    local pending = { ['iron-plate|normal'] = 14, ['copper-plate|normal'] = 10 }
+    assert_eq(pods.capacity(receiver, IRON, 'normal', pending), 96)
+    pending['copper-plate|normal'] = 11
+    assert_eq(pods.capacity(receiver, IRON, 'normal', pending), 0)
+    pending['iron-plate|normal'] = 3
+    assert_eq(pods.capacity(receiver, IRON, 'normal', pending), 7)
+    pending['copper-plate|normal'] = 250
+    assert_eq(pods.capacity(receiver, IRON, 'normal', pending), 7, 'Only the physical partial stack is still usable')
+  end)
+
+  it('keeps exact filtered slots for their pair and ignores partial stacks beyond the bar', function()
+    local receiver = hub({})
+    local inv = pods.inventory(receiver)
+    inv[1], inv[2], inv[3] = {valid_for_read = false}, {valid_for_read = false}, stack('copper-plate', 1)
+    inv.supports_bar = function() return true end
+    inv.get_bar = function() return 3 end
+    inv.is_filtered = function() return true end
+    local filter = {name = IRON, quality = 'normal', comparator = '='}
+    inv.get_filter = function(index) return index == 1 and filter or nil end
+    inv.get_insertable_count = function(pair)
+      return filter.name == pair.name and filter.quality == pair.quality and 200 or 100
+    end
+    local pending = { ['iron-plate|normal'] = 14, ['copper-plate|normal'] = 101 }
+    assert_eq(pods.capacity(receiver, IRON, 'normal', pending), 86, 'Copper cannot use the exact iron filter or its barred partial stack')
+    filter.name = 'copper-plate'
+    assert_eq(pods.capacity(receiver, IRON, 'normal', pending), 0, 'One more copper plate needs the unfiltered slot')
+    pending['copper-plate|normal'] = 100
+    assert_eq(pods.capacity(receiver, IRON, 'normal', pending), 86, 'All copper fits in its filtered slot')
+    filter.quality = 'rare'
+    assert_eq(pods.capacity(receiver, IRON, 'normal', pending), 0, 'Rare copper space cannot hold normal copper')
   end)
 
   it('skips a platform destroyed or left without a hub since the circle cache', function()
@@ -253,7 +377,7 @@ describe('the pod dispatcher pass on a fake world', function()
     taker_hub.valid = true
     dispatcher.pass(list, 120)
     assert_eq(#created, 1)
-    assert_eq(taker_hub.reads, 2)
+    assert_eq(taker_hub.reads, 1)
   end)
 
   it('stops serving a hub that lost its last assignment', function()

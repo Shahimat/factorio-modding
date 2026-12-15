@@ -5,6 +5,7 @@ local constants = require('src.gui.modal.shared.constants')
 local model_route = require('src.gui.model_route')
 local detail_model = require('src.gui.modal.shared.detail_model')
 local snapshot = require('prototypes.snapshot')
+local filters = require('prototypes.filters')
 local items_available = require('prototypes.items_available')
 local item = require('prototypes.item')
 
@@ -126,7 +127,9 @@ local function usable(platform)
 end
 
 local function detail_of(platform, planet_supplies)
-  return detail_model.build(platform, snapshot.of_hub(platform.hub), planet_supplies)
+  if not filters.managed(platform) then return detail_model.project({}) end
+  planet_supplies = planet_supplies or {}
+  return detail_model.build(platform, snapshot.of_hub(platform.hub, planet_supplies), planet_supplies)
 end
 
 local function refresh_catalog(force)

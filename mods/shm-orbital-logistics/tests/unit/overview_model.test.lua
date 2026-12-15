@@ -21,7 +21,7 @@ end
 
 local function planet_logistics(name, index)
   local surface = { valid = true, name = name, index = index }
-  local ground = { surface = surface, silos = {}, searches = 0, queries = {} }
+  local ground = { surface = surface, silos = {}, searches = 0, queries = {}, targets = 0, loads = 0, robots = 0 }
   local networks = 0
   function surface.find_entities_filtered(filter)
     ground.searches = ground.searches + 1
@@ -48,13 +48,32 @@ local function planet_logistics(name, index)
   end
   function ground.silo(network, automated, enabled)
     local point = { valid = true, enabled = enabled, logistic_network = enabled and network or { valid = false } }
+    local order = { cargo = {}, robots = {} }
+    setmetatable(point, { __index = function(_, key)
+      if key == 'targeted_items_deliver' then
+        ground.robots = ground.robots + 1
+        return order.robots
+      end
+    end })
     local silo = { valid = true, active = true, name = 'rocket-silo', type = 'rocket-silo', unit_number = #ground.silos + 1,
       force = network.force, surface = surface, use_transitional_requests = automated,
+      get_inventory = function(kind)
+        assert_eq(kind, defines.inventory.rocket_silo_rocket)
+        ground.loads = ground.loads + 1
+        return { get_contents = function() return order.cargo end }
+      end,
       get_logistic_point = function(member)
         assert_eq(member, defines.logistic_member_index.rocket_silo_requester)
         return point
       end }
+    setmetatable(silo, { __index = function(_, key)
+      if key == 'transitional_request_target' then
+        ground.targets = ground.targets + 1
+        return order.target
+      end
+    end })
     ground.silos[#ground.silos + 1] = silo
+    return order
   end
   return ground
 end
@@ -81,6 +100,7 @@ local function scene()
   helpers = { table_to_json = function(stops) return table.concat(stops, ',') end }
   defines.logistic_member_index = { space_platform_hub_requester = 1, rocket_silo_requester = 2 }
   defines.inventory.hub_main = 1
+  defines.inventory.rocket_silo_rocket = 2
   defines.mouse_button_type = { left = 1, right = 2 }
   settings = { global = { ['shm-orbital-logistics-enabled'] = { value = false } } }
   storage.v2 = {}
@@ -88,8 +108,9 @@ local function scene()
     local platform = { index = index, name = 'P' .. index, force = force, valid = true, space_location = index == 1 and place or gleba,
       scheduled_for_deletion = 0 }
     stocks[index] = 10
+    platform.can_leave_current_location = function() return not platform.waiting end
     platform.hub = {
-      valid = true, force = force, surface = { platform = platform },
+      valid = true, type = 'space-platform-hub', force = force, surface = { platform = platform },
       get_inventory = function()
         return { get_contents = function()
           reads[#reads + 1] = index
@@ -255,6 +276,59 @@ describe('reactive platform overview', function()
     s.ground.silos = {}
     s.tick()
     assert_eq({ balance(s, ITEM_KEY).on_planet, balance(s, RARE_KEY).on_planet }, { 0, 0 })
+  end)
+
+  it('skips the planetary lookup for an expanded platform without any assignment to display', function()
+    local s = scene()
+    storage.v2[1] = nil
+    s.force.platforms[1].waiting = true
+    s.open(1)
+    toggle(s, s.host, 1)
+    s.tick()
+    assert_eq({ s.ground.searches, #s.reads }, {0, 0})
+    assert_eq(s.data.forces[FORCE].rows[1].detail.list, {})
+  end)
+
+  it('shares one survey across open cards, follows addressed cargo by quality through cancellation, launch and landing', function()
+    local s = scene()
+    local a, b = s.force.platforms[1], s.force.platforms[2]
+    b.space_location = a.space_location
+    storage.v2[1].filters[1].source = 'platforms'
+    for _, index in ipairs({1, 2}) do
+      table.insert(storage.v2[index].filters[1].items, { name = IRON, quality = 'rare', pos = 2, min = 5 })
+    end
+    local net = s.ground.network(s.force, {})
+    local first, second, third = s.ground.silo(net, true, true), s.ground.silo(net, true, true), s.ground.silo(net, true, true)
+    s.ground.silo(net, true, true)
+    local function plates(n, quality) return {{ name = IRON, quality = quality or 'normal', count = n }} end
+    local shipments = plates(23)
+    a.hub.get_logistic_point = function() return { targeted_items_deliver = shipments } end
+    s.open(1)
+    toggle(s, s.host, 1)
+    local slot = assert(find(s.host, 'shm_ol_v2_quota_1_1_1__slot_1'))
+    assert_eq(s.ground.searches, 0, 'Platform-only intake without a planet delivery does not look for silos')
+    toggle(s, s.host, 2)
+    a.waiting, b.waiting = true, true
+    first.target, first.cargo, first.robots = a, plates(7), plates(7)
+    second.target, second.robots = a, plates(7)
+    third.target, third.cargo = b, plates(11, 'rare')
+    local searches = s.ground.searches
+    s.tick()
+    local function row(index) return s.data.forces[FORCE].rows[index].detail.assignments[1] end
+    assert_eq({ s.ground.searches - searches, s.ground.targets, s.ground.loads, s.ground.robots }, {1, 4, 3, 3})
+    assert_eq({ row(1).incoming, balance(s, ITEM_KEY).incoming, balance(s, RARE_KEY).incoming }, {44, 44, 0})
+    assert_eq({ row(2).blocks[1].live[ITEM_KEY].incoming, row(2).blocks[1].live[RARE_KEY].incoming }, {0, 11})
+    assert_true(slot == find(s.host, 'shm_ol_v2_quota_1_1_1__slot_1'))
+    assert_eq(slot.style.name, 'yellow_slot_button')
+    first.target = nil
+    s.tick()
+    assert_eq(row(1).incoming, 30, 'Cancelling the first order excludes its cargo still in the silo')
+    second.target, shipments = nil, plates(30)
+    s.tick()
+    assert_eq(row(1).incoming, 30, 'A launch is counted once at the hub')
+    a.waiting, shipments, s.stocks[1] = false, {}, 40
+    s.tick()
+    assert_eq({ row(1).incoming, balance(s, ITEM_KEY).stored, slot.style.name }, {0, 40, 'red_slot_button'})
   end)
 
   it('distinguishes a known empty planet without a surface from an inapplicable orbit, source or block', function()

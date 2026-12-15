@@ -19,11 +19,21 @@ function item.split(key)
 end
 
 function item.quality_of(entry)
-  return entry and entry.quality or NORMAL_QUALITY
+  local quality = entry and entry.quality
+  if quality and type(quality) ~= 'string' then return quality.name end
+  return quality or NORMAL_QUALITY
 end
 
 function item.key_of(entry)
   return item.key(entry.name, item.quality_of(entry))
+end
+
+function item.count_into(counts, entries)
+  for _, entry in pairs(entries or {}) do
+    local key = item.key_of(entry)
+    counts[key] = (counts[key] or 0) + entry.count
+  end
+  return counts
 end
 
 return item

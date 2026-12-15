@@ -1,5 +1,6 @@
 local filters = require('prototypes.filters')
 local pods = require('prototypes.pods')
+local planet_supply = require('prototypes.planet_supply')
 local item = require('prototypes.item')
 
 local dispatcher = {}
@@ -140,6 +141,29 @@ local function drop(index)
   st.version[index] = nil
 end
 
+local function possible_demand(platform, location, given)
+  local items, empty = {}, {}
+  for _, filter in filters.each(platform) do
+    for key in pairs(dispatcher.wants(filter, location, empty, empty, given and given.transport)) do items[key] = true end
+  end
+  return items
+end
+
+local function protect_depot(platform, location, demand, raise_only)
+  for _, filter in filters.each(platform) do
+    if dispatcher.holds_for_collectors(filter, location) then
+      local needed = false
+      for _, entry in ipairs(filter.items) do
+        if not demand or demand[item.key_of(entry)] then
+          needed = true
+          break
+        end
+      end
+      if needed or not raise_only then filters.set_collectors(platform, filter, needed) end
+    end
+  end
+end
+
 function dispatcher.index(platform)
   if not (platform and platform.valid) then
     return drop(platform and platform.index)
@@ -173,9 +197,21 @@ function dispatcher.index(platform)
   st.where[platform.index] = key
   st.version[platform.index] = version
   st.given[platform.index] = given
+  st.seen[platform.index] = nil
   member(orbit.takers, platform.index, takes)
   member(orbit.givers, platform.index, gives)
   member(orbit.holders, platform.index, holds)
+  if holds then
+    protect_depot(platform, location, nil, true)
+  elseif takes and next(orbit.holders) then
+    local demand = possible_demand(platform, location, given)
+    if next(demand) then
+      for index in pairs(orbit.holders) do
+        local holder = filters.indexed_platform(index)
+        if holder then protect_depot(holder, location, demand, true) end
+      end
+    end
+  end
 end
 
 function dispatcher.prune(alive)
@@ -194,8 +230,7 @@ end
 local function read(platform, reads)
   local cached = reads[platform.index]
   if not cached then
-    local contents, incoming = pods.read(filters.hub_of(platform))
-    cached = { contents = contents, incoming = incoming }
+    cached = { contents = pods.contents(filters.hub_of(platform)) }
     reads[platform.index] = cached
   end
   return cached
@@ -204,9 +239,6 @@ end
 local lazy_stock = {
   __index = function(stock, name)
     return read(rawget(stock, 'donor'), rawget(stock, 'reads')).contents[name]
-  end,
-  __newindex = function(stock, name, value)
-    read(rawget(stock, 'donor'), rawget(stock, 'reads')).contents[name] = value
   end,
 }
 
@@ -230,11 +262,10 @@ local function serve(recipient, filter, wants, orbit, givers, by_index, reads, b
       end
     end
     if relevant then
-      local cached = reads[index]
       donors[#donors + 1] = {
         index = index,
         items = items,
-        stock = cached and cached.contents or setmetatable({ donor = donor, reads = reads }, lazy_stock),
+        stock = setmetatable({ donor = donor, reads = reads }, lazy_stock),
       }
     end
   end
@@ -253,7 +284,7 @@ local function serve(recipient, filter, wants, orbit, givers, by_index, reads, b
     local donor_hub = donor and filters.hub_of(donor)
     if donor_hub and donor_hub.valid then
       local name, quality = item.split(send.item)
-      local moved = pods.send(donor_hub, filters.hub_of(recipient), name, quality, send.amount)
+      local moved = pods.send(donor_hub, filters.hub_of(recipient), name, quality, send.amount, recipient_read.incoming)
       if moved > 0 then
         sent = sent + moved
         local donor_read = read(donor, reads)
@@ -272,11 +303,18 @@ local function serve_platform(platform, orbit, givers, by_index, reads, budget, 
     return
   end
   local snapshot = read(platform, reads)
+  snapshot.incoming = snapshot.incoming or pods.station_incoming(filters.hub_of(platform))
   local given = st.given[platform.index]
   local demand = {}
   local dry = orbit.dry
   for _, filter in filters.each(platform) do
     local wants = dispatcher.wants(filter, location, snapshot.contents, snapshot.incoming, given and given.transport)
+    if next(wants) and not snapshot.checked_loading then
+      snapshot.checked_loading = true
+      if planet_supply.add_loading(snapshot.incoming, platform, location, reads.planet_supplies) then
+        wants = dispatcher.wants(filter, location, snapshot.contents, snapshot.incoming, given and given.transport)
+      end
+    end
     for name in pairs(dry.any) do
       wants[name] = nil
     end
@@ -296,28 +334,24 @@ local function serve_platform(platform, orbit, givers, by_index, reads, budget, 
 end
 
 local function hold_for_collectors(orbit, by_index, tick)
+  if not next(orbit.holders) then return end
+  local fresh, st = {}, state()
+  for index in pairs(orbit.takers) do
+    local taker = by_index[index]
+    if taker and not orbit.holders[index] then
+      local seen, items = st.seen[index], nil
+      if not seen then
+        items = possible_demand(taker, location_of(taker), st.given[index])
+      elseif tick - seen.tick <= dispatcher.FRESH_TICKS then
+        items = seen.items
+      end
+      for name in pairs(items or {}) do fresh[name] = true end
+    end
+  end
   for index in pairs(orbit.holders) do
     local platform = by_index[index]
     if platform and filters.managed(platform) then
-      local location = location_of(platform)
-      local fresh = {}
-      for taker in pairs(orbit.takers) do
-        local seen = taker ~= index and not orbit.holders[taker] and state().seen[taker]
-        if seen and tick - seen.tick <= dispatcher.FRESH_TICKS then
-          for name in pairs(seen.items) do
-            fresh[name] = true
-          end
-        end
-      end
-      for _, filter in filters.each(platform) do
-        if dispatcher.holds_for_collectors(filter, location) then
-          local collectors = false
-          for _, entry_item in ipairs(filter.items) do
-            collectors = collectors or fresh[item.key_of(entry_item)] == true
-          end
-          filters.set_collectors(platform, filter, collectors)
-        end
-      end
+      protect_depot(platform, location_of(platform), fresh, false)
     end
   end
 end
@@ -367,7 +401,7 @@ function dispatcher.pass(indexed, tick)
   end
   table.sort(keys)
   local budget = { left = dispatcher.MAX_PODS }
-  local reads = {}
+  local reads = { planet_supplies = {} }
   local visits = 0
   local first = (st.cursor or 0) % #keys
   st.cursor = first + 1

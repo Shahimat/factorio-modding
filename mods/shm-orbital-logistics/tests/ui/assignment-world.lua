@@ -136,10 +136,10 @@ local function incoming(entity)
   return total
 end
 
-local function contents_count(contents, item)
+local function contents_count(contents, item, quality)
   local total = 0
   for _, entry in pairs(contents) do
-    if entry.name == item and entry.quality == "normal" then total = total + entry.count end
+    if entry.name == item and entry.quality == (quality or "normal") then total = total + entry.count end
   end
   return total
 end
@@ -163,9 +163,9 @@ local function new_case(name)
   return case
 end
 
-local function hub(case, role, flag)
+local function hub(case, role, flag, planet)
   local platform = assert(case.force.create_space_platform{
-    name = case.name .. " " .. role, planet = "nauvis", starter_pack = "space-platform-starter-pack"
+    name = case.name .. " " .. role, planet = planet or "nauvis", starter_pack = "space-platform-starter-pack"
   })
   platform.apply_starter_pack()
   local value = assert(platform.hub)
@@ -260,12 +260,15 @@ local function cell(case, silos)
   local provider = create("infinity-chest", 5.5, 0.5)
   provider.override_logistic_mode = defines.logistic_mode.passive_provider
   provider.set_infinity_container_filter(1, {name = IRON, count = 5000, mode = "at-least"})
+  local made = {}
   for index = 1, silos do
     local silo = create("rocket-silo", 0.5, 0.5 + (index - 1) * 14)
     silo.use_transitional_requests = true
     silo.rocket_parts = silo.prototype.rocket_parts_required
     by_silo[silo.unit_number] = case
+    made[index] = silo
   end
+  return made, provider, roboport
 end
 
 local function demand(case, amount, drain)
@@ -507,6 +510,7 @@ local function observe_rocket(event)
   local pod = assert(event.rocket.attached_cargo_pod, "Automatic rocket has no physical cargo pod")
   case.pods[pod.unit_number] = pod
   case.launched = case.launched + contents_count(pod.get_inventory(defines.inventory.cargo_unit).get_contents(), IRON)
+  if case.on_launch then case.on_launch() end
 end
 
 local function pods_to(case, role)
@@ -2242,6 +2246,359 @@ local function disabled_case()
   end
 end
 
+local function silo_load(silo, quality)
+  local inventory = silo.get_inventory(defines.inventory.rocket_silo_rocket)
+  local point = silo.get_logistic_point(defines.logistic_member_index.rocket_silo_requester)
+  return inventory and inventory.get_item_count{name = IRON, quality = quality} or 0,
+    contents_count(point.targeted_items_deliver, IRON, quality)
+end
+
+local function silo_first_case(name, supply_after_launch)
+  local case = new_case(name)
+  local reserve, neighbour, supplier = hub(case, "reserve"), hub(case, "neighbour"), hub(case, "supplier")
+  local quota = 50
+  for _, receiver in ipairs({reserve, neighbour}) do
+    assign(case, receiver, {kind = "reserve", source = "any", from = {"nauvis"}, items = {{IRON, quota}}})
+  end
+  assign(case, supplier, {kind = "transport", source = "platforms", from = {"fulgora"}, to = {"nauvis"}, items = {{IRON, quota}}})
+  local target, other = reserve, neighbour
+  if options.negative then target, other = neighbour, reserve end
+  seed(case, other, IRON, quota)
+  local silo = cell(case, 1)[1]
+  local role = case.roles[target.unit_number]
+  local id = case.filters[role]
+
+  local function snapshot(phase)
+    local stored, on_the_way = remote.call(ADAPTER, "debug_slot_stock", target, id, IRON .. "|normal")
+    local section = service_section(target, id, "req_nauvis")
+    local request = section and section.active and request_text(section.get_slot(2)) or "inactive or missing"
+    if request ~= IRON .. "/" .. quota .. ":planet:nauvis" then case.bad_request = phase .. ": " .. request end
+    probe(name .. " " .. phase, {"tick=" .. age, "target=" .. role, "staged_at_acceptance=" .. tostring(case.staged),
+      "can_leave=" .. tostring(target.surface.platform.can_leave_current_location()),
+      "other_can_leave=" .. tostring(other.surface.platform.can_leave_current_location()),
+      "launched=" .. case.launched, "hub=" .. count(target), "targeted=" .. incoming(target),
+      "slot=" .. stored .. "/" .. on_the_way, "request=" .. request})
+    return on_the_way
+  end
+
+  local function supply()
+    case.available, case.launches_at_supply = age, case.launches
+    local removed = inventory(other).remove{name = IRON, quality = "normal", count = quota}
+    assert(removed == quota, "The other reserve did not keep its starting stock")
+    case.introduced = case.introduced - removed
+    seed(case, supplier, IRON, 2 * quota)
+    case.at[age + 120] = function() snapshot("supplier+120") end
+  end
+
+  local function wait_for_load()
+    if case.launches > 0 then return end
+    if silo.transitional_request_target == target.surface.platform then
+      local staged, robots = silo_load(silo, "normal")
+      case.staged = staged
+      if case.staged >= quota then
+        case.accepted = age
+        check(name .. ": the target slot counts staging iron and assigned robots before the supplier is available",
+          case.staged + robots, snapshot("loading"))
+        if not supply_after_launch then case.at[age + 1] = supply end
+        return
+      end
+    end
+    if age < FINISH_AT then case.at[age + 5] = wait_for_load end
+  end
+  case.at[1] = wait_for_load
+  case.on_launch = function()
+    case.ordered = age
+    case.at[age + 1] = function()
+      case.at_launch = snapshot("launch+1")
+      if supply_after_launch then supply() end
+    end
+  end
+  case.verify = function(c)
+    local what = c.name .. ": "
+    local settled = snapshot("settled")
+    probe(name .. " supplier", {"available=" .. tostring(c.available), "ordered=" .. tostring(c.ordered),
+      "supplier=" .. count(supplier), "reserve=" .. count(reserve), "neighbour=" .. count(neighbour)})
+    check(what .. "the silo already held the shortage for its target when the supplier became available", true,
+      c.accepted ~= nil and c.available ~= nil and c.accepted < c.available)
+    check(what .. "rocket orders when the supplier became available", supply_after_launch and 1 or 0, c.launches_at_supply)
+    check(what .. "the active planetary request kept its item, minimum and import planet", "", c.bad_request or "")
+    check(what .. "one automatic rocket launched with enough real iron", true, c.launches == 1 and c.launched >= quota)
+    if c.ordered then
+      check(what .. "the target slot counts the actual rocket payload once just after launch", c.launched, c.at_launch)
+      check(what .. "the reserve received exactly the physical rocket payload", c.launched, count(reserve))
+    end
+    check(what .. "no duplicate pod for the reserve already supplied by the rocket", 0, route_amount(c, "supplier", "reserve"))
+    check(what .. "the neighbour with the same shortage got exactly one pod", "1/" .. quota,
+      string.format("%d/%d", pods_to(c, "neighbour")))
+    check(what .. "the neighbour received its quota and the supplier kept the other half", quota .. "/" .. quota,
+      count(neighbour) .. "/" .. count(supplier))
+    check(what .. "the target slot cleared after delivery", 0, settled)
+  end
+end
+
+local function ordinary_rocket_case()
+  local case = new_case("two ordinary planet requests beside platform-only assignments")
+  local targets, requests, qualities = {}, {}, {"normal", "rare"}
+  for index, quality in ipairs(qualities) do
+    local receiver = hub(case, quality)
+    targets[index] = receiver
+    assign(case, receiver, {kind = "reserve", source = "platforms", items = {{IRON, 50}, {IRON, 50, "rare"}}})
+    local request = assert(receiver.get_logistic_sections().add_section())
+    request.set_slot(1, {value = {type = "item", name = IRON, quality = quality, comparator = "="},
+      min = 50, request_from = "planet", import_from = "nauvis"})
+    requests[index] = request
+  end
+  local silos, provider = cell(case, 2)
+  for index, quality in ipairs(qualities) do
+    provider.set_infinity_container_filter(index, {name = IRON, quality = quality, count = 2000, mode = "exactly"})
+  end
+  local cancelled = options.negative and 2 or 1
+  local function displayed(slot, status)
+    if not (slot and slot.valid and status and status.valid) then return "missing widget" end
+    local tooltip, caption = slot.tooltip, status.caption
+    for pos, part in ipairs(tooltip) do
+      if type(part) == "table" and part[1] == "entity-status.on-the-way" then
+        local amount = tostring(tooltip[pos + 2]):match("%S+")
+        return slot.style.name .. "/" .. amount .. "/" .. tostring(caption[#caption][2])
+      end
+    end
+    return "missing tooltip line"
+  end
+  local function watch(c)
+    local expected = {{0, 0}, {0, 0}}
+    for _, silo in ipairs(silos) do
+      local target = silo.transitional_request_target
+      for index, hub in ipairs(targets) do
+        if target == hub.surface.platform then
+          for k, quality in ipairs(qualities) do
+            local staged, robots = silo_load(silo, quality)
+            expected[index][k] = expected[index][k] + staged + robots
+          end
+        end
+      end
+    end
+    local both = expected[1][1] > 0 and expected[2][2] > 0
+    if (not c.cancelled and both) or (c.cancelled and expected[cancelled][cancelled] == 0) then
+      local actual = {}
+      for index, hub in ipairs(targets) do
+        for k, quality in ipairs(qualities) do
+          local point = hub.get_logistic_point(defines.logistic_member_index.space_platform_hub_requester)
+          local addressed = contents_count(point.targeted_items_deliver, IRON, quality)
+          local _, due = remote.call(ADAPTER, "debug_slot_stock", hub, c.filters[qualities[index]], IRON .. "|" .. quality)
+          actual[#actual + 1] = due
+          check(c.name .. ": " .. (c.cancelled and "after cancellation" or "while loading") .. " " .. qualities[index] .. " hub/" .. quality,
+            expected[index][k] + addressed, due)
+        end
+      end
+      probe(c.name, {"tick=" .. age, "normal/rare per hub=" .. table.concat(actual, "/")})
+      if c.cancelled then c.cleared = actual[1] == 0 and actual[4] > 0 return end
+      c.cancelled = age
+      local previous = player.force
+      player.force = c.force
+      remote.call(ADAPTER, "debug_modal_open", player.index)
+      local slot, status = remote.call(ADAPTER, "debug_stock_widgets", player.index, targets[1].surface.platform.index, c.filters.normal)
+      check(c.name .. ": the open slot outline, tooltip and assignment line show the early reservation",
+        "yellow_slot_button/" .. actual[1] .. "/" .. actual[1], displayed(slot, status))
+      requests[cancelled].active = false
+      c.at[age + 64] = function()
+        check(c.name .. ": the same open slot and line clear on the normal GUI refresh after cancellation",
+          "red_slot_button/0/0", displayed(slot, status))
+        remote.call(ADAPTER, "debug_modal_open", player.index, false)
+        player.force = previous
+      end
+    end
+    if age < 3000 then c.at[age + 5] = watch end
+  end
+  case.at[1] = watch
+  case.verify = function(c)
+    check(c.name .. ": both silos carried simultaneous orders and cancelling one removed only its reservation", true,
+      c.cancelled ~= nil and c.cleared == true)
+    check(c.name .. ": only the rare shipment arrived", true, c.launches == 1 and count(targets[1]) == 0
+      and inventory(targets[2]).get_item_count{name = IRON, quality = "rare"} >= 50)
+  end
+end
+
+local function slow_rocket(case, receiver, amount)
+  local silos, provider, port = cell(case, 1)
+  provider.set_infinity_container_filter(1, nil)
+  local stock = provider.get_inventory(defines.inventory.chest)
+  stock.clear()
+  assert(stock.insert{name = IRON, count = amount} == amount)
+  local robots = port.get_inventory(defines.inventory.roboport_robot)
+  robots.clear()
+  assert(robots.insert{name = "logistic-robot", count = 1} == 1)
+  case.force.worker_robots_storage_bonus = 6
+  case.force.worker_robots_speed_modifier = -0.5
+  local section = assert(receiver.get_logistic_sections().add_section())
+  section.set_slot(1, {value = item_value(IRON), min = 50, minimum_delivery_count = math.min(amount, 1000),
+    request_from = "planet", import_from = "nauvis"})
+  return silos[1], robots
+end
+
+local function last_slot_case()
+  local c = new_case("one empty stack shared with a loading rocket")
+  local receiver, donor = hub(c, "reserve"), hub(c, "supplier")
+  local items = {{IRON, 50}, {IRON, 50, "rare"}, {COPPER, 50}}
+  assign(c, receiver, {kind = "reserve", source = "platforms", items = items})
+  assign(c, donor, {kind = "transport", source = "platforms", from = {"fulgora"}, to = {"nauvis"}, items = items})
+  local silo = slow_rocket(c, receiver, 14)
+  local dest, origin = inventory(receiver), inventory(donor)
+  local function stock(inv)
+    return table.concat({inv.get_item_count(IRON), inv.get_item_count{name = IRON, quality = "rare"}, inv.get_item_count(COPPER)}, "/")
+  end
+  local function watch()
+    local staged, robots = silo_load(silo, "normal")
+    if silo.transitional_request_target == receiver.surface.platform and staged > 0 and staged + robots == 14 then
+      local stone = (dest.count_empty_stacks() - (options.negative and 0 or 1)) * prototypes.item.stone.stack_size
+      assert(dest.insert{name = "stone", count = stone} == stone)
+      seed(c, donor, IRON, 50)
+      seed(c, donor, COPPER, 50)
+      assert(origin.insert{name = IRON, quality = "rare", count = 50} == 50)
+      local start = game.tick
+      c.insertable = dest.get_insertable_count(IRON)
+      local function first_send()
+        local moved = 50 - origin.get_item_count(IRON)
+        if moved > 0 then
+          c.sent_at, c.first_amount = game.tick, moved
+        elseif game.tick < start + 39 then
+          c.at[age + 1] = first_send
+        end
+      end
+      c.at[age + 1] = first_send
+      c.at[age + 40] = function()
+        c.remaining, c.aboard, c.ordered = stock(origin), count(receiver), c.launches
+        probe(c.name, {"loading=" .. start, "sample=" .. game.tick, "insertable=" .. c.insertable,
+          "first_send=" .. tostring(c.sent_at) .. "/" .. tostring(c.first_amount), "filterable=" .. tostring(dest.supports_filters()),
+          "normal/rare/copper=" .. c.remaining, "on_hub=" .. c.aboard, "orders=" .. c.ordered})
+        dest.remove{name = "stone", count = (4 - dest.count_empty_stacks()) * prototypes.item.stone.stack_size}
+      end
+      return
+    end
+    if age < 3000 then c.at[age + 2] = watch end
+  end
+  c.at[1] = watch
+  c.verify = function()
+    check(c.name .. ": while 14 normal plates are addressed, the single slot accepts only the 36 missing normal plates",
+      "100/14/50/50/0/0", table.concat({c.insertable or -1, c.remaining or "-", c.aboard or -1, c.ordered or -1}, "/"))
+    check(c.name .. ": the first dispatch before rocket launch moves the whole residual shortage", 36, c.first_amount or 0)
+    check(c.name .. ": after more slots open all three pairs arrive at quota", "50/50/50", stock(dest))
+  end
+end
+
+local function sail(platform, from, to, wait)
+  local tiles = {}
+  for x = -3, 3 do
+    for y = 2, 13 do tiles[#tiles + 1] = {name = "space-platform-foundation", position = {x, y}} end
+  end
+  platform.surface.set_tiles(tiles)
+  local motor = assert(platform.surface.create_entity{name = "thruster", position = {0, 10}, force = platform.force})
+  for _, fluid in ipairs({"thruster-fuel", "thruster-oxidizer"}) do assert(motor.insert_fluid{name = fluid, amount = 1000} > 0) end
+  platform.schedule = {current = 1, records = {
+    {station = from, wait_conditions = {{type = "time", ticks = wait}}},
+    {station = to, wait_conditions = {{type = "time", ticks = 36000}}},
+  }}
+  platform.get_schedule().go_to_station(1)
+end
+
+local function state_change_case()
+  local c = new_case("automatic state changes beside a loading silo")
+  local receiver = hub(c, "reserve")
+  local destination = hub(c, "Vulcanus supplier", false, "vulcanus")
+  local p = receiver.surface.platform
+  assign(c, receiver, {kind = "reserve", source = "platforms", from = {"nauvis"}, items = {{IRON, 5000}}})
+  local id = assign(c, receiver, {key = "destination", kind = "reserve", source = "any", from = {"nauvis", "vulcanus"}, items = {{COPPER, 50}}})
+  assign(c, hub(c, "empty supplier"), {kind = "transport", from = {"fulgora"}, to = {"nauvis"}, items = {{IRON, 50}}})
+  local depot_id = assign(c, destination, {kind = "depot", supply = "planet", proxy = true, from = {"vulcanus"}, items = {{COPPER, 50}}})
+  seed(c, destination, COPPER, 50)
+  local silo, robots = slow_rocket(c, receiver, 2000)
+  local groups, first_events = {}, {{}, {}}
+  for group = 1, 2 do
+    for i = 1, 8 do
+      local from = i <= 4 and "nauvis" or "vulcanus"
+      local shuttle = hub(c, "shuttle " .. group .. "/" .. i, false, from)
+      if i % 2 == 0 then
+        assign(c, shuttle, {kind = "reserve", source = "planet", from = {"gleba"}, items = {{COPPER, 5}}})
+      end
+      groups[shuttle.surface.platform.index] = group
+      sail(shuttle.surface.platform, from, from == "nauvis" and "vulcanus" or "nauvis",
+        group == 1 and 1450 or 1500 + i - 1)
+    end
+  end
+  sail(p, "nauvis", "vulcanus", 1700)
+  c.on_state = function(platform)
+    local group = groups[platform.index]
+    if group and c.watching then
+      local events = first_events[group]
+      if not events[platform.index] then
+        events[platform.index] = game.tick
+        if options.negative then pass() end
+      end
+    elseif platform == p then
+      local place = p.space_location
+      if not place and p.space_connection and c.in_flight == nil then
+        c.departure_tick = game.tick
+        c.in_flight = not service_section(receiver, id, "req_nauvis").active and service_section(receiver, id, "hold").active
+      elseif place and place.name == "vulcanus" and c.arrived == nil then
+        c.arrival_tick = game.tick
+        c.arrived = service_section(receiver, id, "req_vulcanus").active and not service_section(receiver, id, "hold").active
+        c.protected = service_section(destination, depot_id, "hold").active
+      end
+    end
+  end
+  c.at[1400] = function()
+    c.loading_before = silo.transitional_request_target == p
+    c.at_source = service_section(receiver, id, "req_nauvis").active and not service_section(receiver, id, "hold").active
+    c.depot_open = not service_section(destination, depot_id, "hold").active
+    c.watching = true
+    remote.call(ADAPTER, "debug_loading_scans", c.force.name, "nauvis")
+  end
+  c.at[1550] = function()
+    c.watching = false
+    local scans = remote.call(ADAPTER, "debug_loading_scans")
+    local total, extra = 0, 0
+    for tick, n in pairs(scans) do
+      total = total + n
+      extra = extra + math.max(0, n - (tick % 10 == 0 and 1 or 0))
+    end
+    for group, events in ipairs(first_events) do
+      local ticks = {}
+      for _, tick in pairs(events) do ticks[#ticks + 1] = tick end
+      table.sort(ticks)
+      local observed, samples = #ticks == 8, {}
+      for i, tick in ipairs(ticks) do
+        observed = observed and tick == ticks[1] + (group == 1 and 0 or i - 1)
+        samples[i] = tick .. ":" .. (scans[tick] or 0)
+      end
+      check(c.name .. ": eight automatic first transitions in " .. (group == 1 and "one tick" or "eight consecutive ticks"), true, observed)
+      probe(c.name, {"group=" .. group, "tick:searches=" .. table.concat(samples, ","), "total=" .. total, "extra=" .. extra})
+    end
+    check(c.name .. ": the busy orbit was surveyed on the dispatcher cadence only", true,
+      c.loading_before and silo.transitional_request_target == p and total > 0 and extra == 0)
+    robots.insert{name = "logistic-robot", count = 49}
+    c.force.worker_robots_speed_modifier = 8
+  end
+  local function finish_flight()
+    if p.space_connection then
+      p.distance = p.space_connection.to.name == "vulcanus" and 0.9999 or 0.0001
+      p.speed = 100
+    elseif p.space_location and p.space_location.name == "vulcanus" then
+      return
+    end
+    if age < 9000 then c.at[age + 10] = finish_flight end
+  end
+  c.at[1710] = finish_flight
+  c.verify = function()
+    probe(c.name .. " receiver", {"departure=" .. tostring(c.departure_tick), "arrival=" .. tostring(c.arrival_tick),
+      "iron=" .. count(receiver), "copper=" .. count(receiver, COPPER)})
+    check(c.name .. ": the receiver switched its request and protection on departure and arrival", true,
+      c.at_source == true and c.in_flight == true and c.arrived == true)
+    check(c.name .. ": the open proxy depot protected the arriving collector before the next dispatch",
+      true, c.depot_open == true and c.protected == true)
+    check(c.name .. ": the receiver got its real rocket and was supplied on its new orbit", "1000/50/0",
+      count(receiver) .. "/" .. count(receiver, COPPER) .. "/" .. count(destination, COPPER))
+  end
+end
+
 local function build()
   local reserve = new_case("reserve from planets")
   local r = hub(reserve, "reserve", true)
@@ -2303,10 +2660,25 @@ local function build()
   local both = new_case("transport both lists")
   local dual = hub(both, "transport")
   assign(both, dual, {kind = "transport", source = "planet", from = {"nauvis"}, to = {"nauvis"}, items = {{IRON, 400}}})
-  cell(both, 1)
+  local dual_silo = cell(both, 1)[1]
   demand(both, 50, true)
+  local function watch_dual(c)
+    if c.launches > 0 then return end
+    if dual_silo.transitional_request_target == dual.surface.platform then
+      local staged, robots = silo_load(dual_silo, "normal")
+      if staged + robots >= 400 then
+        c.loading_quota = true
+        local request = service_section(dual, c.filters.transport, "req_nauvis")
+        if not request or not request.active then c.closed_while_loading = age end
+      end
+    end
+    if age < 3000 then c.at[age + 5] = watch_dual end
+  end
+  both.at[1] = watch_dual
   both.at[3000] = function(c) c.drained_before_rocket = c.drained end
   both.verify = function(c)
+    check(c.name .. ": the request stayed active while the silo was still loading the covered quota", true,
+      c.loading_quota == true and not c.closed_while_loading)
     check(c.name .. ": the rocket came while the request was on", 1, c.launches)
     check(c.name .. ": the pad got nothing while the transport was short", 0, c.drained_before_rocket)
     check(c.name .. ": the pad took the surplus above the quota", true, c.drained > c.drained_before_rocket)
@@ -2529,7 +2901,6 @@ local function build()
     check(c.name .. ": the supplier was emptied", 0, count(source))
     check(c.name .. ": the rocket was not ordered", 0, c.launches)
   end
-
   local anywhere = new_case("reserve over any planet")
   local roaming = hub(anywhere, "reserve")
   assign(anywhere, roaming, {kind = "reserve", source = "planet", from = {}, items = {{IRON, 200}}})
@@ -2952,6 +3323,11 @@ local function build()
   disabled_case()
   lost_case()
   group_usage_case()
+  silo_first_case("any source with a silo already loading", false)
+  silo_first_case("any source with a rocket already ordered", true)
+  ordinary_rocket_case()
+  last_slot_case()
+  state_change_case()
 end
 
 local function verify_common(case)
@@ -3002,6 +3378,11 @@ script.on_event(defines.events.on_cargo_pod_started_ascending, function(event)
 end)
 script.on_event(defines.events.on_rocket_launch_ordered, function(event)
   safely(function() observe_rocket(event) end)
+end)
+
+script.on_event(defines.events.on_space_platform_changed_state, function(event)
+  local c = by_force[event.platform.force.index]
+  if c and c.on_state then safely(function() c.on_state(event.platform) end) end
 end)
 
 script.on_event(defines.events.on_entity_logistic_slot_changed, function(event)

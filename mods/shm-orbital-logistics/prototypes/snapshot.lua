@@ -1,39 +1,17 @@
-local item = require('prototypes.item')
+local pods = require('prototypes.pods')
 
 local snapshot = {}
 
-local function name_of(value)
-  if value == nil then
-    return nil
-  end
-  if type(value) == 'string' then
-    return value
-  end
-  return value.name
-end
-
-local function count_into(map, entries)
-  for _, entry in pairs(entries or {}) do
-    local key = item.key(entry.name, name_of(entry.quality) or item.NORMAL_QUALITY)
-    map[key] = (map[key] or 0) + entry.count
-  end
-  return map
-end
-
-function snapshot.of_hub(hub)
+function snapshot.of_hub(hub, planet_supplies)
   local platform = hub.surface.platform
-  local snap = {
+  local contents, incoming = pods.read(hub, planet_supplies)
+  return {
     platform = platform,
     hub = hub,
     location = platform and platform.space_location and platform.space_location.name or nil,
-    contents = count_into({}, hub.get_inventory(defines.inventory.hub_main).get_contents()),
-    incoming = {},
+    contents = contents,
+    incoming = incoming,
   }
-  local point = hub.get_logistic_point(defines.logistic_member_index.space_platform_hub_requester)
-  if point then
-    count_into(snap.incoming, point.targeted_items_deliver)
-  end
-  return snap
 end
 
 return snapshot

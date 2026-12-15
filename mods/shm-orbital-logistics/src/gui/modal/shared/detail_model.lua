@@ -6,6 +6,7 @@ local STATUS_ICONS = {
 
 local item = require('prototypes.item')
 local filters = require('prototypes.filters')
+local planet_supply = require('prototypes.planet_supply')
 local constants = require('src.gui.modal.shared.constants')
 
 local detail_model = {}
@@ -79,41 +80,6 @@ function detail_model.restore_row(row, force_name)
   for index, block in ipairs(row.blocks or {}) do block.guard = filters.block_guard(block, index) end
 end
 
-local function read_planet_supply(force, location)
-  local planet = game.planets and game.planets[location]
-  if not planet then return false end
-  local supply = { networks = {}, counts = {} }
-  local surface = planet.surface
-  if not surface then return supply end
-  for _, silo in ipairs(surface.find_entities_filtered{ type = 'rocket-silo', force = force }) do
-    if silo.use_transitional_requests then
-      local point = silo.get_logistic_point(defines.logistic_member_index.rocket_silo_requester)
-      local network = point and point.valid and point.logistic_network
-      if network and network.valid then supply.networks[network.network_id] = network end
-    end
-  end
-  return supply
-end
-
-local function available_on_planet(supplies, force, location, entry, key)
-  local supply = supplies[location]
-  if supply == nil then
-    supply = read_planet_supply(force, location)
-    supplies[location] = supply
-  end
-  if not supply then return nil end
-  local count = supply.counts[key]
-  if count == nil then
-    count = 0
-    local pair = { name = entry.name, quality = item.quality_of(entry) }
-    for _, network in pairs(supply.networks) do
-      count = math.max(count, network.get_item_count(pair))
-    end
-    supply.counts[key] = count
-  end
-  return count
-end
-
 local function assignment_rows(platform, snap, planet_supplies)
   local assignments = filters.list(platform)
   local by_id = {}
@@ -160,7 +126,7 @@ local function assignment_rows(platform, snap, planet_supplies)
           local prototype = prototypes.item[entry.name]
           local on_planet
           if active and planet_intake and prototype and prototypes.quality[item.quality_of(entry)] then
-            on_planet = available_on_planet(planet_supplies, platform.force, snap.location, entry, key)
+            on_planet = planet_supply.available(planet_supplies, platform.force, snap.location, entry, key)
           end
           live[key] = {
             label = prototype and prototype.localised_name or entry.name,

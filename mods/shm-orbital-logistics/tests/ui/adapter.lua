@@ -2,6 +2,8 @@ local open_button = require('src.gui.btn-modal-open.button')
 local apply = require('src.gui.modal.shared.apply')
 local controller = require('prototypes.controller')
 local dispatcher = require('prototypes.dispatcher')
+local pods = require('prototypes.pods')
+local planet_supply = require('prototypes.planet_supply')
 local legacy_cleanup = require('prototypes.legacy_cleanup')
 local assignments = require('prototypes.filters')
 local group_holders = require('prototypes.group_holders')
@@ -19,6 +21,7 @@ local marker = require('prototypes.marker')
 local board = require('prototypes.board')
 local section_cleanup = require('prototypes.section_cleanup')
 local adapter = {}
+local read_loading, scan_ticks = planet_supply.add_loading, nil
 
 local REGISTRY_FIELDS = { 'id', 'name', 'kind', 'source', 'sink', 'supply', 'proxy', 'broken', 'collectors' }
 local NAME_PREFIX = 'shm_ol_assignment_name_'
@@ -165,9 +168,9 @@ end
 
 local hub_reads = 0
 local read_hub = snapshot.of_hub
-snapshot.of_hub = function(hub)
+snapshot.of_hub = function(hub, planet_supplies)
   hub_reads = hub_reads + 1
-  return read_hub(hub)
+  return read_hub(hub, planet_supplies)
 end
 
 local hovers = {}
@@ -464,6 +467,12 @@ function adapter.register()
     debug_blocks = function(platform_index)
       return blocks_text(assert(platform_at(platform_index), 'No platform with a hub at index ' .. tostring(platform_index)))
     end,
+    debug_slot_stock = function(hub, id, key)
+      local supplies = {}
+      local row = detail_model.build(hub.surface.platform, snapshot.of_hub(hub, supplies), supplies).assignments[id]
+      local live = row.blocks[1].live[key]
+      return live.stored, live.incoming
+    end,
     debug_restore = function(enabled)
       recovering = enabled == true
     end,
@@ -572,6 +581,48 @@ function adapter.register()
       run('apply-valid', function() return section.valid and 1 or 0 end)
       return sink
     end,
+    debug_loading_scans = function(force_name, location)
+      if not force_name then
+        planet_supply.add_loading = read_loading
+        local result = scan_ticks
+        scan_ticks = nil
+        return result
+      end
+      scan_ticks = {}
+      planet_supply.add_loading = function(counts, platform, place, cache)
+        if place ~= location or platform.force.name ~= force_name then return read_loading(counts, platform, place, cache) end
+        local area = cache[force_name] and cache[force_name][place]
+        local cold = not (area and area.deliveries)
+        local result = read_loading(counts, platform, place, cache)
+        area = cache[force_name] and cache[force_name][place]
+        if cold and area and area.deliveries then scan_ticks[game.tick] = (scan_ticks[game.tick] or 0) + 1 end
+        return result
+      end
+    end,
+    debug_loading_cost = function(label, hubs, repeats)
+      local function count(hub, cache)
+        return pods.incoming(hub, cache)['iron-plate|normal'] or 0
+      end
+      local function measure(kind, body)
+        collectgarbage('collect')
+        local total = 0
+        local profiler = helpers.create_profiler()
+        for _ = 1, repeats do total = total + body() end
+        profiler.stop()
+        log({ '', 'OL_PERF loading-' .. label .. '-' .. kind .. ' once total=', profiler })
+        return total / repeats
+      end
+      local first = measure('first', function() return count(hubs[1], {}) end)
+      local cache = {}
+      count(hubs[1], cache)
+      local warm = measure('repeat', function() return count(hubs[1], cache) end)
+      local group = measure('warm-group', function()
+        local sum = 0
+        for _, hub in ipairs(hubs) do sum = sum + count(hub, cache) end
+        return sum
+      end)
+      return first, warm, group
+    end,
     debug_recover_cost = function(label, count, repeats)
       local managed = {}
       for _, force in pairs(game.forces) do
@@ -662,11 +713,17 @@ function adapter.register()
       table.sort(parts)
       return table.concat(parts, ',')
     end,
-    debug_modal_open = function(player_index)
+    debug_modal_open = function(player_index, open)
       local player = assert(game.get_player(player_index))
-      if not gui_engine.modal_open(player_index) then
+      if gui_engine.modal_open(player_index) ~= (open ~= false) then
         gui_engine.toggle_modal(player)
       end
+    end,
+    debug_stock_widgets = function(player_index, platform_index, id)
+      local player = assert(game.get_player(player_index))
+      model.set_expanded(player_index, player.force.name, platform_index, true)
+      return gui_engine.find_in_window(player, 'shm_ol_v2_quota_' .. platform_index .. '_' .. id .. '_1__slot_1'),
+        gui_engine.find_in_window(player, 'shm_ol_assignment_status')
     end,
     debug_group = function(player_index, platform_index, id, block, name, whole)
       local player = assert(game.get_player(player_index))

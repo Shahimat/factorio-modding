@@ -4,11 +4,14 @@ local IRON = "iron-plate"
 local PLATFORMS = options.platforms or 300
 local SATURATED_AT, SETTLE_AT, IDLE_AT, RESULT_AT = 2000, 5600, 6600, 9200
 local QUOTA, STOCK = 1000, 4000
+local LOADING_HUBS, LOADING_REPEATS, LOADING_SAMPLES = 8, 200, 3
+local create_planet_stock = require("__shm-orbital-logistics__/tests/e2e/support/planet_stock")
 local checks = {}
 local player, age, failed, force = nil, 0, false, nil
 local givers, takers = {}, {}
 local launched, launched_idle, drained, introduced = 0, 0, 0, 0
 local served = {}
+local loading_hubs, loading_silo, loading_samples, finished = {}, nil, 0, nil
 
 local function emit(event)
   event.protocol, event.run_id, event.tick = 1, options.run_id, game.tick
@@ -36,8 +39,8 @@ local function count(entity)
   return inventory(entity).get_item_count{name = IRON, quality = "normal"}
 end
 
-local function hub(role, index)
-  local platform = assert(force.create_space_platform{
+local function hub(role, index, owner)
+  local platform = assert((owner or force).create_space_platform{
     name = "perf " .. role .. " " .. index, planet = "nauvis", starter_pack = "space-platform-starter-pack"
   })
   platform.apply_starter_pack()
@@ -212,6 +215,47 @@ local function recover_cost()
   check("rechecking 300 links to the same group never collapses or duplicates their memberships", PLATFORMS, #group.members)
 end
 
+local function loading_cost(label, expected)
+  local first, warm, group = remote.call(TESTS, "debug_loading_cost", label, loading_hubs, LOADING_REPEATS)
+  check("loading " .. label .. ": fresh and repeated reads of one hub and the warm group at tick " .. age,
+    expected .. "/" .. expected .. "/" .. expected, first .. "/" .. warm .. "/" .. group)
+end
+
+local function start_loading()
+  local owner = game.create_force("perf-rocket")
+  owner.research_all_technologies()
+  for index = 1, LOADING_HUBS do loading_hubs[index] = hub("rocket", index, owner) end
+  local section = assert(loading_hubs[1].get_logistic_sections().add_section())
+  section.set_slot(1, { value = { type = "item", name = IRON, quality = "normal", comparator = "=" },
+    min = QUOTA, request_from = "planet", import_from = "nauvis" })
+  loading_cost("no-silo", 0)
+  local provider, silo, port = create_planet_stock(owner)
+  assert(provider.insert{name = IRON, count = 2 * QUOTA} == 2 * QUOTA)
+  port.get_inventory(defines.inventory.roboport_robot).insert{name = "logistic-robot", count = 8}
+  silo.rocket_parts = silo.prototype.rocket_parts_required
+  loading_silo = silo
+end
+
+local function sample_loading()
+  if loading_silo.transitional_request_target == loading_hubs[1].surface.platform then
+    local staged = loading_silo.get_inventory(defines.inventory.rocket_silo_rocket).get_item_count(IRON)
+    local robots = 0
+    local point = loading_silo.get_logistic_point(defines.logistic_member_index.rocket_silo_requester)
+    for _, stack in pairs(point.targeted_items_deliver) do
+      if stack.name == IRON and stack.quality == "normal" then robots = robots + stack.count end
+    end
+    if staged > 0 then
+      loading_samples = loading_samples + 1
+      loading_cost("active-" .. loading_samples, staged + robots)
+    end
+  end
+  if loading_samples == LOADING_SAMPLES or age >= RESULT_AT + 3000 then
+    check("the microbenchmark sampled a real automatic order on distinct ticks", LOADING_SAMPLES, loading_samples)
+    emit{type = "result", checks = checks}
+    finished = age
+  end
+end
+
 script.on_event(defines.events.on_cargo_pod_started_ascending, function(event)
   if age >= SATURATED_AT and age < SETTLE_AT then
     launched = launched + 1
@@ -258,9 +302,10 @@ script.on_event(defines.events.on_tick, function()
       check("physical iron conservation", introduced, ledger())
       upgrade_cost()
       recover_cost()
-      emit{type = "result", checks = checks}
-    elseif age == RESULT_AT + 30 then capture("after")
-    elseif age == RESULT_AT + 31 then emit{type = "complete"}
+      start_loading()
+    elseif age > RESULT_AT and not finished and age % 10 == 0 then sample_loading()
+    elseif finished and age == finished + 30 then capture("after")
+    elseif finished and age == finished + 31 then emit{type = "complete"}
     end
   end)
 end)

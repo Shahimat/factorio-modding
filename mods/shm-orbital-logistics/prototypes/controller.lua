@@ -45,16 +45,6 @@ function controller.on_assignment_changed(platform)
   portions = nil
 end
 
-local function has_platform(indexed, platform)
-  local index = platform.index
-  for _, entry in ipairs(indexed) do
-    if entry.index == index then
-      return true
-    end
-  end
-  return false
-end
-
 local function platforms()
   local list = {}
   for _, force in pairs(game.forces) do
@@ -135,20 +125,13 @@ end
 
 function controller.on_platform_changed(event)
   local platform = event.platform
-  if platform and platform.valid and platform.hub and platform.hub.valid and platform.scheduled_for_deletion == 0 then
+  if not (platform and platform.valid and platform.scheduled_for_deletion == 0 and filters.managed(platform)) then return end
+  if not filters.enabled() then
     filters.locate(platform)
-    if not filters.enabled() then
-      return
-    end
-    apply(platform)
-    dispatcher.index(platform)
-    local indexed = portions and portions.indexed or nil
-    if not indexed or not has_platform(indexed, platform) then
-      rebuild_portions(platforms())
-      indexed = portions.indexed
-    end
-    dispatcher.pass(indexed, event.tick)
+    return
   end
+  dispatcher.index(platform)
+  filters.apply(platform)
 end
 
 function controller.release_all()

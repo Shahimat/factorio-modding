@@ -1141,6 +1141,12 @@ function filters.location_of(platform)
   return entry and entry.location or nil
 end
 
+function filters.indexed_platform(index)
+  local entry = storage.v2 and storage.v2[index]
+  local hub = entry and entry.hub
+  return hub and hub.valid and hub.surface.platform or nil
+end
+
 function filters.locate(platform)
   local entry = storage.v2 and storage.v2[platform.index]
   if not entry then
@@ -1193,7 +1199,7 @@ function filters.apply(platform)
           local deficit
           if shortage then
             if not contents then
-              contents, incoming = pods.read(hub)
+              contents, incoming = pods.contents(hub), pods.station_incoming(hub)
             end
             deficit = filters.deficit(filter, contents, incoming) > 0
           end
